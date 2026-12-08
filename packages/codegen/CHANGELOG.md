@@ -1,5 +1,12 @@
 # @appling/codegen
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/model@0.1.7
+
 ## 0.2.2
 
 ### Patch Changes

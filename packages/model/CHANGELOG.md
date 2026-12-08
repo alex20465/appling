@@ -1,5 +1,11 @@
 # @appling/model
 
+## 0.1.7
+
+### Patch Changes
+
+- An actor without a declared relevance level is core and a role supporting, and the busiest declaration of a level no longer reaches the level above.
+
 ## 0.1.6
 
 ### Patch Changes

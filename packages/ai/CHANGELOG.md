@@ -1,5 +1,14 @@
 # @appling/ai
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.3
+  - @appling/model@0.1.7
+  - @appling/viz@0.4.0
+
 ## 0.2.3
 
 ### Patch Changes

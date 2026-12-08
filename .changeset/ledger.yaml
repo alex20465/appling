@@ -148,6 +148,16 @@
     - hungry-fishes-rhyme
     - tiny-walls-drive
     - warm-lizards-perform
+"@appling/inspect@0.1.7":
+  dir: packages/inspect
+  intents:
+    - breezy-kiwis-shake
+    - fresh-suns-shine
+    - fresh-wombats-whisper
+    - giant-hairs-hunt
+    - spicy-frogs-study
+    - warm-buses-kiss
+    - wide-poets-mix
 "@appling/lang@0.2.0":
   dir: packages/lang
   intents:
@@ -215,6 +225,10 @@
   intents:
     - slow-poets-enjoy
     - slow-rice-unite
+"@appling/model@0.1.7":
+  dir: packages/model
+  intents:
+    - kind-moose-try
 "@appling/viz@0.1.1":
   dir: packages/viz
   intents:
@@ -236,3 +250,13 @@
     - itchy-roses-shine
     - spicy-rivers-camp
     - tame-ducks-design
+"@appling/viz@0.4.0":
+  dir: packages/viz
+  intents:
+    - brave-boxes-taste
+    - fresh-turkeys-sleep
+    - hungry-lamps-deny
+    - mighty-eels-beam
+    - real-bats-add
+    - tame-lamps-repeat
+    - wild-ants-live

@@ -1,5 +1,29 @@
 # @appling/ide
 
+## 0.1.7
+
+### Patch Changes
+
+- The drawers are a row that scrolls sideways: a link in an inspector opens the next inspector beside it and stays lit, and each use case or machine inspector has a tab that opens its diagram; drawers grow in and shrink out so the ones beside them glide aside, and drawers that crowd the view out stand over a backdrop that closes all but the first.
+
+- The client has hash routes per view (#/levels, #/usecases, #/screens) that keep the selection and the open diagram in the address, and the inspector sidebar, the task board, the search and the view rail are Base UI parts.
+
+- The header is higher.
+
+- A selected use case or machine has a tab at the sidebar's right edge that opens its BPMN process or state diagram in a drawer; States is no longer a view on the rail.
+
+- The inspector has a search over every element of the model in its header; picking one selects it and unfolds the level canvas to its declaration.
+
+- The inspector sidebar has a back arrow that returns to the element a link led away from.
+
+- A link in the inspector sidebar makes the level of the element it names the entry level of the canvas and unfolds to it.
+
+- Updated dependencies:
+  - @appling/ai@0.2.4
+  - @appling/codegen@0.2.3
+  - @appling/model@0.1.7
+  - @appling/viz@0.4.0
+
 ## 0.1.6
 
 ### Patch Changes

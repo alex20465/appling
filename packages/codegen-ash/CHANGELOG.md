@@ -1,5 +1,13 @@
 # @appling/codegen-ash
 
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.3
+  - @appling/model@0.1.7
+
 ## 0.1.6
 
 ### Patch Changes

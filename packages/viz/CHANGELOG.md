@@ -1,5 +1,28 @@
 # @appling/viz
 
+## 0.4.0
+
+### Minor Changes
+
+- Add processView, layoutProcess and ProcessCanvas, which draw a use case as a BPMN process; ModelView no longer has states, the state diagram of a machine opens from the machine.
+
+### Patch Changes
+
+- The level canvas has a Filter menu in its toolbar that sets the relevance and leaves out kinds of declarations (ViewSettings.hidden), saved with the view settings.
+
+- Every node shows the icon of its kind until another is set, a chip's level buttons fill its lower part with their level, and the Filter button stands out while a filter is applied.
+
+- The dropdown, tooltips, toolbar panels, switches, toggles and the mockup's menu are Base UI parts now (new dependency @base-ui/react) and Tip is exported; their popups stand in portals on the document body.
+
+- Add StoryCanvas and the stories export, which draw one angle of a view on one element; transition labels of state diagrams no longer cover states or other transitions; rounder chips and frames.
+
+- Every chip of the model canvas has a grid of level buttons instead of the two tabs: one per level it leads to, each unfolded on its own, below an actor also the actions its pages offer it (reach, offered, levelId, TreeNode.choices).
+
+- Add search and revealSettings to the views: find every element by its name and get the view settings that draw its declaration.
+
+- Updated dependencies:
+  - @appling/model@0.1.7
+
 ## 0.3.2
 
 ### Patch Changes
