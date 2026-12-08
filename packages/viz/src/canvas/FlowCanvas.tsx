@@ -93,11 +93,11 @@ export function FlowCanvas({ index, flow, selected, bubbles = [], edgesOnClick, 
 }
 
 /** An edge that draws itself from its start; its arrowhead, on a copy without stroke, lands once the line arrives. */
-function Edge({ d, style, className = '' }: { d: string, style: CSSProperties, className?: string }) {
+export function Edge({ d, style, className = '', marker = 'flow-arrow' }: { d: string, style: CSSProperties, className?: string, marker?: string }) {
     return (
         <>
             <path className={`flow-edge draw${className}`} d={d} pathLength={1} style={style} />
-            <path className={`flow-edge head${className}`} d={d} markerEnd="url(#flow-arrow)" style={style} />
+            <path className={`flow-edge head${className}`} d={d} markerEnd={`url(#${marker})`} style={style} />
         </>
     );
 }

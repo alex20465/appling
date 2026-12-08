@@ -1,0 +1,7 @@
+.search { margin-left: auto; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--appling-ink) 5%, transparent); color: var(--appling-ink-muted); }
+.search:focus-within { box-shadow: 0 0 0 1px var(--appling-line-strong); }
+.search input { width: 180px; min-width: 0; border: 0; outline: 0; background: none; color: var(--appling-ink); font: 12.5px var(--appling-font-sans); }
+.search input::-webkit-search-cancel-button { display: none; }
+.search kbd { font: 11px var(--appling-font-mono); }
+.search-list { min-width: 320px; }
+.search-none { cursor: default; }

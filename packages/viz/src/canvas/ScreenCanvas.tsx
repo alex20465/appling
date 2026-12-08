@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import type { MenuItem, Screen, ScreenFlow, ScreenPart } from '../views.js';
 import { qualifiedOptions, Select } from './Select.js';
+import { Menu } from '@base-ui/react/menu';
 
 interface ScreenProps {
     flow: ScreenFlow;
@@ -83,10 +84,16 @@ function Page({ screen, start, mark, go, onSelect }: PageProps) {
     /** The most relevant actions as buttons, the others behind a menu. */
     const actions = (list: string[], shown: number) => list.length <= shown + 1 ? list.map(a => button(a)) : [
         ...list.slice(0, shown).map(a => button(a)),
-        <details key="more" className="mock-more" onClick={event => event.stopPropagation()}>
-            <summary className="mock-button">{list.length - shown} more</summary>
-            <div>{list.slice(shown).map(a => button(a))}</div>
-        </details>
+        <Menu.Root key="more" modal={false}>
+            <Menu.Trigger className="mock-button" onClick={event => event.stopPropagation()}>{list.length - shown} more</Menu.Trigger>
+            <Menu.Portal>
+                <Menu.Positioner className="select-positioner" align="end" sideOffset={4}>
+                    <Menu.Popup className="mock-more">
+                        {list.slice(shown).map(a => <Menu.Item key={a} render={button(a)} />)}
+                    </Menu.Popup>
+                </Menu.Positioner>
+            </Menu.Portal>
+        </Menu.Root>
     ];
     const part = (p: ScreenPart, i: number) => {
         const of = p.query ?? p.projection ?? p.submits!;

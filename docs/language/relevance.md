@@ -55,6 +55,8 @@ module observability supporting {
 
 `module`, `role`, `actor`, `tenant`, `enum`, `value`, `entity`, `event`, `action`, `machine`, `job`, `query`, `projection`, `external`, `usecase`, `interface`, `page`, `navigation`, `flow`, `messages` and `scenario` take a level, as does a field (`token: String internal`). A module's level applies to its declarations and its nested modules, unless they declare their own: `observability.Event` above is `supporting`.
 
+Without a level of its own, an `actor` is `core` and a `role` is `supporting`, whatever their module declares.
+
 `core`, `supporting`, `peripheral` and `internal` stay valid as names.
 
 ## The computed score

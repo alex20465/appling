@@ -1,5 +1,5 @@
-import type { Review, Revision } from '../shared/review.js';
-import { DEFAULT_VIEW, type ClientReport, type IdeEvents, type Snapshot, type ViewSettings } from '../shared/snapshot.js';
+import type { Review, Revision } from '../../shared/review.js';
+import { DEFAULT_VIEW, type ClientReport, type IdeEvents, type Snapshot, type ViewSettings } from '../../shared/snapshot.js';
 
 export async function loadSnapshot(): Promise<Snapshot> {
     return (await fetch('/api/snapshot')).json();

@@ -1,12 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { FlowCanvas, qualifiedOptions, ScreenCanvas, Select, UseCaseCanvas } from '@appling/viz/canvas';
-import { byRelevance, flowView, relevantFor, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
+import { qualifiedOptions, ScreenCanvas, Select, UseCaseCanvas } from '@appling/viz/canvas';
+import { byRelevance, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
 
 /** The views of the model in the order of the rail, each with the question it answers; a new view is one more entry. */
 export const MODEL_VIEWS: { id: ModelView, label: string, question: string, icon: string }[] = [
     { id: 'levels', label: 'Levels', question: 'What rests on what?', icon: 'pyramid' },
     { id: 'usecases', label: 'Use cases', question: 'Who does what?', icon: 'person-standing' },
-    { id: 'states', label: 'States', question: 'How does it change?', icon: 'waypoints' },
     { id: 'screens', label: 'Screens', question: 'What does it look like?', icon: 'app-window' }
 ];
 
@@ -22,7 +21,7 @@ interface DiagramProps {
 
 /** One of the views beside the level canvas. */
 export function Diagram({ view, ...props }: DiagramProps & { view: Exclude<ModelView, 'levels'> }) {
-    const View = { usecases: UseCases, states: States, screens: Screens }[view];
+    const View = { usecases: UseCases, screens: Screens }[view];
     return <div className="diagrams"><View {...props} /></div>;
 }
 
@@ -42,20 +41,6 @@ function UseCases({ index, name, level, icons, selected, onSelect }: DiagramProp
     const diagram = useMemo(() => useCaseDiagram(index, level), [index, level]);
     if (!diagram.useCases.length) return <Empty>{hidden(index, 'UseCase', level) ? WIDEN : <>No use cases yet. Declare a <code>usecase</code> that names the <code>actor</code> who starts it with <code>by</code>.</>}</Empty>;
     return <UseCaseCanvas diagram={diagram} name={name} icons={icons} selected={selected} onSelect={onSelect} />;
-}
-
-function States({ index, level, selected, onSelect }: DiagramProps) {
-    const machines = useMemo(() => byRelevance(index, 'Machine').filter(m => relevantFor(index, m.qn, level)), [index, level]);
-    const [picked, setPicked] = useState<string>();
-    const machine = machines.find(m => m.qn === picked) ?? machines[0];
-    const flow = useMemo(() => machine && flowView(index, 'machine', [machine.qn]), [index, machine]);
-    if (!machine || !flow) return <Empty>{hidden(index, 'Machine', level) ? WIDEN : <>No state machines yet. Declare a <code>machine</code> on a state field of an entity to draw its states.</>}</Empty>;
-    return (
-        <>
-            <Picker label="Machine" value={machine.qn} options={machines.map(m => m.qn)} onChange={setPicked} />
-            <FlowCanvas index={index} flow={flow} selected={selected} states onSelect={onSelect} />
-        </>
-    );
 }
 
 function Screens({ index, name, level, selected, onSelect }: DiagramProps) {

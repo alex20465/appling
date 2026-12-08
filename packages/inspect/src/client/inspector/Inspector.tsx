@@ -9,6 +9,9 @@ interface InspectorProps {
     qn: string;
     onSelect(qn: string): void;
     onClose(): void;
+    /** Goes back to the element a link here led away from, while there is one. */
+    /** The element the drawer right of this one shows: the link that led to it is lit. */
+    linked?: string;
     /** Opens the element's source in the host's editor, where the host offers it. */
     onOpenSource?(qn: string): void;
     /** How the element changed, while the canvas marks the review's or the live changes. */
@@ -18,11 +21,11 @@ interface InspectorProps {
 }
 
 /** The selected element over the canvas: what it is, what it does and its relations, read only. */
-export function Inspector({ index, qn, onSelect, onClose, onOpenSource, change, anchor }: InspectorProps) {
+export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, change, anchor }: InspectorProps) {
     const node = index.nodes.get(qn);
     if (!node) return null;
 
-    const link = (target: string, text = target) => <button className="link" onClick={() => onSelect(target)}>{text}</button>;
+    const link = (target: string, text = target) => <button className={target === linked ? 'link linked' : 'link'} aria-current={target === linked || undefined} onClick={() => onSelect(target)}>{text}</button>;
     const note = annotationOf(node);
 
     return (

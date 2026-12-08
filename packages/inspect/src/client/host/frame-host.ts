@@ -1,4 +1,4 @@
-import type { PanelAction, PanelName, PanelState } from '../shared/panels.js';
+import type { PanelAction, PanelName, PanelState } from '../../shared/panels.js';
 import type { HostHooks } from './hooks.js';
 
 /**

@@ -1,4 +1,4 @@
-import type { DiagramElement, Flow, FlowEdge, FlowNode, TreeNode, UseCaseDiagram } from './views.js';
+import type { DiagramElement, Flow, FlowEdge, FlowNode, Process, ProcessBranch, ProcessStep, ProcessTask, TreeNode, UseCaseDiagram } from './views.js';
 
 export type Point = [number, number];
 
@@ -21,12 +21,12 @@ export interface Placed {
 /** The width each node takes in its band, with the chip the canvas draws around its middle. */
 const SLOT = 256;
 /** A band of one row, with half a channel above and below. */
-export const ROW = 120;
+export const ROW = 164;
 /** What a module's frame leaves free around its declarations, half on each side. */
 export const FRAME = 48;
-/** A chip as the canvas draws it around the place of an element: half its width and half its height. */
+/** A chip as the canvas draws it around the place of an element: half its width and half its height, its level buttons included. */
 const WIDE = 116;
-const HALF = 26;
+const HALF = 48;
 /** Between two traces that run side by side, and between two that end on the same edge of a chip. */
 const TRACK = 8;
 const PIN = 10;
@@ -348,7 +348,7 @@ export function layoutFlow(flow: Flow): PlacedFlow {
     };
 }
 
-type Box = { x: number, y: number, width: number, height: number };
+export type Box = { x: number, y: number, width: number, height: number };
 
 /** From the right side of one node to the right side of another, out beyond both; a loop to its own node enters below where it leaves. */
 function aside(from: Box, to: Box, k: number): [number, number][] {
@@ -364,6 +364,108 @@ function mean(values: number[]): number {
 
 function textWidth({ label = '', note = '' }: { label?: string, note?: string }, padding: number): number {
     return Math.max(label.length, note.length * 0.9) * CHAR + padding;
+}
+
+/** A shape of a process, centered on `x`, `y`: an event, a gateway or a task with its label in `lines`. */
+export interface ProcessShape {
+    id: string;
+    type: 'start' | 'end' | 'gateway' | ProcessStep['type'] | ProcessBranch['type'];
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    label?: string;
+    lines?: string[];
+    note?: string;
+    qn?: string;
+}
+
+export interface PlacedProcess {
+    /** The view box of the drawing and the pool in it; the main row of the process stands at y 0. */
+    box: Box;
+    pool: Box;
+    shapes: ProcessShape[];
+    /** The sequence flows, with the name of the special case one stands for where its label starts. */
+    flows: { from: string, path: string, label?: string, x?: number, y?: number, qn?: string }[];
+}
+
+const TASK = { width: 150, height: 64 };
+/** The radius of an event, and of one on the border of a task. */
+const EVENT = 18;
+const BOUNDARY = 11;
+const STEP_GAP = 44;
+/** From the main row down to the row of the special cases. */
+const BRANCH = 130;
+/** The band at the left of the pool that names it. */
+export const POOL_HEADER = 30;
+
+/**
+ * Places a use case as a BPMN process from left to right in one pool: the start event, the steps in one row, the end
+ * event. An error handler leaves a boundary event on the bottom of its task and a timeout leaves the event based
+ * gateway before the awaited event; both lead to their task in the row below, which no flow leaves.
+ */
+export function layoutProcess(process: Process): PlacedProcess {
+    const shapes: ProcessShape[] = [];
+    const flows: PlacedProcess['flows'] = [];
+    const put = (shape: ProcessShape) => { shapes.push(shape); return shape; };
+    const task = (of: ProcessTask, x: number, y: number) => put({ ...of, x, y, ...TASK, lines: wrap(of.label, 17) });
+    const event = (id: string, type: ProcessShape['type'], x: number, y: number, label?: string, qn?: string) => put({ id, type, x, y, width: 2 * EVENT, height: 2 * EVENT, label, qn });
+    const span = (label: string) => Math.max(2 * EVENT, textWidth({ label }, 0));
+    const flow = (from: string, points: Point[], label?: Partial<PlacedProcess['flows'][number]>) => flows.push({ from, path: `M ${points.map(p => p.join(' ')).join(' L ')}`, ...label });
+    const starts = process.by.length ? `by ${process.by.join(', ')}` : '';
+    let last = event(`${process.qn}#start`, 'start', span(starts) / 2, 0, starts);
+    let left = span(starts) + STEP_GAP;
+    const follow = (shape: ProcessShape) => {
+        flow(last.id, [[last.x + last.width / 2, 0], [shape.x - shape.width / 2, 0]]);
+        last = shape;
+    };
+    for (const step of process.steps) {
+        let right = left;
+        if (step.type === 'message') {
+            const [timeout] = step.branches;
+            if (timeout) {
+                const gateway = put({ id: `${step.id}.gateway`, type: 'gateway', x: left + 20, y: 0, width: 40, height: 40 });
+                follow(gateway);
+                const timer = event(timeout.id, 'timer', gateway.x, BRANCH, timeout.label);
+                const then = task(timeout.task, timer.x + EVENT + STEP_GAP + TASK.width / 2, BRANCH);
+                flow(gateway.id, [[gateway.x, 20], [gateway.x, BRANCH - EVENT]]);
+                flow(timer.id, [[timer.x + EVENT, BRANCH], [then.x - TASK.width / 2, BRANCH]]);
+                left = gateway.x + 20 + STEP_GAP;
+                right = then.x + TASK.width / 2;
+            }
+            follow(event(step.id, 'message', left + span(step.label) / 2, 0, step.label, step.qn));
+            right = Math.max(right, left + span(step.label));
+        } else {
+            const main = task(step, left + TASK.width / 2, 0);
+            follow(main);
+            step.branches.forEach((branch, i) => {
+                const error = put({ id: branch.id, type: 'error', x: left + 28 + i * 30, y: TASK.height / 2, width: 2 * BOUNDARY, height: 2 * BOUNDARY, qn: branch.qn });
+                const then = task(branch.task, main.x + i * (TASK.width + STEP_GAP), BRANCH);
+                const top = BRANCH - TASK.height / 2;
+                // each on a track of its own, the one that runs farthest on top, so none crosses another
+                const track = top - 22 - i * 8;
+                flow(error.id, [[error.x, error.y + BOUNDARY], [error.x, track], [then.x, track], [then.x, top]], { label: branch.label, x: then.x + 6, y: top - 6, qn: branch.qn });
+            });
+            right = left + Math.max(1, step.branches.length) * (TASK.width + STEP_GAP) - STEP_GAP;
+        }
+        left = right + STEP_GAP;
+    }
+    follow(event(`${process.qn}#end`, 'end', left + EVENT, 0));
+    const branched = shapes.some(s => s.y === BRANCH);
+    const right = Math.max(...shapes.map(s => s.x + Math.max(s.width, s.label ? span(s.label) : 0) / 2), ...flows.map(f => f.label ? f.x! + textWidth(f, 0) : 0));
+    const [top, bottom] = [-TASK.height / 2 - MARGIN, (branched ? BRANCH + TASK.height / 2 : EVENT + 20) + MARGIN];
+    const pool = { x: -MARGIN - POOL_HEADER, y: top, width: right + 2 * MARGIN + POOL_HEADER, height: bottom - top };
+    return { pool, box: { x: pool.x - MARGIN, y: pool.y - MARGIN, width: pool.width + 2 * MARGIN, height: pool.height + 2 * MARGIN }, shapes, flows };
+}
+
+/** A text in lines of about `chars` characters, broken between words; what does not fit in three lines is cut. */
+function wrap(text: string, chars: number): string[] {
+    const lines: string[] = [];
+    for (const word of text.split(' ').map(w => w.length > chars ? `${w.slice(0, chars - 1)}…` : w)) {
+        if (lines.length && `${lines.at(-1)} ${word}`.length <= chars) lines[lines.length - 1] += ` ${word}`;
+        else lines.push(word);
+    }
+    return lines.length > 3 ? [...lines.slice(0, 2), `${lines[2].slice(0, chars - 1)}…`] : lines;
 }
 
 /** A chip of the use case diagram: its centre and half its width and height, as the chips of the level canvas. */

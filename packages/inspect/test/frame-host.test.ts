@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { frameEvent, frameHooks, themeEvent, type FrameRequest } from '../src/client/frame-host.js';
+import { frameEvent, frameHooks, themeEvent, type FrameRequest } from '../src/client/host/frame-host.js';
 
 test('hooks become messages to the parent, and its events reach listeners registered before or after', () => {
     const sent: FrameRequest[] = [];

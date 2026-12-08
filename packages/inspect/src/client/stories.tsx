@@ -4,7 +4,7 @@ import '@appling/viz/canvas.css';
 import { StoryCanvas } from '@appling/viz/canvas';
 import { STORIES } from '@appling/viz/stories';
 import { GraphIndex } from '@appling/viz/views';
-import { loadSnapshot } from './api.js';
+import { loadSnapshot } from './host/api.js';
 import type { Snapshot } from '../shared/snapshot.js';
 import './styles.css';
 

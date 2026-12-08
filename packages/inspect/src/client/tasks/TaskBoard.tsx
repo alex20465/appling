@@ -1,7 +1,9 @@
+import { useState } from 'react';
+import { Dialog } from '@base-ui/react/dialog';
 import type { AgentSession } from '@appling/ai';
 import type { TargetTask } from '@appling/codegen';
 import { kindLabel } from '@appling/viz/views';
-import { claimOf } from '../shared/panels.js';
+import { claimOf } from '../../shared/panels.js';
 
 /** The groups of the board, in the order a person works through them. */
 const GROUPS = [
@@ -22,14 +24,18 @@ export function taskGroup(task: TargetTask, sessions: AgentSession[]): Group {
  * Every registry task over the canvas, grouped in progress, pending and done, each group in plan order. A click on a
  * task selects its element, so the canvas unfolds to it.
  */
-export function TaskBoard({ tasks, sessions, selected, onSelect, onClose }: { tasks: TargetTask[], sessions: AgentSession[], selected?: string, onSelect(qn: string): void, onClose(): void }) {
+export function TaskBoard({ tasks, sessions, selected, open, onSelect, onClose }: { tasks: TargetTask[], sessions: AgentSession[], selected?: string, open: boolean, onSelect(qn: string): void, onClose(): void }) {
     const targets = new Set(tasks.map(t => t.target)).size;
+    const [box, setBox] = useState<HTMLElement | null>(null);
     return (
-        <aside className="task-board" aria-label="Tasks" onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
+        <span ref={setBox} className="drawer-portal">
+        <Dialog.Root open={open} modal={false} disablePointerDismissal onOpenChange={next => { if (!next) onClose(); }}>
+        <Dialog.Portal container={box} className="drawer-portal">
+        <Dialog.Popup className="task-board" aria-label="Tasks">
             <header>
-                <h3>Tasks</h3>
+                <Dialog.Title render={<h3 />}>Tasks</Dialog.Title>
                 <span className="muted">{tasks.filter(t => t.status === 'done').length} of {tasks.length} done</span>
-                <button className="link" onClick={onClose} aria-label="Close the tasks">×</button>
+                <Dialog.Close className="inspector-close" aria-label="Close the tasks">×</Dialog.Close>
             </header>
             {!tasks.length && <p className="muted">No registry tasks. Generating the model leaves a task for every part the generator could not write; agent sessions take them with registry_next.</p>}
             {GROUPS.map(group => {
@@ -58,6 +64,9 @@ export function TaskBoard({ tasks, sessions, selected, onSelect, onClose }: { ta
                     </section>
                 );
             })}
-        </aside>
+        </Dialog.Popup>
+        </Dialog.Portal>
+        </Dialog.Root>
+        </span>
     );
 }

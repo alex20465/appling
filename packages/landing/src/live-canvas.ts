@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { StoryCanvas } from "@appling/viz/canvas";
-import type { ModelView } from "@appling/viz/views";
+import type { Story } from "@appling/viz/stories";
 import { GraphIndex } from "@appling/viz/views";
 import type { Graph } from "@appling/model";
 import "@appling/viz/canvas.css";
@@ -13,5 +13,5 @@ export async function mount(element: HTMLElement) {
   const own = element.querySelector("script")?.textContent;
   const graph = own ? (JSON.parse(own) as Graph) : await (examples ??= fetch("/examples.graph.json").then((r) => r.json()));
   const { view, element: qn, name } = element.dataset;
-  createRoot(element).render(createElement(StoryCanvas, { story: { view: view as ModelView, element: qn! }, index: new GraphIndex(graph), name: name! }));
+  createRoot(element).render(createElement(StoryCanvas, { story: { view: view as Story["view"], element: qn! }, index: new GraphIndex(graph), name: name! }));
 }

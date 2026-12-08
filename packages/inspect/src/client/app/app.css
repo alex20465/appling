@@ -1,0 +1,43 @@
+.app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.foot { display: flex; justify-content: flex-end; padding: 3px 16px; border-top: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
+.foot .sponsor { font-size: 11px; color: var(--appling-ink-muted); white-space: nowrap; }
+.foot .sponsor a { color: var(--appling-ink); }
+.bar { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border-bottom: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
+.bar .muted { font: 12px var(--appling-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .ok, .bar .errors { position: relative; margin-left: auto; display: flex; align-items: center; gap: 5px; font: 600 12px var(--appling-font-mono); cursor: default; outline: none; }
+.bar .ok { color: var(--appling-leaf); }
+.bar .errors { color: var(--appling-rust); }
+
+
+
+
+.release { font: 12px var(--appling-font-mono); color: var(--appling-rust); }
+.release:disabled { color: var(--appling-ink-muted); cursor: default; }
+
+
+.canvas-area { --inspector: min(400px, 45vw); --tab: 0px; --sider: 0px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; min-width: 0; min-height: 0; }
+.canvas-area > .agent-strip, .canvas-area > .task-board { right: calc(var(--sider) + var(--tab) + 12px); }
+.canvas-area > .tree-canvas, .agent-canvas, .canvas-area > .diagrams { grid-area: 1 / 1; min-height: 0; }
+/* The view rail: the four views of the model side by side, the chosen one lit; a bottom bar on a phone. */
+.workbench { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
+.view-rail { display: flex; flex-direction: column; gap: 4px; padding: 10px 6px; border-right: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
+.view-rail button { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--appling-ink-muted); }
+.view-rail button:hover { background: var(--appling-surface-hover); color: var(--appling-ink); }
+.view-rail button[data-pressed] { background: var(--appling-leaf-soft); color: var(--appling-leaf); }
+.view-rail button[data-pressed]::before { content: ''; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--appling-leaf); }
+/* the portal's own box takes no cell of the grid */
+.drawer-portal { display: contents; }
+.canvas-area:has(> .inspector-space) { --sider: var(--inspector); }
+.search ~ .relevance-pick { margin-left: 0; }
+.relevance-pick { margin-left: auto; }
+.bar .relevance-pick ~ .ok, .bar .relevance-pick ~ .errors { margin-left: 12px; }
+/* A phone: the bar keeps only the name and the state, the view rail is a bar at the bottom. */
+@media (max-width: 720px) {
+    .bar > .muted { display: none; }
+    .canvas-area { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    .workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    .view-rail { grid-row: 2; flex-direction: row; justify-content: space-around; padding: 4px 8px; border-right: 0; border-top: 1px solid var(--appling-line); }
+    .view-rail button[data-pressed]::before { left: 8px; right: 8px; top: auto; bottom: -4px; width: auto; height: 3px; border-radius: 2px 2px 0 0; }
+    .canvas-area { grid-template-rows: minmax(0, 1fr) auto auto; }
+    .canvas-area:has(> .inspector-space) { --sider: 0px; }
+}

@@ -1,34 +1,35 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import type { AgentSession } from '@appling/ai';
-import { DEFAULT_VIEW, type ClientReport, type SessionAct, type Snapshot, type ViewSettings } from '../shared/snapshot.js';
+import { DEFAULT_VIEW, type ClientReport, type SessionAct, type Snapshot, type ViewSettings } from '../../shared/snapshot.js';
 import { withRemoved } from '@appling/model/diff';
 import { anchorOwner, isAnchorAddress } from '@appling/model/anchors';
-import { elementTextDiff, type Review, type Revision } from '../shared/review.js';
-import type { PanelAction } from '../shared/panels.js';
-import { openTextDiff } from './hooks.js';
-import type { AgentView, LiveChanges } from '../shared/live.js';
-import { loadRelease, loadReview, loadRevisions, loadSnapshot, loadView, onEvents, saveView } from './api.js';
-import { TaskBoard } from './TaskBoard.js';
-import { AgentCanvas, AgentStrip } from './AgentView.js';
-import { Glyph, ModelCanvas, Select } from '@appling/viz/canvas';
-import { elementAt, GraphIndex, type ModelView, type SessionMark } from '@appling/viz/views';
-import { Inspector } from './Inspector.js';
-import { Diagram, MODEL_VIEWS } from './Diagrams.js';
+import { elementTextDiff, type Review, type Revision } from '../../shared/review.js';
+import type { PanelAction } from '../../shared/panels.js';
+import { openTextDiff } from '../host/hooks.js';
+import type { AgentView, LiveChanges } from '../../shared/live.js';
+import { loadRelease, loadReview, loadRevisions, loadSnapshot, loadView, onEvents, saveView } from '../host/api.js';
+import { elementAt, GraphIndex, revealSettings, type ModelView, type SessionMark } from '@appling/viz/views';
+import { MODEL_VIEWS } from '../diagrams/Diagrams.js';
+import { hasDiagram } from '../diagrams/DiagramDrawer.js';
 
 /** The hooks of the page that embeds the inspector (`hooks.ts`), such as VS Code's; absent in a plain browser. */
 const host = window.applingHost;
 
-/** How much of the model the views draw, from what the business runs on down to everything. */
-const RELEVANCE_OPTIONS = [
-    { value: 'core', label: 'Core', hint: 'what the business runs on' },
-    { value: 'supporting', label: 'Supporting', hint: 'and what it needs' },
-    { value: 'peripheral', label: 'Peripheral', hint: 'and housekeeping' },
-    { value: 'internal', label: 'Everything', hint: 'and internals' }
-];
-
-export function App() {
+/**
+ * What every page of the inspector shares: the model as the server pushes it, the view settings, the selection of the
+ * address, the agent sessions and their views, the review of the host's panels. Undefined until the model is loaded.
+ */
+function useWorkspaceState() {
     const [snapshot, setSnapshot] = useState<Snapshot>();
-    const [selected, setSelected] = useState<string>();
+    const navigate = useNavigate();
+    const search: { select?: string, trail?: string[], diagrams?: number[] } = useSearch({ strict: false });
+    const path = useLocation({ select: location => location.pathname });
+    /** The selected element stands in the address, so a link or a reload shows it again. */
+    const selected = search.select;
+    const setSelected = useCallback((qn?: string) => void navigate({ to: '.', search: prev => ({ ...prev, select: qn, trail: undefined, diagrams: undefined }), replace: true }), [navigate]);
+    const [ready, setReady] = useState(false);
+    const modelView = MODEL_VIEWS.find(v => path === `/${v.id}`)?.id ?? 'levels';
     const [release, setRelease] = useState<{ version: string } | null>(null);
     const [view, setView] = useState<ViewSettings>(DEFAULT_VIEW);
     const [sessions, setSessions] = useState<AgentSession[]>([]);
@@ -65,7 +66,7 @@ export function App() {
     useEffect(() => {
         loadSnapshot().then(setSnapshot);
         loadRelease().then(setRelease);
-        loadView().then(setView);
+        loadView().then(stored => { setView(stored); setReady(true); });
         const events = onEvents({
             snapshot: setSnapshot, sessions: setSessions, act: a => act.current(a), live: setLive,
             view: next => setView(current => ({ ...current, icons: next.icons })),
@@ -80,8 +81,8 @@ export function App() {
 
     // What the canvas shows, for the agent sessions' ide_context.
     useEffect(() => {
-        report.current({ selection: selected, view: { ...view }, watching });
-    }, [selected, view, watching]);
+        report.current({ selection: selected, view: { ...view, view: modelView }, watching });
+    }, [selected, view, modelView, watching]);
 
     // The view of a session that ended closes.
     useEffect(() => { if (watching && !agentViews[watching]?.show) setWatching(undefined); }, [agentViews, watching]);
@@ -117,6 +118,15 @@ export function App() {
     /** The selected element: a selected sub-anchor (a use case step, a `requires`…) shows its element on the canvas. */
     const element = selected && !index?.nodes.has(selected) && isAnchorAddress(selected) ? anchorOwner(selected) : selected;
     const anchor = selected && element !== selected ? selected : undefined;
+    /**
+     * The open drawers from left to right: the elements that led to the selected one, then the selected one. Each has
+     * its inspector, and the ones in `diagrams` their diagram right of it.
+     */
+    const chain = (selected ? [...search.trail ?? [], selected] : []).map(raw => {
+        const qn = !index?.nodes.has(raw) && isAnchorAddress(raw) ? anchorOwner(raw) : raw;
+        return { raw, qn, anchor: qn === raw ? undefined : raw };
+    }).filter(entry => index?.nodes.has(entry.qn));
+    const diagrams = (search.diagrams ?? []).filter(at => at < chain.length && index && hasDiagram(index, chain[at].qn));
     const selectedChange = element ? canvasChanges?.changes.find(c => c.qn === element) : undefined;
 
     /** A changed element the host's panels ask for: its text diff in the host's diff view (#12). */
@@ -129,17 +139,46 @@ export function App() {
     };
 
     const select = useCallback((qn: string) => setSelected(qn), []);
+    const go = (entries: string[], open: number[], to = '.') => void navigate({ to, search: prev => ({ ...prev, trail: entries.length > 1 ? entries.slice(0, -1) : undefined, select: entries.at(-1), diagrams: open.length ? open : undefined }), replace: true });
+    const raws = chain.map(entry => entry.raw);
+    /** A link in the inspector or an element of the diagram at this place of the chain opens right of it; what stood there goes. */
+    const open = (at: number, qn: string) => {
+        if (qn === chain[at + 1]?.raw) return;
+        const next = revealSettings(index!, view, qn);
+        setView(next);
+        saveView(next);
+        go([...raws.slice(0, at + 1), qn], diagrams.filter(i => i <= at), next.view && next.view !== modelView ? `/${next.view}` : '.');
+    };
+    /** Closes the diagram at this place of the chain, or its inspector with everything right of it. */
+    const close = (at: number, diagram: boolean) => diagram ? go(raws, diagrams.filter(i => i !== at)) : go(raws.slice(0, at), diagrams.filter(i => i < at));
+    /** Closes every drawer but the inspector of the element selected first, which stays selected. */
+    const collapse = () => { if (chain.length > 1 || diagrams.length) go(raws.slice(0, 1), []); };
+    const toggleDiagram = (at: number) => diagrams.includes(at) ? close(at, true) : go(raws, [...diagrams, at]);
 
-    /** The view of the model on screen, kept with the view settings. */
-    const modelView = MODEL_VIEWS.find(v => v.id === view.view)?.id ?? 'levels';
+    /** Selects an element under the settings that draw it on the level canvas: the level of its kind unfolds to it. */
+    const reveal = (qn: string, settings = view) => {
+        const next = revealSettings(index!, settings, qn);
+        setView(next);
+        saveView(next);
+        void navigate({ to: next.view && next.view !== modelView ? `/${next.view}` : '.', search: prev => ({ ...prev, select: qn, trail: undefined, diagrams: undefined }), replace: true });
+    };
+
+    /** An element found by the search shows on the level canvas. */
+    const find = (qn: string) => {
+        watch();
+        reveal(qn, { ...view, view: 'levels' });
+    };
+
+    /** The view of the model on screen is the page of the address; the one shown last is kept with the view settings. */
     const showView = (next: ModelView) => {
         const settings = { ...view, view: next };
         setView(settings);
         saveView(settings);
+        void navigate({ to: `/${next}`, search: true });
     };
     const showRef = useRef(showView);
     showRef.current = showView;
-    // the keys 1 to 4 switch the view, except while typing or choosing in a field
+    // the keys 1 to 3 switch the view, except while typing or choosing in a field
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             const target = event.target as HTMLElement;
@@ -210,56 +249,35 @@ export function App() {
     };
     useEffect(() => { host?.onPanelAction?.(action => panelAction.current(action)); }, []);
 
-    if (!snapshot || !index || !canvasIndex) return <div className="loading">Loading the model</div>;
+    if (!snapshot || !index || !canvasIndex || !ready) return undefined;
     const block = release && `since_v${release.version.replaceAll('.', '_')}`;
     const pending = block ? snapshot.graph.nodes.filter(n => n.kind === 'Migration' && n.qn.endsWith(`.${block}`)) : [];
     const steps = pending.reduce((count, m) => count + ((m.props.steps as string[] | undefined)?.length ?? 0), 0);
     const watched = watching ? agentViews[watching] : undefined;
+    /** Whether the inspector's drawer is out: a host with panels shows the element in its own. */
+    const inspecting = !!element && !host?.panels;
     const openTasks = snapshot.tasks.filter(t => t.status !== 'done').length;
     const name = decodeURIComponent(snapshot.root).split('/').pop() ?? 'model';
-    return (
-        <div className="app">
-            <header className="bar">
-                <img src="/appling-icon.svg" alt="" width={20} height={20} />
-                <strong>Appling</strong>
-                <span className="muted">{decodeURIComponent(snapshot.root.replace('file://', ''))}</span>
-                {release && (
-                    <button className="release" onClick={() => pending[0] && select(pending[0].qn)} disabled={!pending.length}>
-                        release {release.version} · {steps} migration step(s) since
-                    </button>
-                )}
-                <Select className="relevance-pick" value={view.relevance ?? 'internal'} options={RELEVANCE_OPTIONS} label="Show" showLabel align="end" onChange={level => { const settings = { ...view, relevance: level as ViewSettings['relevance'] }; setView(settings); saveView(settings); }} />
-                <span className={snapshot.errors.length ? 'errors' : 'ok'} role="status" tabIndex={0} aria-label={snapshot.errors.length ? `${snapshot.errors.length} error(s)` : 'The model is valid'}>
-                    <Glyph name={snapshot.errors.length ? 'triangle-alert' : 'circle-check'} />{snapshot.errors.length || ''}
-                    <span role="tooltip">{snapshot.errors.length ? <><b>{snapshot.errors.length} error(s)</b>{snapshot.errors.slice(0, 5).map((error, i) => <span key={i}>{error}</span>)}</> : <b>The model is valid</b>}</span>
-                </span>
-            </header>
-            <div className="workbench">
-            <nav className="view-rail" aria-label="Views">
-                {MODEL_VIEWS.map((v, i) => (
-                    <button key={v.id} aria-pressed={v.id === modelView} aria-label={`${v.label}: ${v.question}`} aria-keyshortcuts={String(i + 1)} onClick={() => showView(v.id)}>
-                        <Glyph name={v.icon} size={20} />
-                        <span className="view-tip" aria-hidden="true"><b>{v.label}</b>{v.question}<kbd>{i + 1}</kbd></span>
-                    </button>
-                ))}
-            </nav>
-            <main className="canvas-area">
-                {watched?.show
-                    ? <AgentCanvas key={watched.session} index={canvasIndex} view={watched} session={sessions.find(s => s.id === watched.session)} settings={view} selected={element} changes={canvasChanges} at={step} list={!host?.panels} onStep={setStep} onSelect={select} onClose={() => watch()} onOpenFile={openFile} />
-                    : modelView !== 'levels' ? <Diagram key={modelView} view={modelView} index={index} name={name} level={view.relevance} icons={view.icons} selected={element} onSelect={select} />
-                    : <ModelCanvas index={canvasIndex} changes={canvasChanges} name={name} selected={element} settings={view} sessions={sessionMarks} onSession={host?.focusSession} implementation={snapshot.implementation} buttons={[{ label: openTasks ? `Tasks ${openTasks}` : 'Tasks', icon: 'list-checks', pressed: board, run: () => setBoard(!board) }]} onSelect={select} onSettings={next => { setView(next); saveView(next); }} />}
-                {board && !watched?.show && modelView === 'levels' && <TaskBoard tasks={snapshot.tasks} sessions={sessions} selected={element} onSelect={select} onClose={() => setBoard(false)} />}
-                <AgentStrip views={Object.values(agentViews)} sessions={sessions} watching={watching} onWatch={watch} />
-                {element && !host?.panels && (
-                    <Inspector index={index} qn={element} anchor={anchor} change={selectedChange} onSelect={select} onOpenSource={openSource} onClose={() => setSelected(undefined)} />
-                )}
-            </main>
-            </div>
-            <footer className="foot">
-                <span className="sponsor">sponsored by <a href="https://www.techthos.net/" target="_blank" rel="noopener">Techthos.net</a></span>
-            </footer>
-        </div>
-    );
+    return {
+        snapshot, index, canvasIndex, canvasChanges, view, modelView, name, release, pending, steps, sessions, sessionMarks, openTasks,
+        selected, element, anchor, selectedChange, inspecting, chain, diagrams, board, watched, watching, agentViews, step,
+        select, open, close, collapse, toggleDiagram, setSelected, setBoard, setStep, watch, find, showView, openSource, openFile,
+        changeView: (next: ViewSettings) => { setView(next); saveView(next); }
+    };
+}
+
+export type Workspace = NonNullable<ReturnType<typeof useWorkspaceState>>;
+
+const WorkspaceContext = createContext<Workspace | undefined>(undefined);
+
+export function WorkspaceProvider({ children }: { children: ReactNode }) {
+    const workspace = useWorkspaceState();
+    if (!workspace) return <div className="loading">Loading the model</div>;
+    return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>;
+}
+
+export function useWorkspace(): Workspace {
+    return use(WorkspaceContext)!;
 }
 
 function lineOffset(text: string, line: number): number {

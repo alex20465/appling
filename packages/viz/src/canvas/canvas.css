@@ -67,7 +67,7 @@
 /* The right click menu of a node, and the form of a request. */
 
 /* What the marks mean, above the bottom bar. */
-.tree-legend { position: absolute; z-index: 2; right: 12px; bottom: 58px; max-width: min(340px, calc(100% - 24px)); max-height: calc(100% - 140px); overflow: auto; padding: 8px 12px; border: 1px solid var(--appling-line-strong); border-radius: 6px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); font: 12px var(--appling-font-sans); color: var(--appling-ink-soft); cursor: default; }
+.tree-legend { max-width: min(340px, calc(100vw - 24px)); max-height: var(--available-height, 70vh); overflow: auto; padding: 8px 12px; border: 1px solid var(--appling-line-strong); border-radius: 6px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); font: 12px var(--appling-font-sans); color: var(--appling-ink-soft); cursor: default; }
 .tree-legend h4 { margin: 6px 0 2px; font: 600 10px var(--appling-font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--appling-ink-muted); }
 .tree-legend h4:first-child { margin-top: 0; }
 .tree-legend ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
@@ -95,13 +95,21 @@
 .tree-item.removed { opacity: 0.7; }
 .tree-item.removed .ring { stroke: var(--change); stroke-width: 2; stroke-dasharray: 4 3; fill: transparent; }
 .tree-item.removed .name { text-decoration: line-through; }
-.tree-item .bud-button { cursor: pointer; outline: none; }
-.bud-button .bud-disc { fill: var(--appling-surface-raised); stroke: color-mix(in srgb, var(--layer, var(--appling-branch)) 55%, transparent); stroke-width: 1; stroke-linecap: round; transition: fill 180ms ease, stroke 180ms ease; }
-.bud-button .bud-arrow { fill: none; stroke: var(--appling-ink-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke 180ms ease, rotate 260ms var(--spring); transform-box: fill-box; transform-origin: center; pointer-events: none; }
-.tree-item .bud-button:hover .bud-disc, .tree-item .bud-button:focus-visible .bud-disc { fill: color-mix(in srgb, var(--layer, var(--appling-sprout)) 22%, var(--appling-surface-raised)); stroke: var(--layer, var(--appling-sprout)); }
-.tree-item .bud-button:hover .bud-arrow, .tree-item .bud-button:focus-visible .bud-arrow { stroke: var(--appling-ink); }
-.tree-item .bud-button.open .bud-disc { fill: color-mix(in srgb, var(--layer, var(--appling-sprout)) 16%, var(--appling-surface-raised)); }
-.tree-item .bud-button.open .bud-arrow { stroke: var(--layer, var(--appling-sprout)); rotate: 180deg; }
+.tree-legend, .tree-filter, .tree-settings { transform-origin: var(--transform-origin); transition: opacity 140ms, transform 140ms; outline: none; }
+.tree-legend[data-starting-style], .tree-legend[data-ending-style], .tree-filter[data-starting-style], .tree-filter[data-ending-style], .tree-settings[data-starting-style], .tree-settings[data-ending-style] { opacity: 0; transform: translateY(4px); }
+.tree-settings .switch { flex: none; display: flex; box-sizing: border-box; width: 30px; height: 18px; margin: 0; padding: 2px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--appling-ink) 18%, transparent); cursor: pointer; transition: background 140ms; }
+.tree-settings .switch[data-checked] { background: var(--appling-leaf); }
+.tree-settings .switch span { width: 14px; height: 14px; border-radius: 50%; background: var(--appling-surface); transition: translate 140ms; }
+.tree-settings .switch[data-checked] span { translate: 12px 0; }
+/* The levels a declaration leads to, as buttons in a grid below its head. */
+.tree-item .level-button { cursor: pointer; outline: none; }
+.level-button rect { fill: color-mix(in srgb, var(--appling-ink) 6%, transparent); stroke: transparent; stroke-width: 1; transition: fill 180ms ease, stroke 180ms ease; }
+.tree-item .level-button text { font: 500 10px var(--appling-font-sans); fill: var(--appling-ink-soft); pointer-events: none; }
+.tree-item .level-button .level-tag { font: 700 9px var(--appling-font-mono); fill: var(--appling-rust); }
+.tree-item .level-button .level-count { text-anchor: end; font: 600 10px var(--appling-font-mono); }
+.tree-item .level-button:hover rect, .tree-item .level-button:focus-visible rect { fill: color-mix(in srgb, var(--layer, var(--appling-sprout)) 22%, transparent); stroke: var(--layer, var(--appling-sprout)); }
+.tree-item .level-button.open rect { fill: color-mix(in srgb, var(--layer, var(--appling-sprout)) 30%, transparent); stroke: color-mix(in srgb, var(--layer, var(--appling-sprout)) 60%, transparent); }
+.tree-item .level-button.open text { fill: var(--appling-ink); }
 .tree-item.related .ring { stroke-dasharray: 5 3; stroke: var(--appling-sprout); }
 .tree-item .frame { fill: color-mix(in srgb, var(--appling-rust) 4%, transparent); stroke: var(--appling-rust); stroke-width: 1; stroke-dasharray: 6 4; pointer-events: none; }
 .tree-item .frame-name { fill: var(--appling-rust); font: 600 12px var(--appling-font-mono); cursor: pointer; }
@@ -120,28 +128,30 @@
 .levels button { position: absolute; z-index: 1; left: 0; padding: 0; border: 0; border-radius: 0; background: none; color: color-mix(in srgb, var(--appling-rust) 55%, transparent); font: 700 22px var(--appling-font-mono); letter-spacing: -0.02em; cursor: pointer; transition: color 160ms; }
 .levels button:hover, .levels button:focus-visible { z-index: 2; color: var(--appling-rust); outline: none; }
 .levels button.active { color: var(--appling-rust); }
-.levels [role=tooltip] { position: absolute; left: calc(100% + 10px); top: 50%; translate: -4px -50%; display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--appling-line-strong); border-radius: 6px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); color: var(--appling-ink-muted); font: 11px var(--appling-font-mono); letter-spacing: 0; text-align: left; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 140ms, translate 140ms; }
-.levels [role=tooltip] b { color: var(--appling-ink); font: 600 12.5px var(--appling-font-sans); }
-.levels button:hover [role=tooltip], .levels button:focus-visible [role=tooltip] { opacity: 1; translate: 0 -50%; }
 .tree-bottom { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center; font: 11px var(--appling-font-mono); color: var(--appling-ink-muted); }
 .tool-group { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); }
 .tool-group button { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--appling-ink-soft); font: inherit; cursor: pointer; transition: background 140ms, color 140ms; }
 .tool-group button.labelled { padding: 0 9px; letter-spacing: 0.04em; }
 .tool-group button:hover, .tool-group button:focus-visible { background: color-mix(in srgb, var(--appling-ink) 9%, transparent); color: var(--appling-ink); outline: none; }
-.tool-group button[aria-pressed="true"] { background: color-mix(in srgb, var(--appling-leaf) 18%, transparent); color: var(--appling-leaf); }
+.tool-group button[aria-pressed="true"], .tool-group button[data-popup-open] { background: color-mix(in srgb, var(--appling-leaf) 18%, transparent); color: var(--appling-leaf); }
+.tool-group button.filtered { background: color-mix(in srgb, var(--appling-rust) 22%, transparent); color: var(--appling-rust); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--appling-rust) 55%, transparent); }
+.tool-group button .count { min-width: 16px; padding: 0 5px; border-radius: 999px; background: var(--appling-rust); color: var(--appling-surface); font: 700 10px/16px var(--appling-font-mono); letter-spacing: 0; }
 .tool-group .zoom { min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
-.tool-group [data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 9px); left: 50%; translate: -50% 4px; padding: 4px 8px; border: 1px solid var(--appling-line-strong); border-radius: 6px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); color: var(--appling-ink); font: 11px var(--appling-font-sans); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 140ms, translate 140ms; }
-.tool-group [data-tip]:hover::after, .tool-group [data-tip]:focus-visible::after { opacity: 1; translate: -50% 0; }
-.tree-settings { position: absolute; right: 0; bottom: calc(100% + 8px); width: 280px; display: grid; gap: 2px; padding: 6px; border: 1px solid var(--appling-line-strong); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 10px 28px var(--appling-shadow); font-family: var(--appling-font-sans); }
+.tree-filter { width: 400px; max-width: calc(100vw - 24px); display: grid; gap: 8px; padding: 10px; border: 1px solid var(--appling-line-strong); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 10px 28px var(--appling-shadow); font-family: var(--appling-font-sans); }
+.tree-filter > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tree-filter b { flex: none; width: 96px; color: var(--appling-ink); font: 600 11px var(--appling-font-sans); }
+.tree-filter button { padding: 3px 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--appling-ink) 6%, transparent); color: var(--appling-ink-muted); font: 11.5px var(--appling-font-sans); cursor: pointer; transition: background 140ms, color 140ms; }
+.tree-filter button:hover, .tree-filter button:focus-visible { color: var(--appling-ink); outline: none; }
+.tree-filter button.kind[aria-pressed=false] { text-decoration: line-through; }
+.tree-filter [role=group]:not([aria-label]) , .tree-filter > div > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.tree-filter button[aria-pressed=true], .tree-filter button[aria-checked=true] { background: color-mix(in srgb, var(--appling-leaf) 18%, transparent); color: var(--appling-leaf); }
+.tree-filter small { font: 10.5px var(--appling-font-mono); opacity: 0.75; }
+.tree-settings { width: 280px; display: grid; gap: 2px; padding: 6px; border: 1px solid var(--appling-line-strong); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 10px 28px var(--appling-shadow); font-family: var(--appling-font-sans); }
 .tree-settings label, .tree-settings button { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .tree-settings label:hover, .tree-settings button:hover { background: color-mix(in srgb, var(--appling-ink) 7%, transparent); }
 .tree-settings span { display: grid; gap: 1px; margin-right: auto; }
 .tree-settings b { color: var(--appling-ink); font: 600 12px var(--appling-font-sans); }
 .tree-settings small { font-size: 11px; }
-.tree-settings input { appearance: none; flex: none; width: 30px; height: 17px; margin: 0; border-radius: 999px; background: var(--appling-line-strong); cursor: pointer; transition: background 160ms; }
-.tree-settings input::after { content: ''; display: block; width: 13px; height: 13px; margin: 2px; border-radius: 50%; background: var(--appling-surface); transition: translate 160ms; }
-.tree-settings input:checked { background: var(--appling-leaf); }
-.tree-settings input:checked::after { translate: 13px 0; }
 .tree-settings button { flex-direction: row-reverse; }
 
 .entity-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -240,6 +250,21 @@ button.card-row:hover { background: var(--appling-surface-hover); }
 .flow.states .flow-edge-label .flow-note { font-size: 11.5px; font-weight: 400; }
 .flow.states .flow-node rect { stroke-width: 2; }
 .flow-initial circle { fill: var(--appling-ink); }
+.flow.process { display: grid; }
+.flow.process svg { margin: auto; }
+.process-pool { fill: none; stroke: var(--appling-line-strong); stroke-width: 1.5; }
+.flow .process-name { font-weight: 600; }
+.process .icon { fill: none; stroke: var(--appling-ink-soft); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.process-task.call > g > rect { stroke: var(--appling-rust); stroke-width: 3; }
+.process-task.manual > g > rect { stroke: var(--appling-ink-muted); }
+.process-event { cursor: default; }
+.process-event[role=button] { cursor: pointer; }
+.process-event circle, .process-event path.diamond { fill: var(--appling-surface-elevated); stroke: var(--appling-ink-soft); stroke-width: 1.5; }
+.process-event.end circle { stroke-width: 4; }
+.process-event.error circle, .process-event.error .icon { stroke: var(--appling-rust); }
+.process-event[role=button]:hover circle { fill: var(--appling-surface-hover); }
+.process-event.selected circle { stroke: var(--appling-ink); stroke-width: 2.5; }
+.flow-edge-label.start { cursor: pointer; }
 .flow-edge-label.start text { text-anchor: start; }
 .flow-edge-label.end text { text-anchor: end; }
 
@@ -328,31 +353,33 @@ button.card-row:hover { background: var(--appling-surface-hover); }
 /* The dropdown of the canvases: the trigger shows the picked value, the list floats under it. */
 .select { position: relative; display: inline-flex; }
 .select-trigger { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 10px; border-radius: 999px; color: var(--appling-ink); font: 500 12.5px var(--appling-font-sans); transition: background 140ms; }
-.select-trigger:hover, .select.open .select-trigger { background: color-mix(in srgb, var(--appling-ink) 8%, transparent); }
+.select-trigger:hover, .select-trigger[data-popup-open] { background: color-mix(in srgb, var(--appling-ink) 8%, transparent); }
 .select-trigger .glyph { color: var(--appling-ink-muted); transition: rotate 160ms; }
-.select.open .select-trigger .glyph { rotate: 180deg; }
+.select-trigger[data-popup-open] .glyph { rotate: 180deg; }
 .select-label { color: var(--appling-ink-muted); font: 11px var(--appling-font-mono); }
-.select-list { position: absolute; z-index: 30; top: calc(100% + 6px); min-width: max(100%, 200px); max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; border-radius: 12px; background: var(--appling-surface-raised); box-shadow: 0 0 0 1px color-mix(in srgb, var(--appling-ink) 9%, transparent), 0 16px 40px -8px var(--appling-shadow); outline: none; transform-origin: top; animation: select-in 140ms ease-out; }
-.select-list.start { left: 0; }
-.select-list.end { right: 0; transform-origin: top right; }
-.select-list li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--appling-ink-soft); font: 13px var(--appling-font-sans); white-space: nowrap; cursor: pointer; }
-.select-list li.active { background: color-mix(in srgb, var(--appling-ink) 8%, transparent); color: var(--appling-ink); }
-.select-list li[aria-selected=true] { color: var(--appling-ink); font-weight: 600; }
-.select-list li .glyph { margin-left: auto; color: var(--appling-leaf); }
+/* The popups of Base UI stand in a portal on the body, above the canvases and the drawers. */
+.select-positioner, .tip-positioner, .panel-positioner { z-index: 30; }
+.select-list { box-sizing: border-box; min-width: max(var(--anchor-width, 0px), 200px); max-height: min(320px, var(--available-height, 320px)); overflow: auto; margin: 0; padding: 4px; list-style: none; border-radius: 12px; background: var(--appling-surface-raised); box-shadow: 0 0 0 1px color-mix(in srgb, var(--appling-ink) 9%, transparent), 0 16px 40px -8px var(--appling-shadow); outline: none; transform-origin: var(--transform-origin, top); transition: opacity 140ms ease-out, transform 140ms ease-out; }
+.select-list[data-starting-style], .select-list[data-ending-style] { opacity: 0; transform: translateY(-4px) scale(0.98); }
+.select-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--appling-ink-soft); font: 13px var(--appling-font-sans); white-space: nowrap; cursor: pointer; outline: none; }
+.select-item[data-highlighted] { background: color-mix(in srgb, var(--appling-ink) 8%, transparent); color: var(--appling-ink); }
+.select-item[data-selected] { color: var(--appling-ink); font-weight: 600; }
+.select-check { display: flex; margin-left: auto; color: var(--appling-leaf); }
+.select-item .count { margin-left: auto; font: 600 12px var(--appling-font-mono); }
 .select-hint { color: var(--appling-ink-muted); font: 400 11px var(--appling-font-mono); }
-@keyframes select-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
-@media (prefers-reduced-motion: reduce) { .select-list { animation: none; } }
+.tip { display: grid; gap: 2px; max-width: min(460px, 80vw); padding: 5px 9px; border: 1px solid var(--appling-line-strong); border-radius: 6px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); color: var(--appling-ink-muted); font: 11.5px var(--appling-font-sans); transform-origin: var(--transform-origin); transition: opacity 140ms, transform 140ms; }
+.tip[data-starting-style], .tip[data-ending-style] { opacity: 0; transform: scale(0.96); }
+.tip b { color: var(--appling-ink); font: 600 12px var(--appling-font-sans); }
+.tip kbd { justify-self: start; font: 10px var(--appling-font-mono); }
+@media (prefers-reduced-motion: reduce) { .select-list, .tip { transition: none; } }
 
 /* A transition that leads back up, and a bundle of transitions beside its target. */
 .flow-edge.back { stroke-dasharray: 5 4; opacity: 0.7; }
 .flow-edge.bundle { stroke: var(--appling-ink-muted); }
 /* The deeper rows of sub navigation, and the actions of a part behind its menu. */
 .mock-subnav.deep { padding-left: 36px; font-size: 0.92em; background: color-mix(in srgb, var(--appling-ink) 3%, transparent); }
-.mock-more { position: relative; display: inline-block; }
-.mock-more summary { list-style: none; cursor: pointer; }
-.mock-more summary::-webkit-details-marker { display: none; }
-.mock-more > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 2; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--appling-line); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
-.mock-more > div .mock-button { margin: 0; text-align: left; white-space: nowrap; }
+.mock-more { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--appling-line); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.mock-more .mock-button { margin: 0; text-align: left; white-space: nowrap; }
 /* A story (StoryCanvas): one view filling the box it is given. */
 .story-view { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
 .story-view > * { flex: 1; min-height: 0; }

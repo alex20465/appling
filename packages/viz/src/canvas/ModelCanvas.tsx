@@ -3,10 +3,15 @@ import { FRAME, ROW, bandsOf, layoutTree, type Placed } from '../layout.js';
 import { relevanceLevel } from '@appling/model/relevance';
 import type { Bubble } from '../protocol.js';
 import type { ImplementationState } from '@appling/model/implementation';
-import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, peers, revealPath, sideId, trailOf, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
+import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, plural, levelId, peers, revealPath, sideId, trailOf, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
 import { BubbleView, LooseBubbles, memberOf, type BubbleStep } from './Bubble.js';
-import { iconOf } from '../icons.js';
+import { iconFor, iconOf, type Icon } from '../icons.js';
+import { Popover } from '@base-ui/react/popover';
+import { Switch } from '@base-ui/react/switch';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { Glyph } from './Glyph.js';
+import { Tip } from './Tip.js';
 import { joins, pathOf, sproutDelays, traces } from './plant.js';
 import { play, setSound, soundOn } from './sound.js';
 
@@ -51,7 +56,9 @@ function scaled(c: Camera, factor: number, px: number, py: number): Camera {
 }
 
 /** Half the height of the chip of each node type: every node of a type has one size, relevance shows in its outline. */
-const HALF: Record<TreeNode['type'], number> = { seed: 34, module: 26, element: 26 };
+const HALF: Record<TreeNode['type'], number> = { seed: 34, module: 26, element: 48 };
+/** Half the height of the head of an element's chip, with its icon and texts; its level buttons stand below it. */
+const HEAD = 26;
 /** A chip from its left to its right, around the node's place where the traces meet it: a cell of `CELL` on the left for the icon, the texts right of it. Inside the slots of `layout.ts`. */
 const WIDE: Record<TreeNode['type'], number> = { seed: 34, module: 116, element: 116 };
 const CELL = 48;
@@ -78,26 +85,29 @@ interface Ripple {
 }
 
 /** The levels from the top of the pyramid down, each with its number. */
+/** How much of the model the canvas draws, by relevance: the level, its label and what it adds. */
+const RELEVANCE = [['core', 'Core', 'What the business runs on'], ['supporting', 'Supporting', 'And what it needs'], ['peripheral', 'Peripheral', 'And housekeeping'], ['internal', 'Everything', 'And internals']] as const;
+
 const LEVELS = (Object.keys(LENSES) as Lens[]).map((lens, i) => ({ lens, level: i + 1 })).reverse();
 /** What the level rail takes on the left of the canvas. */
 const RAIL = 72;
 /** How far a module's frame reaches above and below the middle of its band. */
-const FRAME_HALF = 44;
+const FRAME_HALF = 66;
 
 /**
  * The outline of a node: a chip with a cell in the colour of its layer on the left, for its icon, and its texts on the right, the traces meeting it
  * above and below the count. The seed is a square without a cell. Drawn around the node's place.
  */
-function outline(node: Pick<TreeNode, 'type'>): string {
+function outline(node: Pick<TreeNode, 'type'>, plain = node.type !== 'element'): string {
     const [h, w] = [HALF[node.type], WIDE[node.type]];
     const r = CORNER;
     const body = `M ${r - w} ${-h} H ${w - r} Q ${w} ${-h} ${w} ${r - h} V ${h - r} Q ${w} ${h} ${w - r} ${h} H ${r - w} Q ${-w} ${h} ${-w} ${h - r} V ${r - h} Q ${-w} ${-h} ${r - w} ${-h} Z`;
-    return node.type === 'seed' ? body : `${body} M ${CELL - w} ${-h} V ${h}`;
+    if (node.type === 'seed') return body;
+    return plain ? `${body} M ${CELL - w} ${-h} V ${h}` : `${body} M ${CELL - w} ${-h} V ${2 * HEAD - h} M ${-w} ${2 * HEAD - h} H ${w}`;
 }
 
-/** The tab that swells out of a node's edge to unfold one side of it, drawn on the top edge, and the arrow in it; the arrow turns around once that side is open. */
-const TAB = 'M -30 0 C -18 0, -19 -16, -7 -16 L 7 -16 C 19 -16, 18 0, 30 0';
-const ARROW = 'M -5.5 -5.5 L 0 -10.5 L 5.5 -5.5';
+/** The sides of a declaration, the upper one first, as its level buttons stand. */
+const SIDES: Side[] = ['up', 'down'];
 
 /**
  * The nodes placed now plus those placed before and no more, moved onto the nearest of their ancestors that stays.
@@ -140,8 +150,9 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     /** The node whose children just grew, to bring into view once they are placed. */
     const [follow, setFollow] = useState(start.last ? { id: start.last } : undefined);
 
-    const [legend, setLegend] = useState(false);
-    const [options, setOptions] = useState(false);
+    const hidden = settings.hidden ?? [];
+    /** How many filters hold something back: the hidden kinds and a relevance below everything. */
+    const filtered = hidden.length + ((settings.relevance ?? 'internal') === 'internal' ? 0 : 1);
     const tree = useMemo(() => growTree(index, settings, unfolded, name, trail), [index, settings, unfolded, name, trail]);
     const entry = LEVELS.find(l => l.lens === settings.lens)!.level;
     const placed = useMemo(() => layoutTree(tree, entry), [tree, entry]);
@@ -215,7 +226,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
             setCurrent(found.node.id);
             setFollow({ id: found.node.id });
         }
-    }, [selected]);
+    }, [selected, settings.lens, settings.relevance, settings.linkEntities, settings.hidden]);
 
     /** Moves the camera there smoothly, so the eye can follow; a pan or zoom by hand stops it. */
     const move = useCallback((to: Camera) => {
@@ -292,9 +303,9 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     };
 
     /** Folds what these ids opened and everything under these nodes. */
-    const fold = (keys: string[], under: string[]) => {
+    const fold = (keys: string[], under: string[], stay: string[] = []) => {
         const below = (id: string) => under.some(node => id.startsWith(`${node}/`) || id.startsWith(`${node}^`));
-        setUnfolded(new Set([...unfolded].filter(id => !keys.includes(id) && !below(id))));
+        setUnfolded(new Set([...[...unfolded].filter(id => !keys.includes(id) && !below(id)), ...stay]));
         setTrail(new Set([...trail].filter(id => !(keys.includes(id) && id.includes('^')) && !below(id))));
     };
 
@@ -312,17 +323,19 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         play(kind, { count: node.count, depth: 1, gesture: true });
     };
 
-    /** A click on a bud unfolds that side of the declaration, or folds it again. */
-    const grow = (node: TreeNode, side: Side) => {
+    /** A click on a level button unfolds what the declaration leads to on that level, or folds it again; the other levels of that side stay as they are. */
+    const grow = (node: TreeNode, side: Side, level: number) => {
         if (drag.current?.moved) return;
         setCurrent(node.id);
         setFollow({ id: node.id });
-        const open = node.open?.includes(side);
-        if (open) fold([sideId(node.id, side)], (node.children ?? []).filter(child => child.side === side).map(child => child.id));
-        else setUnfolded(new Set([...unfolded, sideId(node.id, side)]));
-        const kind = open ? 'fold' : 'unfold';
+        const choices = node.choices![side]!;
+        const choice = choices.find(c => c.level === level)!;
+        const rest = choices.filter(c => c.open && c !== choice).map(c => levelId(node.id, side, c.level));
+        if (choice.open) fold([levelId(node.id, side, level), ...rest.length ? [] : [sideId(node.id, side)]], (node.children ?? []).filter(child => child.side === side && child.level === level).map(child => child.id), rest);
+        else setUnfolded(new Set([...unfolded, sideId(node.id, side), ...rest, levelId(node.id, side, level)]));
+        const kind = choice.open ? 'fold' : 'unfold';
         wave([{ id: node.id, kind }]);
-        play(kind, { count: node[side] ?? 0, depth: node.id.split('/').length - 1, gesture: true });
+        play(kind, { count: choice.count, depth: node.id.split('/').length - 1, gesture: true });
     };
 
     const drawn = new Map(placed.filter(p => p.node.type !== 'seed').reverse().map(p => [p.node.qn!, p]));
@@ -408,7 +421,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                         );
                     })}
                     {drawing.filter(p => p.node.type !== 'seed').map(p => p.leaving ? <TreeItem key={p.node.id} placed={p} current={false} chosen={false} leaving onPress={() => {}} onGrow={() => {}} /> : (
-                        <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p.node.qn!)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} icon={settings.icons?.[p.node.qn ?? ''] ?? settings.icons?.[p.node.kind ?? '']} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} onSession={onSession} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={press} onGrow={grow} />
+                        <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p.node.qn!)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} icon={iconFor(settings.icons, p.node.qn, p.node.kind)} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} onSession={onSession} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={press} onGrow={grow} />
                     ))}
                 </g>
             </svg>
@@ -422,50 +435,71 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                 return <BubbleView key={`${i} ${bubble.target} ${bubble.text}`} bubble={bubble} member={memberOf(bubble, anchor!)} style={style} tail="up" step={step} onOpenFile={onOpenFile} />;
             })}
             <LooseBubbles bubbles={anchored.filter(a => !a.anchor).map(a => a.bubble)} step={step} onOpenFile={onOpenFile} />
-            {legend && <Legend />}
             <nav className="levels" aria-label="Entry level">
                 {LEVELS.map(({ lens, level }) => (
-                    <button key={lens} className={lens === settings.lens ? 'active' : ''} style={{ top: camera.y + (bands.get(level)!.top + bands.get(level)!.bottom) / 2 * camera.k - block / 2, width: block, height: block, fontSize: block * 0.36 }} aria-pressed={lens === settings.lens} aria-label={`L${level} ${LENSES[lens].label}: ${LENSES[lens].question}`} onClick={() => onSettings({ ...settings, lens })}>
+                    <Tip key={lens} side="right" text={<><b>{LENSES[lens].question}</b>{LENSES[lens].label} · {LENSES[lens].kinds.reduce((all, kind) => all + (counts.get(kind)?.length ?? 0), 0)} declarations</>}>
+                    <button className={lens === settings.lens ? 'active' : ''} style={{ top: camera.y + (bands.get(level)!.top + bands.get(level)!.bottom) / 2 * camera.k - block / 2, width: block, height: block, fontSize: block * 0.36 }} aria-pressed={lens === settings.lens} aria-label={`L${level} ${LENSES[lens].label}: ${LENSES[lens].question}`} onClick={() => onSettings({ ...settings, lens })}>
                         L{level}
-                        <span role="tooltip"><b>{LENSES[lens].question}</b>{LENSES[lens].label} · {LENSES[lens].kinds.reduce((all, kind) => all + (counts.get(kind)?.length ?? 0), 0)} declarations</span>
                     </button>
+                    </Tip>
                 ))}
             </nav>
             <div className="tree-bottom" role="toolbar" aria-label="Canvas">
-                {options && (
-                    <div className="tree-settings" role="group" aria-label="View settings">
-                        <label><span><b>Link entities</b><small>Also draw the entities that only join two others</small></span><input type="checkbox" checked={settings.linkEntities} onChange={e => onSettings({ ...settings, linkEntities: e.target.checked })} /></label>
-                        <label><span><b>Sound</b><small>Soft sounds when the model unfolds, folds or changes</small></span><input type="checkbox" checked={sound} onChange={() => { setSound(!sound); setSoundOn(!sound); if (!sound) play('unfold', { count: 3, gesture: true }); }} /></label>
-                        <button onClick={replant}><Glyph name="rotate-ccw" size={14} /><span><b>Replant</b><small>Fold everything back to the start</small></span></button>
-                    </div>
-                )}
                 <div className="tool-group">
-                    <button onClick={() => zoom(1 / 1.25)} aria-label="Zoom out" data-tip="Zoom out"><Glyph name="minus" /></button>
+                    <Tip text="Zoom out"><button onClick={() => zoom(1 / 1.25)} aria-label="Zoom out"><Glyph name="minus" /></button></Tip>
                     <span className="zoom">{Math.round(camera.k * 100)}%</span>
-                    <button onClick={() => zoom(1.25)} aria-label="Zoom in" data-tip="Zoom in"><Glyph name="plus" /></button>
-                    <button onClick={fit} aria-label="Fit" data-tip="Fit everything into view"><Glyph name="maximize" /></button>
+                    <Tip text="Zoom in"><button onClick={() => zoom(1.25)} aria-label="Zoom in"><Glyph name="plus" /></button></Tip>
+                    <Tip text="Fit everything into view"><button onClick={fit} aria-label="Fit"><Glyph name="maximize" /></button></Tip>
                 </div>
                 <div className="tool-group">
-                    {buttons.map(b => <button key={b.label} className="labelled" onClick={b.run} aria-pressed={b.pressed}>{b.icon && <Glyph name={b.icon} />}{b.label}</button>)}
-                    <button onClick={() => setLegend(!legend)} aria-label="Legend" aria-pressed={legend} data-tip="Legend"><Glyph name="info" /></button>
-                    <button onClick={() => setOptions(!options)} aria-label="View settings" aria-pressed={options} data-tip="View settings"><Glyph name="sliders-horizontal" /></button>
+                    {buttons.map(b => <Toggle key={b.label} className="labelled" pressed={!!b.pressed} onPressedChange={b.run}>{b.icon && <Glyph name={b.icon} />}{b.label}</Toggle>)}
+                    <Panel tip="Filter by relevance and kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
+                        <div>
+                            <b>Relevance</b>
+                            <ToggleGroup aria-label="Relevance" value={[settings.relevance ?? 'internal']} onValueChange={([level]) => { if (level) onSettings({ ...settings, relevance: level }); }}>
+                                {RELEVANCE.map(([level, label, hint]) => <Toggle key={level} value={level} title={hint}>{label}</Toggle>)}
+                            </ToggleGroup>
+                        </div>
+                        {LEVELS.map(({ lens, level }) => (
+                            <div key={lens} role="group" aria-label={LENSES[lens].label}>
+                                <b>L{level} {LENSES[lens].label}</b>
+                                {LENSES[lens].kinds.map(kind => (
+                                    <Toggle key={kind} className="kind" pressed={!hidden.includes(kind)} title={`${hidden.includes(kind) ? 'Show' : 'Hide'} the ${plural(kind).toLowerCase()}`} onPressedChange={shown => onSettings({ ...settings, hidden: shown ? hidden.filter(k => k !== kind) : [...hidden, kind] })}>
+                                        {plural(kind)} <small>{counts.get(kind)?.length ?? 0}</small>
+                                    </Toggle>
+                                ))}
+                            </div>
+                        ))}
+                    </Panel>
+                    <Panel tip="Legend" popup="tree-legend" label="Legend" trigger={<button aria-label="Legend"><Glyph name="info" /></button>}><Legend /></Panel>
+                    <Panel tip="View settings" popup="tree-settings" label="View settings" trigger={<button aria-label="View settings"><Glyph name="sliders-horizontal" /></button>}>
+                        <label><span><b>Link entities</b><small>Also draw the entities that only join two others</small></span><Switch.Root className="switch" checked={settings.linkEntities} onCheckedChange={linkEntities => onSettings({ ...settings, linkEntities })}><Switch.Thumb /></Switch.Root></label>
+                        <label><span><b>Sound</b><small>Soft sounds when the model unfolds, folds or changes</small></span><Switch.Root className="switch" checked={sound} onCheckedChange={on => { setSound(on); setSoundOn(on); if (on) play('unfold', { count: 3, gesture: true }); }}><Switch.Thumb /></Switch.Root></label>
+                        <button onClick={replant}><Glyph name="rotate-ccw" size={14} /><span><b>Replant</b><small>Fold everything back to the start</small></span></button>
+                    </Panel>
                 </div>
             </div>
         </div>
     );
 }
 
-function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark, session, onSession, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, icon?: string, mark?: string, session?: SessionMark, onSession?(session: string): void, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side): void }) {
+function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark, session, onSession, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, icon?: Icon, mark?: string, session?: SessionMark, onSession?(session: string): void, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side, level: number): void }) {
     const { node, x, y, parent } = placed;
     const r = radius(node);
     // a new node comes out of the bud of the node it unfolds from
     const from = parent?.node.type === 'element' ? parent.y + (node.side === 'down' ? r : -r) - y : 0;
     const sprout = { animationDelay: `${delay}ms`, '--from-x': `${parent ? parent.x - x : 0}px`, '--from-y': `${from}px` } as React.CSSProperties;
     const framed = node.type === 'module' && !!node.children;
-    const open = (side: Side) => !!node.open?.includes(side);
     const classes = ['tree-item', node.type, relevanceLevel(node.relevance), node.layer && `layer-${node.layer}`, current && 'current', chosen && 'chosen', related && 'related', dim && 'dim', framed && 'open', implementation && `code-${implementation}`, leaving && 'leaving', mark];
     const change = mark?.split(' ').find(c => c in CHANGE_LETTERS);
-    const glyph = icon && iconOf(icon);
+    const glyph = icon;
+    const choices = node.type === 'element' && !leaving ? SIDES.flatMap(side => (node.choices?.[side] ?? []).map(choice => ({ side, choice }))) : [];
+    /** An element that leads nowhere has no lower part: its head fills the chip. */
+    const plain = node.type !== 'element' || !choices.length;
+    // the level buttons fill the lower part: one or two side by side, from three on in two rows, an odd last one over the full width
+    const rows = choices.length > 2 ? 2 : 1;
+    const high = (2 * (r - HEAD) - 8 - (rows - 1) * 4) / rows;
+    const span = (i: number) => choices.length === 1 || (choices.length === 3 && i === 2) ? 2 * w - 12 : w - 8;
     // the icon stands in the middle of the cell
     const w = WIDE[node.type];
     const cell = CELL / 2 - w;
@@ -494,24 +528,24 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
                     {session && <rect className={`session-ring${onSession ? ' jump' : ''}`} x={-w - 5} y={-r - 5} width={2 * w + 10} height={2 * r + 10} rx={CORNER + 5} style={{ stroke: session.color }}
                         onClick={onSession ? event => { event.stopPropagation(); onSession(session.session); } : undefined}><title>{`Claimed by ${session.label}${onSession ? '. Click to go to the session' : ''}`}</title></rect>}
                     {change && <rect className="change-halo" x={-w - 8} y={-r - 8} width={2 * w + 16} height={2 * r + 16} rx={CORNER + 8} />}
-                    <path className="ring" d={outline(node)} />
-                    <rect className="cell" x={3 - w} y={3 - r} width={CELL - 6} height={2 * r - 6} rx={CORNER - 3} />
+                    <path className="ring" d={outline(node, plain)} />
+                    <rect className="cell" x={3 - w} y={3 - r} width={CELL - 6} height={2 * (plain ? r : HEAD) - 6} rx={CORNER - 3} />
                     {change && (
                         <g className="change-badge" transform={`translate(${-w} ${-r})`}>
                             <circle r={8} />
                             <text y={3.5}>{CHANGE_LETTERS[change]}</text>
                         </g>
                     )}
-                    {node.type === 'module'
+                    {plain && node.type !== 'element'
                         ? <>
                             <text className="name" x={text} y={-3}>{clip(node.label, 20)}</text>
                             <text className="fact" x={text} y={12}>{clip(node.fact, 25)}</text>
                         </>
-                        : <>
+                        : <g transform={`translate(0 ${plain ? 0 : HEAD - r})`}>
                             <text className="name" x={text} y={-10}>{clip(node.label, 20)}</text>
                             <text className="kind" x={text} y={2}>{kindLabel(node.kind!)}</text>
                             {node.fact && <text className="fact" x={text} y={15}>{clip(node.fact, 25)}</text>}
-                        </>}
+                        </g>}
                     {node.note && (
                         <g className="note-badge" transform={`translate(${w} ${-r})`}>
                             <title>{`${node.note.keyword}: ${node.note.text}`}</title>
@@ -519,15 +553,17 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
                             <g transform="translate(-5 -5) scale(0.42)">{NOTE.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>
                         </g>
                     )}
-                    {glyph && <g className="icon" transform={`translate(${cell - 9} -9) scale(0.75)`}>{glyph.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>}
-                    {!leaving && (['up', 'down'] as const).filter(side => node[side]).map(side => (
-                        <g key={side} className={`bud-button${open(side) ? ' open' : ''}`} transform={`translate(0 ${side === 'up' ? -r : r})${side === 'down' ? ' rotate(180)' : ''}`} role="button" tabIndex={0}
-                            aria-label={`${open(side) ? 'Fold' : 'Unfold'} the ${node[side]} ${side === 'up' ? 'above' : 'below'} ${node.label}`}
-                            onClick={event => { event.stopPropagation(); onGrow(node, side); }}
-                            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onGrow(node, side); } }}>
-                            <title>{side === 'up' ? `${node[side]} above: what rests on it` : `${node[side]} below: what it rests on`}</title>
-                            <path className="bud-disc" d={TAB} />
-                            <path className="bud-arrow" d={ARROW} />
+                    {glyph && <g className="icon" transform={`translate(${cell - 9} ${(plain ? 0 : HEAD - r) - 9}) scale(0.75)`}>{glyph.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>}
+                    {choices.map(({ side, choice }, i) => (
+                        <g key={choice.level} className={`level-button${choice.open ? ' open' : ''}`} transform={`translate(${i % 2 ? 2 : 6 - w} ${2 * HEAD - r + 4 + Math.floor(i / 2) * (high + 4)})`} role="button" tabIndex={0} aria-pressed={!!choice.open}
+                            aria-label={`${choice.open ? 'Fold' : 'Unfold'} the ${choice.count} on L${choice.level} ${side === 'up' ? 'above' : 'below'} ${node.label}: ${choice.label}`}
+                            onClick={event => { event.stopPropagation(); onGrow(node, side, choice.level); }}
+                            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onGrow(node, side, choice.level); } }}>
+                            <title>{`${choice.count} on L${choice.level}, ${side === 'up' ? 'what rests on it' : 'what it rests on'}`}</title>
+                            <rect width={span(i)} height={high} rx={6} />
+                            <text className="level-tag" x={8} y={high / 2 + 3.5}>L{choice.level}</text>
+                            <text className="level-name" x={27} y={high / 2 + 3.5}>{clip(choice.label, span(i) > w ? 26 : 11)}</text>
+                            <text className="level-count" x={span(i) - 8} y={high / 2 + 3.5}>{choice.count}</text>
                         </g>
                     ))}
                 </g>
@@ -536,14 +572,30 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
     );
 }
 
+
 const NOTE = iconOf('sticky-note')!;
 
 /** What every mark on the canvas means. */
+/** A button of the toolbar that opens a panel over it, with a tip while the panel is closed. */
+function Panel({ tip, label, popup, trigger, children }: { tip: string, label: string, popup: string, trigger: React.ReactElement<Record<string, unknown>>, children: React.ReactNode }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <Popover.Root open={open} onOpenChange={setOpen}>
+            <Tip text={tip} disabled={open}><Popover.Trigger render={trigger} /></Tip>
+            <Popover.Portal>
+                <Popover.Positioner className="panel-positioner" side="top" align="end" sideOffset={12}>
+                    <Popover.Popup className={popup} aria-label={label}>{children}</Popover.Popup>
+                </Popover.Positioner>
+            </Popover.Portal>
+        </Popover.Root>
+    );
+}
+
 function Legend() {
     const dot = (state: string, text: string) => <li key={state}><svg width="18" height="14" viewBox="-9 -7 18 14"><rect className={`legend-ring code-${state}`} x={-8} y={-5} width={16} height={10} rx={2} /></svg>{text}</li>;
     const badge = (change: string, text: string) => <li key={change} className={change}><svg width="18" height="18" viewBox="-9 -9 18 18"><g className="change-badge"><circle r={8} /><text y={3.5}>{CHANGE_LETTERS[change]}</text></g></svg>{text}</li>;
     return (
-        <div className="tree-legend" role="note" aria-label="Legend">
+        <>
             <h4>Code</h4>
             <ul>
                 {(Object.keys(IMPLEMENTATION_LABELS) as ImplementationState[]).map(state => dot(state, IMPLEMENTATION_LABELS[state]))}
@@ -560,15 +612,14 @@ function Legend() {
             </ul>
             <h4>Pyramid</h4>
             <ul>
-                <li><svg width="18" height="18" viewBox="-9 -9 18 18"><g className="bud-button" transform="translate(0 5) scale(0.6)"><path className="bud-disc" d={TAB} /><path className="bud-arrow" d={ARROW} /></g></svg>arrow on top: unfold what rests on it, on higher levels</li>
-                <li><svg width="18" height="18" viewBox="-9 -9 18 18"><g className="bud-button" transform="translate(0 -5) scale(0.6) rotate(180)"><path className="bud-disc" d={TAB} /><path className="bud-arrow" d={ARROW} /></g></svg>arrow below: unfold what it rests on, on lower levels</li>
+                <li><span className="legend-glyph">▭</span>buttons under a name: unfold what it leads to on that level, or fold it again</li>
                 <li><span className="legend-glyph">✥</span>drag to pan, scroll to zoom</li>
                 <li><span className="legend-glyph">┄</span>dashed outline: belongs to the selected one on its own level</li>
                 <li><svg width="18" height="18" viewBox="-9 -9 18 18"><circle className="legend-ring session" r={7} /></svg>ring in a session's colour: claimed by that agent session</li>
                 <li><svg width="18" height="18" viewBox="-9 -9 18 18"><g className="note-badge"><circle r={8} /><g transform="translate(-5 -5) scale(0.42)">{NOTE.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g></g></svg>note: an annotation, work the code has to do that the model does not state</li>
                 <li><span className="legend-glyph">▭</span>bolder outline: more relevant; faded: peripheral</li>
             </ul>
-        </div>
+        </>
     );
 }
 

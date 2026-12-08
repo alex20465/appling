@@ -1,6 +1,6 @@
 import type { Access, Graph, GraphNode, TypeData } from '@appling/model';
 import { annotationOf } from '@appling/lang/layers';
-import { relevance, RELEVANCE_LEVELS, type RelevanceLevel } from '@appling/model/relevance';
+import { relevance, relevanceLevel, RELEVANCE_LEVELS, type RelevanceLevel } from '@appling/model/relevance';
 import { Simulator } from '@appling/model/simulator';
 import { rollupState, type ImplementationState } from '@appling/model/implementation';
 
@@ -36,10 +36,12 @@ export interface ViewSettings {
     view?: ModelView;
     /** The least relevance level the views draw: `core` alone, or down to this level; everything when unset. */
     relevance?: RelevanceLevel;
+    /** The kinds of declarations the level canvas leaves out, such as `Enum` or `Role`. */
+    hidden?: string[];
 }
 
 /** The views of the model: the level canvas, the use case diagram, the state diagrams and the screens. */
-export type ModelView = 'levels' | 'usecases' | 'states' | 'screens';
+export type ModelView = 'levels' | 'usecases' | 'screens';
 
 export const DEFAULT_VIEW: ViewSettings = { lens: 'domain', linkEntities: false, relevance: 'core' };
 
@@ -72,6 +74,8 @@ export interface TreeNode {
     /** How many declarations unfolding an element upwards and downwards shows. */
     up?: number;
     down?: number;
+    /** Per side: the levels it leads to, each unfolded on its own (`levelId`). */
+    choices?: Partial<Record<Side, LevelChoice[]>>;
     /** From 0 to 1, how much it matters to the application (`relevance` in `@appling/model`). */
     relevance: number;
     /** The annotation of an element, the work its code has to do that the model does not state: its keyword and text. */
@@ -86,9 +90,23 @@ export interface TreeNode {
 
 export type Side = 'up' | 'down';
 
+/** One level a side of a declaration leads to: its kinds as the label (the level's name when they are several) and how many declarations. */
+export interface LevelChoice {
+    level: number;
+    label: string;
+    count: number;
+    /** Whether the side shows this level now. */
+    open?: boolean;
+}
+
 /** The id in the unfolded set that opens one side of an element. */
 export function sideId(id: string, side: Side): string {
     return `${id}^${side}`;
+}
+
+/** The id in the unfolded set that, next to its `sideId`, makes a side show what it leads to on one level; without any, an open side shows all of `linked`. */
+export function levelId(id: string, side: Side, level: number): string {
+    return `${sideId(id, side)}@${level}`;
 }
 
 const pyramids = new WeakMap<GraphIndex, Map<string, Set<string>>>();
@@ -130,6 +148,32 @@ export function linked(index: GraphIndex, qn: string, side: Side): GraphNode[] {
     return found.filter(q => level(q) === 4 || !exposures.some(e => all.get(e)!.has(q))).map(q => index.nodes.get(q)!);
 }
 
+const offers = new WeakMap<GraphIndex, Map<string, GraphNode[]>>();
+
+/** What an actor can do through what it sees: the actions its pages offer, without those it is refused. */
+export function offered(index: GraphIndex, actor: string): GraphNode[] {
+    const known = offers.get(index) ?? new Map<string, GraphNode[]>();
+    offers.set(index, known);
+    if (known.has(actor)) return known.get(actor)!;
+    const all = links(index);
+    const kind = (qn: string) => index.nodes.get(qn)!.kind;
+    const refused = new Set(new Simulator(index.graph).access(actor).filter(a => a.verdict === 'no').map(a => a.target));
+    const pages = [...all.get(actor) ?? []].filter(qn => kind(qn) === 'Page');
+    const actions = [...new Set(pages.flatMap(page => [...all.get(page)!]))].filter(qn => kind(qn) === 'Action' && !refused.has(qn));
+    known.set(actor, actions.map(qn => index.nodes.get(qn)!));
+    return known.get(actor)!;
+}
+
+/**
+ * Everything one side of a declaration leads to, for the choice of one level: other than `linked`, also what a page
+ * or interface of a role, actor or tenant already exposes, and for an actor the actions its pages offer it.
+ */
+export function reach(index: GraphIndex, qn: string, side: Side): GraphNode[] {
+    const level = (q: string) => levelOf(index.nodes.get(q)!.kind)!;
+    const found = [...links(index).get(qn) ?? []].filter(q => side === 'up' ? level(q) > level(qn) : level(q) < level(qn)).map(q => index.nodes.get(q)!);
+    return index.nodes.get(qn)!.kind === 'Actor' && side === 'down' ? [...new Set([...found, ...offered(index, qn)])] : found;
+}
+
 /** The declarations of its own level a declaration belongs together with: the canvas lights them up, they do not unfold. */
 export function peers(index: GraphIndex, qn: string): string[] {
     const level = (q: string) => levelOf(index.nodes.get(q)?.kind ?? '');
@@ -143,7 +187,7 @@ export function peers(index: GraphIndex, qn: string): string[] {
  */
 export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Set<string>, name = 'model', trail = new Set<string>()): TreeNode {
     // what an agent shows on a trail is drawn whatever its relevance
-    const shown = (n: GraphNode) => (settings.linkEntities || !n.props.link) && (trail.size > 0 || relevantFor(index, n.qn, settings.relevance));
+    const shown = (n: GraphNode) => (settings.linkEntities || !n.props.link) && (trail.size > 0 || relevantFor(index, n.qn, settings.relevance) && !settings.hidden?.includes(n.kind));
     const roots = index.graph.nodes.filter(n => LENSES[settings.lens].kinds.includes(n.kind) && index.declaration(n.qn) === n.qn && shown(n));
     // an empty module shows on every level, such as right after an agent wrote it
     const filled = new Set(index.graph.nodes.filter(n => n.kind !== 'Module').map(n => n.module));
@@ -163,10 +207,18 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
     };
     const element = (node: GraphNode, parent: string, module: string, side?: Side): TreeNode => {
         const id = `${parent}/${node.qn}`;
-        const sides = SIDES.filter(s => !side || s === side).map(s => ({ side: s, nodes: order(linked(index, node.qn, s).filter(shown), s) }));
+        const sides = SIDES.filter(s => !side || s === side).map(s => {
+            const levels = Map.groupBy(order(reach(index, node.qn, s).filter(shown), s), n => levelOf(n.kind)!);
+            const picked = [...levels.keys()].filter(level => unfolded.has(levelId(id, s, level)));
+            const whole = !picked.length && open(sideId(id, s));
+            // as the bands stand: L5 on top
+            const choices = [...levels].sort(([a], [b]) => b - a).map(([level, nodes]): LevelChoice => ({ level, label: new Set(nodes.map(n => n.kind)).size === 1 ? plural(nodes[0].kind) : Object.values(LENSES)[level - 1].label, count: nodes.length, ...whole || picked.includes(level) ? { open: true } : {} }));
+            return { side: s, nodes: picked.length ? order(picked.flatMap(level => levels.get(level)!), s) : order(linked(index, node.qn, s).filter(shown), s), choices: choices.length ? choices : undefined };
+        });
         const count = (s: Side) => sides.find(x => x.side === s)?.nodes.length ?? 0;
         const label = node.module === module ? localName(node.qn, index) : node.qn;
         const tree: TreeNode = { id, type: 'element', qn: node.qn, kind: node.kind, layer: node.layer, level: levelOf(node.kind), side, label, fact: factOf(index, node), count: count('up') + count('down'), up: count('up'), down: count('down'), relevance: index.relevanceOf(node.qn), note: annotationOf(node) };
+        if (sides.some(s => s.choices)) tree.choices = Object.fromEntries(sides.filter(s => s.choices).map(s => [s.side, s.choices]));
         const unfolding = sides.filter(s => s.nodes.length && open(sideId(id, s.side))).map(s => ({ side: s.side, nodes: kept(sideId(id, s.side), s.nodes, n => `${id}/${n.qn}`) }));
         const links = unfolding.flatMap(s => s.nodes.filter(n => drawn.has(n.qn)).map(n => n.qn));
         const children = unfolding.flatMap(s => elements(s.nodes, id, node.module, s.side));
@@ -233,6 +285,38 @@ export function revealPath(index: GraphIndex, settings: ViewSettings, qn: string
     if (node?.kind === 'Module') return ['~', `~/${node.qn}`];
     if (!node || !LENSES[settings.lens].kinds.includes(node.kind)) return [];
     return ['~', `~/${node.module}`];
+}
+
+/**
+ * The settings under which the pyramid draws the declaration of an element: the level of its kind as the entry level,
+ * drawn down to its relevance, with its kind not hidden and with link entities when it is one. A module or a kind without a level keeps the settings.
+ */
+export function revealSettings(index: GraphIndex, settings: ViewSettings, qn: string): ViewSettings {
+    const node = index.nodes.get(index.declaration(qn));
+    const lens = lensOf(node?.kind ?? '');
+    if (!node || !lens) return settings;
+    const relevance = relevantFor(index, node.qn, settings.relevance) ? settings.relevance : relevanceLevel(index.relevanceOf(node.qn));
+    const hidden = settings.hidden?.includes(node.kind) ? { hidden: settings.hidden.filter(kind => kind !== node.kind) } : {};
+    return { ...settings, ...hidden, lens, relevance, linkEntities: settings.linkEntities || !!node.props.link };
+}
+
+/**
+ * The elements whose name or qualified name contains the text, the best first: the name itself, a name that starts
+ * with it, a name that contains it, then a qualified name that does; among equals a declaration before its members,
+ * then the most relevant.
+ */
+export function search(index: GraphIndex, text: string, limit = 12): GraphNode[] {
+    const query = text.trim().toLowerCase();
+    if (!query) return [];
+    const match = (node: GraphNode) => {
+        const name = localName(node.qn, index).toLowerCase();
+        return name === query ? 0 : name.startsWith(query) ? 1 : name.includes(query) ? 2 : node.qn.toLowerCase().includes(query) ? 3 : undefined;
+    };
+    return index.graph.nodes
+        .flatMap(node => { const rank = match(node); return rank === undefined ? [] : [{ node, rank, depth: index.lineage(node.qn).length }]; })
+        .sort((a, b) => a.rank - b.rank || a.depth - b.depth || index.relevanceOf(b.node.qn) - index.relevanceOf(a.node.qn) || a.node.qn.localeCompare(b.node.qn))
+        .slice(0, limit)
+        .map(found => found.node);
 }
 
 /** Declarations stand in the order of their kinds: by layer, and within a layer the kind a developer looks for first. */
@@ -789,6 +873,60 @@ function useCaseFlow(index: GraphIndex, qn: string): Flow {
         previous = id;
     });
     return { nodes, edges };
+}
+
+/** A task of a process: a call as a service task, a called use case as a call activity, a step in words as a manual task. */
+export interface ProcessTask {
+    id: string;
+    type: 'service' | 'call' | 'manual';
+    label: string;
+    /** The element a click selects. */
+    qn?: string;
+    note?: string;
+}
+
+/** What leaves a step only in a special case: an error of its task, or the timeout of the event it awaits, with the task that then runs. */
+export interface ProcessBranch {
+    id: string;
+    type: 'error' | 'timer';
+    label: string;
+    qn?: string;
+    task: ProcessTask;
+}
+
+export type ProcessStep = (ProcessTask | { id: string, type: 'message', label: string, qn?: string }) & { branches: ProcessBranch[] };
+
+/** A use case as a BPMN process: its steps in order between a start and an end event. */
+export interface Process {
+    qn: string;
+    label: string;
+    /** The actors and roles that start it. */
+    by: string[];
+    steps: ProcessStep[];
+}
+
+export function processView(index: GraphIndex, qn: string): Process {
+    const node = index.nodes.get(qn)!;
+    const task = (id: string, target: string): ProcessTask => {
+        const kind = index.nodes.get(target)?.kind ?? '';
+        return { id, type: kind === 'UseCase' ? 'call' : 'service', label: shortName(target, index), qn: target, note: kindLabel(kind) };
+    };
+    const steps = ((node.data.steps as StepData[] | undefined) ?? []).map((step, i): ProcessStep => {
+        const id = `${qn}#step[${i + 1}]`;
+        if (step.$type === 'TextStep') return { id, type: 'manual', label: step.text!, branches: [] };
+        if (step.$type === 'AwaitStep') return {
+            id, type: 'message', label: shortName(step.event!, index), qn: step.event,
+            branches: step.call ? [{ id: `${id}.timeout`, type: 'timer', label: step.timeout!, task: task(`${id}.timeout.do`, step.call.target) }] : []
+        };
+        return {
+            ...task(id, step.call!.target),
+            branches: (step.handlers ?? []).map((handler): ProcessBranch => {
+                const error = localName(handler.error, index);
+                return { id: `${id}.on[${error}]`, type: 'error', label: error, qn: handler.error, task: task(`${id}.on[${error}].do`, handler.call.target) };
+            })
+        };
+    });
+    return { qn, label: shortName(qn, index), by: ((node.data.by as string[] | undefined) ?? []).map(by => shortName(by, index)), steps };
 }
 
 /** An event with its fields, what emits it, and the transitions and use cases it drives. */

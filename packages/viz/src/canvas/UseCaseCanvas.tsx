@@ -1,5 +1,5 @@
 import { createElement, useMemo, type CSSProperties } from 'react';
-import { iconOf } from '../icons.js';
+import { iconFor } from '../icons.js';
 import { layoutUseCases, type UseCaseChip } from '../layout.js';
 import type { UseCaseDiagram } from '../views.js';
 
@@ -36,7 +36,7 @@ export function UseCaseCanvas({ diagram, name, icons, selected, onSelect }: UseC
                 <rect className="cell" x={3 - c.w} y={3 - c.h} width={CELL - 6} height={2 * c.h - 6} rx={9} />
                 <line className="ring" x1={CELL - c.w} x2={CELL - c.w} y1={-c.h} y2={c.h} />
                 <g className="icon" transform={`translate(${CELL / 2 - c.w - 9} -9) scale(0.75)`}>
-                    {(iconOf(icons?.[c.qn] ?? icons?.[kind] ?? ICON[kind]) ?? []).map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}
+                    {(iconFor(icons, c.qn, kind) ?? []).map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}
                 </g>
                 <text className="name" x={CELL - c.w + 10} y={-3}>{c.label}</text>
                 <text className="kind" x={CELL - c.w + 10} y={12}>{KIND[kind]}</text>
@@ -71,4 +71,3 @@ export function UseCaseCanvas({ diagram, name, icons, selected, onSelect }: UseC
 }
 
 const KIND = { Actor: 'actor', UseCase: 'use case', Action: 'action' };
-const ICON = { Actor: 'user', UseCase: 'route', Action: 'zap' };

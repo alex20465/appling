@@ -95,7 +95,7 @@ An action is allowed when its own policies, the `update` policies of its entity 
 
 ## Relevance
 
-`relevance(graph)` scores every module and top level declaration from 0 to 1 by how much it matters to the application (`import { relevance } from '@appling/model'`, or `@appling/model/relevance` without the language dependencies). The score counts the declarations that use it and those it uses, on a log scale against the busiest one; a declared level (`core`, `supporting`, `peripheral`), its own or its module's, maps it into the ranges 0.7 to 1, 0.35 to 0.7 and 0 to 0.35. A module scores as its best declaration. `relevanceLevel(score)` names the level of a score.
+`relevance(graph)` scores every module and top level declaration from 0 to 1 by how much it matters to the application (`import { relevance } from '@appling/model'`, or `@appling/model/relevance` without the language dependencies). The score counts the declarations that use it and those it uses, on a log scale against the busiest one; a declared level (`core`, `supporting`, `peripheral`), its own, else that of its kind (an actor is `core`, a role `supporting`), else its module's, maps it into the ranges 0.7 to 1, 0.35 to 0.7 and 0 to 0.35. A module scores as its best declaration. `relevanceLevel(score)` names the level of a score.
 
 ## Model diff
 

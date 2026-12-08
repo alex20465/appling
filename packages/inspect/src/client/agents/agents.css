@@ -1,0 +1,21 @@
+.agent-canvas { display: grid; grid-template-rows: repeat(4, auto) 1fr; min-width: 0; }
+.agent-canvas > :last-child { grid-row: 5; min-height: 0; }
+.agent-steps { display: flex; gap: 4px; margin: 0; padding: 6px 10px; overflow-x: auto; list-style: none; border-bottom: 1px solid var(--appling-line); background: var(--appling-surface); }
+.agent-steps button { padding: 2px 8px; border: 1px solid var(--appling-line); border-radius: 4px; background: var(--appling-surface-raised); color: var(--appling-ink-soft); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.agent-steps button:hover { border-color: var(--appling-line-strong); color: var(--appling-ink); }
+.agent-steps button[aria-current] { border-color: var(--appling-rust); color: var(--appling-ink); }
+.agent-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 2px solid var(--session, var(--appling-leaf)); background: var(--appling-surface-raised); font-size: 12.5px; }
+.agent-bar .button { margin-left: auto; }
+.agent-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-step { font: 11px var(--appling-font-mono); color: var(--appling-rust); }
+.agent-ask { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--appling-line); background: var(--appling-surface); font-size: 12.5px; }
+.agent-ask input { flex: 1; min-width: 0; font: inherit; padding: 3px 6px; border: 1px solid var(--appling-line); border-radius: 4px; background: var(--appling-surface-raised); color: var(--appling-ink); }
+.agent-asked { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-ask-error { color: var(--appling-rust); }
+.agent-reply { margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--appling-line); background: var(--appling-surface); color: var(--appling-ink-soft); font-size: 12.5px; white-space: pre-wrap; max-height: 30%; overflow-y: auto; }
+.agent-strip { position: absolute; top: 12px; right: 12px; z-index: 2; display: grid; gap: 4px; justify-items: end; max-width: min(360px, 50%); }
+.agent-chip { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 9px; border: 1px solid var(--appling-line-strong); border-radius: 14px; background: var(--appling-surface-raised); color: var(--appling-ink); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-chip:hover:not(:disabled) { background: var(--appling-surface-hover); }
+.agent-chip:disabled { cursor: default; }
+.agent-chip .muted { overflow: hidden; text-overflow: ellipsis; }
+.session-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--appling-ink-muted); }

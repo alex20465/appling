@@ -3,7 +3,8 @@ import type { ModelView } from './views.js';
 /** One angle of a view on one element of the repository's `examples/`: the stories page and the landing site draw it. */
 export interface Story {
     id: string;
-    view: ModelView;
+    /** A view of the inspector's rail, or the state diagram of a machine. */
+    view: ModelView | 'states';
     /** The element the view starts from: the declaration unfolded on the level canvas (from its own level), the machine, the actor. */
     element: string;
     title: string;

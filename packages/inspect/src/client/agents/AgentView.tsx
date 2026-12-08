@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AgentSession } from '@appling/ai';
 import { CardCanvas, FlowCanvas, ModelCanvas } from '@appling/viz/canvas';
 import { cardView, flowView, lensOf, trailOf, type GraphIndex, type MarkedChanges, type ViewSettings } from '@appling/viz/views';
-import type { AgentView } from '../shared/live.js';
-import { askSession } from './api.js';
+import type { AgentView } from '../../shared/live.js';
+import { askSession } from '../host/api.js';
 
 /**
  * The views agent sessions drew with the visual tools, as a strip over the canvas. Nothing moves until the user opens

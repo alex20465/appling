@@ -3,12 +3,14 @@ import { expect, test } from 'vitest';
 import type { Model } from '@appling/lang';
 import { buildGraph, diffGraphs, Simulator, withRemoved } from '@appling/model';
 import { buildWorkspace, examples } from '../../lang/test/workspace.js';
-import { bandsOf, layoutFlow, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
+import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, factOf, flowView, GraphIndex, growTree, lensOf, linked, modelPulse, peers, policyText, relations, revealPath, screenFlow, sideId, trailOf, useCaseDiagram, viewFor,
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, factOf, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, offered, peers, policyText, processView, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, useCaseDiagram, viewFor,
     type Card, type Flow, type TreeNode
 } from '../src/views.js';
+
+const OFFERED = ['crm.Contact', 'crm.Lose', 'crm.Win', 'sales.Cancel'];
 
 const DOMAIN = { lens: 'domain' as const, linkEntities: false };
 
@@ -108,6 +110,31 @@ test('the top level leads through the pages and interfaces that expose what its 
     expect(peers(index, 'crm.Clerk')).toEqual(['crm.Employee']);
 });
 
+test('a side that leads to several levels unfolds one of them when asked to, an actor also into the actions its pages offer it', async () => {
+    const index = await indexOf(examples());
+    const ACCESS = { ...DOMAIN, lens: 'access' as const };
+    const declaration = (settings: typeof DOMAIN | typeof ACCESS, qn: string, open: string[] = []) => growTree(index, settings, new Set(['~', '~/crm', '~/sales', ...open])).children!.flatMap(m => m.children!).find(n => n.qn === qn)!;
+    const actor = (open: string[] = []) => declaration(ACCESS, 'crm.Employee', open);
+    const id = actor().id;
+    // the actions of its pages, without those the actor is refused
+    expect(offered(index, 'crm.Employee').map(n => n.qn).sort()).toEqual(OFFERED);
+    expect(actor().choices).toEqual({ down: [{ level: 4, label: 'Interfaces', count: 6 }, { level: 2, label: 'Actions', count: OFFERED.length }] });
+    expect(actor([sideId(id, 'down')]).children!.every(n => n.level === 4)).toBe(true);
+    expect(actor([sideId(id, 'down'), levelId(id, 'down', 2)]).children!.map(n => n.qn).sort()).toEqual(OFFERED);
+    // any declaration: an entity leads up to three levels
+    const order = declaration(DOMAIN, 'sales.Order');
+    expect(order.choices!.up!.map(c => c.level)).toEqual([5, 3, 2]);
+    expect(order.choices!.up!.reduce((sum, c) => sum + c.count, 0)).toBe(order.up);
+    const picked = declaration(DOMAIN, 'sales.Order', [sideId(order.id, 'up'), levelId(order.id, 'up', 3)]);
+    expect(picked.children!.map(n => n.level)).toEqual(order.choices!.up!.filter(c => c.level === 3).flatMap(c => Array(c.count).fill(3)));
+    // two levels of one side open at once, each marked
+    const both = declaration(DOMAIN, 'sales.Order', [sideId(order.id, 'up'), levelId(order.id, 'up', 3), levelId(order.id, 'up', 5)]);
+    expect(both.choices!.up!.map(c => !!c.open)).toEqual([true, true, false]);
+    expect([...new Set(both.children!.map(n => n.level))]).toEqual([3, 5]);
+    // an open side without a level shows everything
+    expect(declaration(DOMAIN, 'sales.Order', [sideId(order.id, 'up')]).choices!.up!.every(c => c.open)).toBe(true);
+});
+
 test('an empty module shows on every level', async () => {
     const index = await indexOf({ ...examples(), 'billing.appling': 'module billing {\n}\n', 'tags.appling': 'module tags {\n  entity Tag {\n    label: String\n  }\n}\n' });
     const open = new Set(['~', '~/billing']);
@@ -151,6 +178,29 @@ test('facts say what a declaration is about, and a selection reveals its declara
     expect(fact('sales.OpenOrders')).toBe('from Order');
     expect(revealPath(index, { ...DOMAIN, lens: 'behavior' }, 'sales.PlaceOrder.EmptyOrder')).toEqual(['~', '~/sales']);
     expect(revealPath(index, DOMAIN, 'sales.PlaceOrder')).toEqual([]);
+});
+
+test('the search finds every element by its name, and its settings draw what it found', async () => {
+    const index = await indexOf(examples());
+    const found = (text: string) => search(index, text).map(n => n.qn);
+    expect(found(' ')).toEqual([]);
+    expect(found('order')[0]).toBe('sales.Order');
+    expect(found('placeo')[0]).toBe('sales.PlaceOrder');
+    expect(found('placed_at')).toContain('sales.Order.placed_at');
+    expect(found('sales.order.')).toContain('sales.Order.placed_at');
+    expect(search(index, 'a', 5)).toHaveLength(5);
+    const settings = revealSettings(index, { ...DOMAIN, relevance: 'core' }, 'sales.PlaceOrder.EmptyOrder');
+    expect(settings.lens).toBe('behavior');
+    expect(revealPath(index, settings, 'sales.PlaceOrder.EmptyOrder')).toEqual(['~', '~/sales']);
+    const drawn = (qn: string) => JSON.stringify(growTree(index, revealSettings(index, { ...DOMAIN, relevance: 'core' }, qn), new Set(revealPath(index, revealSettings(index, { ...DOMAIN, relevance: 'core' }, qn), qn)))).includes(`"qn":"${index.declaration(qn)}"`);
+    for (const node of index.graph.nodes.filter(n => lensOf(index.nodes.get(index.declaration(n.qn))!.kind))) expect(drawn(node.qn), node.qn).toBe(true);
+    expect(revealSettings(index, DOMAIN, 'sales')).toEqual(DOMAIN);
+    const hidden = { ...DOMAIN, hidden: ['Enum', 'Role'] };
+    const kinds = (settings: typeof hidden) => JSON.stringify(growTree(index, settings, new Set(['~', '~/sales'])));
+    expect(kinds({ ...hidden, hidden: [] })).toContain('"kind":"Enum"');
+    expect(kinds(hidden)).not.toContain('"kind":"Enum"');
+    expect(kinds(hidden)).toContain('"kind":"Entity"');
+    expect(revealSettings(index, hidden, 'sales.OrderStatus').hidden).toEqual(['Role']);
 });
 
 test('an entity lists its actions with the transitions they drive, and who creates it', async () => {
@@ -641,4 +691,24 @@ test('the views draw down to a relevance level, and everything without one', asy
     const entities = (relevance?: 'core') => growTree(index, { ...DOMAIN, relevance }, new Set(['~', '~/app'])).children![0].children!.map(c => c.label);
     expect(entities()).toEqual(['User', 'Token']);
     expect(entities('core')).toEqual(['User']);
+});
+
+test('a use case is a process of its steps in one row, its error handlers and timeouts in the row below', async () => {
+    const index = await indexOf(examples());
+    const process = processView(index, 'sales.Checkout');
+    expect(process.by).toEqual(['Customer']);
+    expect(process.steps.map(s => `${s.type} ${s.label}${s.branches.map(b => ` | ${b.type} ${b.label} -> ${b.task.label}`).join('')}`)).toEqual([
+        'service PlaceOrder', 'service Payments.Charge | error Declined -> Cancel', 'message PaymentReceived | timer 24h -> Cancel'
+    ]);
+    expect(processView(index, 'crm.Convert').steps.map(s => s.type)).toEqual(['call', 'service']);
+    expect(processView(index, 'crm.FollowUp').steps[0]).toMatchObject({ type: 'manual', label: 'call or mail the lead' });
+    const placed = layoutProcess(process);
+    const row = (y: number) => placed.shapes.filter(s => s.y === y).map(s => s.type);
+    expect(row(0)).toEqual(['start', 'service', 'service', 'gateway', 'message', 'end']);
+    expect(placed.shapes.filter(s => s.y > 32).map(s => s.type)).toEqual(['service', 'timer', 'service']);
+    // no two shapes of a row overlap, and all stand inside the pool
+    const boxes = placed.shapes.filter(s => s.type !== 'error');
+    for (const a of boxes) for (const b of boxes) if (a !== b && a.y === b.y) expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual((a.width + b.width) / 2);
+    expect(boxes.every(s => s.x - s.width / 2 > placed.pool.x && s.x + s.width / 2 < placed.pool.x + placed.pool.width && s.y + s.height / 2 < placed.pool.y + placed.pool.height)).toBe(true);
+    expect(placed.flows.filter(f => f.label).map(f => f.label)).toEqual(['Declined']);
 });

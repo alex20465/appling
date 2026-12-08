@@ -1,5 +1,5 @@
-import type { PanelAction, PanelName, PanelState } from '../shared/panels.js';
-import type { TextDiffRequest } from '../shared/review.js';
+import type { PanelAction, PanelName, PanelState } from '../../shared/panels.js';
+import type { TextDiffRequest } from '../../shared/review.js';
 
 /**
  * What a host page may offer the inspector client as `window.applingHost`: the VS Code extension embeds the inspector

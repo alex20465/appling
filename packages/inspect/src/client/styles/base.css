@@ -1,0 +1,90 @@
+@font-face { font-family: "Switzer"; src: url("/fonts/Switzer-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Switzer"; src: url("/fonts/Switzer-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Switzer"; src: url("/fonts/Switzer-Semibold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Variable.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+
+:root {
+  --appling-surface: #0c0a08;
+  --appling-surface-raised: #14110d;
+  --appling-surface-elevated: #1b1712;
+  --appling-surface-hover: #241f18;
+  --appling-line: #2e2820;
+  --appling-line-strong: #7a6e5e;
+  --appling-ink: #f7f2ea;
+  --appling-ink-soft: #d9d0c3;
+  --appling-ink-muted: #aaa092;
+  --appling-leaf: #5cbf63;
+  --appling-leaf-soft: #5cbf6324;
+  --appling-sprout: #a6dc5a;
+  --appling-rust: #f2b632;
+  --appling-amber: #d98a1c;
+  --appling-copper: #a85f17;
+  --appling-info: #4c9fe0;
+  --appling-danger: #e5534b;
+  --appling-shadow: #0008;
+  /* the canvas: its glow, the tree's roots and branches, the seed */
+  --appling-canvas-glow: #16200f;
+  --appling-root: #3d5a2a;
+  --appling-branch: #3d6b2e;
+  --appling-seed: #1f3a19;
+  /* changes on the canvas: added, changed, removed */
+  --appling-change-added: #3fd27a;
+  --appling-change-changed: #4c9fe0;
+  --appling-change-removed: #e5534b;
+  --appling-layer-domain: var(--appling-leaf);
+  --appling-layer-behavior: var(--appling-sprout);
+  --appling-layer-application: var(--appling-rust);
+  --appling-layer-interface: var(--appling-amber);
+  --appling-layer-experience: var(--appling-copper);
+  --appling-layer-cross: var(--appling-line-strong);
+  --appling-font-sans: "Switzer", system-ui, sans-serif;
+  --appling-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+/* The light theme a host picks with data-theme="light" on the root (the VS Code extension for light themes). */
+:root[data-theme="light"] {
+  --appling-surface: #fbf8f3;
+  --appling-surface-raised: #f3eee5;
+  --appling-surface-elevated: #ebe4d7;
+  --appling-surface-hover: #e2d9c9;
+  --appling-line: #dcd2c1;
+  --appling-line-strong: #8a7d69;
+  --appling-ink: #1d1913;
+  --appling-ink-soft: #3b342a;
+  --appling-ink-muted: #675d4f;
+  --appling-leaf: #2a7d32;
+  --appling-leaf-soft: #2a7d3220;
+  --appling-sprout: #557f17;
+  --appling-rust: #8f5d00;
+  --appling-amber: #a95f07;
+  --appling-copper: #8a4a10;
+  --appling-info: #1f6fb5;
+  --appling-danger: #c4302b;
+  --appling-shadow: #0002;
+  --appling-canvas-glow: #e8f1dc;
+  --appling-root: #b9c9a5;
+  --appling-branch: #8fb27a;
+  --appling-seed: #dcecd0;
+  --appling-change-added: #1a8f4c;
+  --appling-change-changed: #1f6fb5;
+  --appling-change-removed: #c4302b;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--appling-surface); color: var(--appling-ink); font: 14px/1.5 var(--appling-font-sans); }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--appling-leaf); outline-offset: 2px; }
+.muted { color: var(--appling-ink-muted); }
+.loading { display: grid; place-items: center; height: 100%; color: var(--appling-ink-muted); }
+.eyebrow { font: 600 11.5px/18px var(--appling-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--appling-rust); }
+
+.link { padding: 0; color: var(--appling-leaf); text-align: left; word-break: break-all; transition: color 140ms ease; }
+.link:hover { color: var(--appling-sprout); }
+
+
+.button { padding: 5px 10px; border: 1px solid var(--appling-line-strong); border-radius: 4px; font-size: 12px; color: var(--appling-ink); background: var(--appling-surface-elevated); }
+.button:hover:not(:disabled) { background: var(--appling-surface-hover); }
+.button:disabled { opacity: 0.4; cursor: default; }

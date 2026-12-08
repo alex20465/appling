@@ -37,3 +37,13 @@ test('a declared level maps the score into its range, and a module passes its le
     expect(relevanceLevel(scores.get('m.logs.Write')!)).toBe('supporting');
     expect(relevanceLevel(scores.get('m.logs')!)).toBe('supporting');
 });
+
+test('an actor is core and a role supporting unless they declare a level, whatever their module declares', async () => {
+    const scores = await relevanceOf(`module m peripheral {
+        role Clerk
+        role Owner core
+        actor human Employee roles Clerk
+        actor system Importer peripheral
+    }`);
+    expect(Object.fromEntries([...scores].map(([qn, score]) => [qn, relevanceLevel(score)]))).toEqual({ m: "core", "m.Employee": "core", "m.Clerk": "supporting", "m.Owner": "core", "m.Importer": "peripheral" });
+});
