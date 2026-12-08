@@ -38,7 +38,7 @@
     "@appling/model": "workspace:*",
     "@appling/viz": "workspace:*",
     "langium": "4.4.0",
-    "ws": "8.22.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@base-ui/react": "1.9.0",

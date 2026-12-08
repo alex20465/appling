@@ -16,7 +16,8 @@ versioning:
   changelog:
     storage: repository
 overrides:
-  dompurify: '>=3.4.17'
+  dompurify: '>=3.5.0'
+  cross-spawn: '^7.1.1'
   body-parser: '>=2.4.0'
   zod: '>=4.6.6'
   'bunny-transfer>zod': 3.25.76
