@@ -79,7 +79,7 @@ jobs:
           name: appling-vscode-${{ github.sha }}
           path: vsix
 
-      - run: npx --yes @vscode/vsce@4.0.0 publish --oidc --skip-duplicate --packagePath vsix/appling.vsix
+      - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath vsix/appling.vsix
 
       - name: Tag the version
         run: |
