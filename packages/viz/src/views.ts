@@ -216,7 +216,7 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
             return { side: s, nodes: picked.length ? order(picked.flatMap(level => levels.get(level)!), s) : order(linked(index, node.qn, s).filter(shown), s), choices: choices.length ? choices : undefined };
         });
         const count = (s: Side) => sides.find(x => x.side === s)?.nodes.length ?? 0;
-        const label = node.module === module ? localName(node.qn, index) : node.qn;
+        const label = titleOf(node) ?? (node.module === module ? localName(node.qn, index) : node.qn);
         const tree: TreeNode = { id, type: 'element', qn: node.qn, kind: node.kind, layer: node.layer, level: levelOf(node.kind), side, label, fact: factOf(index, node), count: count('up') + count('down'), up: count('up'), down: count('down'), relevance: index.relevanceOf(node.qn), note: annotationOf(node) };
         if (sides.some(s => s.choices)) tree.choices = Object.fromEntries(sides.filter(s => s.choices).map(s => [s.side, s.choices]));
         const unfolding = sides.filter(s => s.nodes.length && open(sideId(id, s.side))).map(s => ({ side: s.side, nodes: kept(sideId(id, s.side), s.nodes, n => `${id}/${n.qn}`) }));
@@ -232,7 +232,7 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
         const members = order(roots.filter(n => n.module === module));
         const id = `~/${module}`;
         const kinds = [...Map.groupBy(members, n => n.kind)].map(([kind, list]) => `${list.length} ${list.length === 1 ? kindLabel(kind) : plural(kind).toLowerCase()}`);
-        const tree: TreeNode = { id, type: 'module', qn: module, label: module, fact: kinds.join(' · ') || (filled.has(module) ? '' : 'empty'), count: members.length, relevance: index.relevanceOf(module) };
+        const tree: TreeNode = { id, type: 'module', qn: module, label: titleOf(index.nodes.get(module)) ?? module, fact: kinds.join(' · ') || (filled.has(module) ? '' : 'empty'), count: members.length, relevance: index.relevanceOf(module) };
         const inside = open(id) ? elements(kept(id, members, n => `${id}/${n.qn}`), id, module) : [];
         if (inside.length) tree.children = inside;
         return tree;
@@ -955,10 +955,15 @@ function usedBy(index: GraphIndex, qn: string): CardRow[] {
         .map(r => ({ text: shortName(r.qn, index), qn: r.qn, note: kindLabel(r.kind) }));
 }
 
-/** A qualified name without its module, such as `Payments.Charge` for `sales.Payments.Charge`. */
+/** An element's `title`, or a qualified name without its module, such as `Payments.Charge` for `sales.Payments.Charge`. */
 function shortName(qn: string, index: GraphIndex): string {
-    const module = index.nodes.get(qn)?.module;
-    return module && qn.startsWith(`${module}.`) ? qn.slice(module.length + 1) : qn;
+    const node = index.nodes.get(qn);
+    const module = node?.module;
+    return titleOf(node) ?? (module && qn.startsWith(`${module}.`) ? qn.slice(module.length + 1) : qn);
+}
+
+export function titleOf(node: GraphNode | undefined): string | undefined {
+    return typeof node?.props.title === 'string' ? node.props.title : undefined;
 }
 
 /**

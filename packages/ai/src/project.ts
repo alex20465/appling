@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { AstUtils, URI } from 'langium';
 import { buildSources, type Model, type Workspace } from '@appling/lang';
-import { readConfig, readRegistry, workspaceImplementation, workspaceReferences, writeRegistry, type Registry, type RegistryEntry, type Status } from '@appling/codegen';
+import { codeFolders, projectRoot, readConfig, readRegistry, workspaceImplementation, workspaceReferences, writeRegistry, type Registry, type RegistryEntry, type Status } from '@appling/codegen';
 import {
-    applyEdit, buildGraph, checkScenarios, findApplingFiles, latestRelease, markerFolders, qualifiedNames, readReleases, recordReferences,
+    applyEdit, buildGraph, checkScenarios, findApplingFiles, latestRelease, qualifiedNames, readReleases, recordReferences,
     type CodeReference, type EditOperation, type EditResult, type Graph, type ResolvedReference
 } from '@appling/model';
 
@@ -37,7 +37,7 @@ export class Project {
     }
 
     sources(): Sources {
-        return Object.fromEntries(findApplingFiles(this.root).map(f => [URI.file(f).toString(), readFileSync(f, 'utf8')]));
+        return Object.fromEntries(findApplingFiles(projectRoot(this.root)).map(f => [URI.file(f).toString(), readFileSync(f, 'utf8')]));
     }
 
     /** The errors of the model, as `appling check` reports them: once there are none, the failing scenarios. */
@@ -65,10 +65,10 @@ export class Project {
         return applyEdit(sources, operation, { release: latestRelease(readReleases(this.root)) });
     }
 
-    /** Writes one model file when the workspace validates with it; paths stay inside the workspace. */
+    /** Writes one model file when the workspace validates with it; paths stay inside the project root. */
     async writeModelFile(path: string, source: string): Promise<{ ok: boolean, errors?: string[], written?: string }> {
         const file = resolve(this.root, path);
-        if (!file.startsWith(this.root + sep) || !file.endsWith('.appling')) return { ok: false, errors: ['The path must be a .appling file inside the workspace.'] };
+        if (!file.startsWith(projectRoot(this.root) + sep) || !file.endsWith('.appling')) return { ok: false, errors: ['The path must be a .appling file inside the project root.'] };
         const sources = { ...this.sources(), [URI.file(file).toString()]: source };
         const before = new Set(await this.check());
         const errors = (await this.check(sources)).filter(e => !before.has(e));
@@ -94,8 +94,7 @@ export class Project {
     /** Marks the declarations on these lines as the code of an element, or of a line of one by its sub-anchor address (`sales.PlaceOrder#step[2]`). */
     async recordReferences(qn: string, places: { file: string, line: number }[]): Promise<CodeReference[] | { error: string }> {
         try {
-            const folders = markerFolders(this.root, (readConfig(this.root).generate ?? []).map(t => t.out));
-            return await recordReferences(this.root, await this.graph(), qn, places, folders);
+            return await recordReferences(this.root, await this.graph(), qn, places, codeFolders(this.root));
         } catch (error) {
             return { error: (error as Error).message };
         }

@@ -78,6 +78,12 @@ test('an element with an annotation carries it as its note', async () => {
     expect(elements.map(e => [e.label, e.note])).toEqual([['A', { keyword: 'holds', text: 'Mirrors the ERP' }], ['B', undefined]]);
 });
 
+test('a module and an element with a title show it instead of their name', async () => {
+    const index = await indexOf({ 'm.appling': 'module m title "Shop" { entity A title "Order" { } entity B { } }' });
+    const module = growTree(index, DOMAIN, new Set(['~', '~/m'])).children![0];
+    expect([module.label, ...module.children!.map(e => e.label)]).toEqual(['Shop', 'Order', 'B']);
+});
+
 test('a level in between unfolds both ways, and away from it a branch keeps its direction', async () => {
     const index = await indexOf(examples());
     const open = new Set(['~', '~/sales', sideId('~/sales/sales.OpenOrders', 'up'), sideId('~/sales/sales.OpenOrders', 'down'), sideId('~/sales/sales.OpenOrders/sales.Orders', 'up')]);

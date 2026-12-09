@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { projectRoot } from '@appling/codegen';
 import { URI } from 'langium';
 import { diffGraphs } from '@appling/model';
 import { buildSnapshot } from '../shared/model.js';
@@ -23,9 +24,9 @@ export async function commitOf(root: string, rev: string): Promise<string> {
     return (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`])).trim();
 }
 
-/** The `.appling` files of the folder at a commit, by their path in the folder, skipping hidden folders and `node_modules` as the working tree does. */
+/** The `.appling` files of the folder's project root at a commit, by their path in the folder, skipping hidden folders and `node_modules` as the working tree does. */
 export async function filesAt(root: string, commit: string): Promise<{ path: string, text: string }[]> {
-    const listed = (await git(root, ['ls-tree', '-r', '-z', '--name-only', commit, '--', '.'])).split('\0').filter(Boolean);
+    const listed = (await git(root, ['ls-tree', '-r', '-z', '--name-only', commit, '--', relative(root, projectRoot(root)) || '.'])).split('\0').filter(Boolean);
     const paths = listed.filter(path => path.endsWith('.appling') && !path.split('/').slice(0, -1).some(part => part.startsWith('.') || part === 'node_modules'));
     return Promise.all(paths.map(async path => ({ path, text: await git(root, ['show', `${commit}:./${path}`]) })));
 }

@@ -7,10 +7,12 @@ Appling keeps the model in `.appling` files and everything else out of them. Pro
 
 ## appling.config.json
 
-One JSON file in the project root with one optional section:
+One JSON file in the project folder, every key optional:
 
 ```json
 {
+  "root": "app",
+  "codegen": { "enabled": true },
   "generate": [
     { "extension": "@appling/codegen-django", "out": "build/shop", "options": { "name": "shop" } },
     { "extension": "@appling/codegen-ash", "out": "build/shop_ash" }
@@ -22,11 +24,38 @@ Each tool looks for the file in a specific place:
 
 | Tool | Reads | From |
 |---|---|---|
-| `appling generate` | `generate` | `./appling.config.json` in the current folder |
-| MCP server registry tools | `generate` | `appling.config.json` in the server's workspace folder |
-| The [inspector](../tools/inspect.md#the-task-board), for the implementation marks and the task board | `generate` | `appling.config.json` in the repo's workspace folder |
+| `appling check`, `fmt`, `graph`, `release`, `simulate` and `refs` without paths | `root` | `./appling.config.json` in the current folder |
+| `appling generate` | `root`, `codegen`, `generate` | `./appling.config.json` in the current folder |
+| The MCP server | `root`, `generate` | `appling.config.json` in the server's workspace folder |
+| The [inspector](../tools/inspect.md#the-task-board), for the model, the implementation marks and the task board | `root`, `codegen`, `generate` | `appling.config.json` in the repo's workspace folder |
 
 Keep the file in the folder you run the CLI from and open in your editor, so all tools agree.
+
+### root
+
+The folder that holds the model files and the application code, relative to the folder of `appling.config.json`. Default: that folder. Use it in an existing project whose code lives in a subfolder, or to keep the config in a repository root above the project:
+
+```json
+{
+  "root": "backend",
+  "codegen": { "enabled": false }
+}
+```
+
+With `root` set:
+
+- the model is every `.appling` file below the root, for the CLI without paths, the MCP server and the inspector; the MCP tool `write_model_file` writes only inside it,
+- [code references](../tools/references.md#where-they-are-looked-for) are searched in the root instead of the git work tree, plus every `generate` target.
+
+Everything else stays relative to the folder of `appling.config.json`: the `.appling` folder with the view, the releases and the generation records, and the `out` and `templates` folders of the targets.
+
+### codegen
+
+| Key | Type | Meaning |
+|---|---|---|
+| `enabled` | boolean, optional | `false` disables code generation. Default: `true` |
+
+With code generation disabled, `appling generate` in every mode refuses with exit code 1 and no element counts as outstanding for a generation. The `generate` targets stay in the file, so you can enable it again; registries and code references of targets generated before still count. `appling init --no-codegen` writes `"codegen": { "enabled": false }`.
 
 ### generate
 

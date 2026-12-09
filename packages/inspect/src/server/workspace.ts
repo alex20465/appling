@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { URI } from 'langium';
-import { workspaceImplementation, workspaceReferences } from '@appling/codegen';
+import { projectRoot, workspaceImplementation, workspaceReferences } from '@appling/codegen';
 import { findApplingFiles, lineMarks, type LineMark } from '@appling/model';
 import { buildSnapshot } from '../shared/model.js';
 import type { CodeLocation, Snapshot, ViewSettings } from '../shared/snapshot.js';
 
 export async function snapshot(root: string): Promise<Snapshot> {
-    const files = findApplingFiles(root).map(path => ({ uri: URI.file(path).toString(), path: relative(root, path), text: readFileSync(path, 'utf8') }));
+    const files = findApplingFiles(projectRoot(root)).map(path => ({ uri: URI.file(path).toString(), path: relative(root, path), text: readFileSync(path, 'utf8') }));
     const snapshot = await buildSnapshot(URI.file(root).toString(), files);
     const references = await workspaceReferences(root, snapshot.graph);
     const code = Object.groupBy(references.map(r => ({

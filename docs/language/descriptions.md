@@ -7,6 +7,7 @@ The model describes itself: names, types, `requires`, `set`, `emit` and typed op
 
 | Clause | On | Says | Code generation |
 |---|---|---|---|
+| `title` | every named element | its name for people | documentation |
 | `describe` | every named element | what it is and what it is for: a vendor call, a format, where a key comes from | documentation |
 | `holds` | `enum`, `value`, `entity` | data work the model does not state, such as a vendor mapping | documentation and a [registry task](../codegen/registry.md) |
 | `does` | `event`, `action`, `machine`, `job` | work its code has to do | the same |
@@ -24,7 +25,7 @@ The last five are the annotations, one per level. Treat every clause like a doc 
 
 ## Writing one
 
-Write the clause and a string after the head of a declaration (name, signature, `relevance`) and before its body, or at the end of a declaration without a body; an annotation follows `describe`:
+Write the clause and a string after the head of a declaration (name, signature, `relevance`) and before its body, or at the end of a declaration without a body. `title`, a short string, comes first, an annotation last:
 
 ```appling check
 module accounts {
@@ -40,7 +41,7 @@ module accounts {
     banned: Bool default false
   }
 
-  action Ban on Account does "Signs the user out of every device" {
+  action Ban on Account title "Ban user" does "Signs the user out of every device" {
     effect {
       set banned = true
     }
@@ -52,9 +53,9 @@ module accounts {
 }
 ```
 
-Every named element takes `describe`: `module`, `role`, `actor`, `tenant`, `enum` and its values, `value`, `entity`, fields, `event`, `action`, its inputs and errors, `machine`, `job`, `query`, `projection` and its fields, `external` with its operations and its `setting` and `secret` keys, `usecase` and its parameters, `interface`, `page`, `navigation`, `flow`, `messages`, `migration` and `scenario`. Fields, parameters, errors, enum values, operations, keys, `tenant`, `job` and a `role` or `actor` without braces put it at the end.
+Every named element takes both: `module`, `role`, `actor`, `tenant`, `enum` and its values, `value`, `entity`, fields, `event`, `action`, its inputs and errors, `machine`, `job`, `query`, `projection` and its fields, `external` with its operations and its `setting` and `secret` keys, `usecase` and its parameters, `interface`, `page`, `navigation`, `flow`, `messages`, `migration` and `scenario`. Fields, parameters, errors, enum values, operations, keys, `tenant`, `job` and a `role` or `actor` without braces put them at the end.
 
-An annotation on a declaration of another level is a syntax error. All six words stay valid as names, so a field may be called `does`.
+An annotation on a declaration of another level is a syntax error. All seven stay valid as names, so a field may be called `does`.
 
 ## Text blocks
 

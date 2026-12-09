@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { markerFolders } from '@appling/model';
 import type { CodegenExtension } from './contract.js';
 import { STACKS, type Stack } from './stacks.js';
 
@@ -14,10 +15,31 @@ export interface Target {
 }
 
 export interface Config {
+    /** The folder of the model files and the application code, relative to the config file. Default: the config file's folder. */
+    root?: string;
+    codegen?: { enabled?: boolean };
     generate?: Target[];
 }
 
 export const CONFIG = 'appling.config.json';
+
+export const CODEGEN_DISABLED = 'Code generation is disabled: "codegen": { "enabled": false } in appling.config.json.';
+
+export function codegenEnabled(config: Config): boolean {
+    return config.codegen?.enabled !== false;
+}
+
+/** The folder of the model files and the code: `root` of `appling.config.json` in this folder, else the folder itself. */
+export function projectRoot(dir: string): string {
+    return resolve(dir, readConfig(dir).root ?? '.');
+}
+
+/** Where code references are searched: the configured project root, else the git work tree (`markerFolders`), plus every target. */
+export function codeFolders(dir: string): string[] {
+    const config = readConfig(dir);
+    const outs = (config.generate ?? []).map(t => t.out);
+    return config.root ? [projectRoot(dir), ...outs.map(out => resolve(dir, out))] : markerFolders(dir, outs);
+}
 
 
 /** What each stack's toolchain leaves in a generated project that belongs to one machine, not to git. */

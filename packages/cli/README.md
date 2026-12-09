@@ -27,7 +27,7 @@ npx @appling/cli check models
 ## Usage
 
 ```sh
-appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack>]
+appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack> | --no-codegen]
 appling inspect [folder]
 appling check [files or folders...]
 appling fmt   [files or folders...]
@@ -46,7 +46,7 @@ All files are loaded as one workspace, so references between modules resolve acr
 
 ### init
 
-Sets up a new project: writes `package.json` if missing, installs `@appling/cli`, `@appling/ai` and the stack's extension, writes a starter module, the generate target (an empty `appling.config.json` with `--stack none`) and the missing `.gitignore` lines (`node_modules/`, `.appling/view.json`, the stack's local files), and connects the chosen coding agents (`claude`, `codex`, `opencode`, `gemini`, `antigravity`) to the Appling MCP server, the `appling` skill and its rules, all referenced from `node_modules`. It asks for what the flags leave open; `--stack` takes `django`, `ash`, `go`, `rust` or `none`.
+Sets up a new project: writes `package.json` if missing, installs `@appling/cli`, `@appling/ai` and the stack's extension, writes a starter module, the generate target (an empty `appling.config.json` with `--stack none`) and the missing `.gitignore` lines (`node_modules/`, `.appling/view.json`, the stack's local files), and connects the chosen coding agents (`claude`, `codex`, `opencode`, `gemini`, `antigravity`) to the Appling MCP server, the `appling` skill and its rules, all referenced from `node_modules`. It asks for what the flags leave open; `--stack` takes `django`, `ash`, `go`, `rust` or `none`, and `--no-codegen` instead disables code generation (`"codegen": { "enabled": false }` in `appling.config.json`).
 
 ```sh
 npx @appling/cli init todo --name todo --agents claude,codex --stack django
@@ -134,7 +134,7 @@ $ appling refs --check
 | Code | Meaning |
 |---|---|
 | 0 | No errors |
-| 1 | `init` was cancelled or the installation failed, `inspect` got a folder that does not exist or its server failed, `check`, `graph`, `release`, `generate` or `refs` found errors, `refs --check` found a reference that is not current, `release` found an invalid or existing version, `generate` failed, or `fmt` skipped a file with syntax errors |
+| 1 | `init` was cancelled or the installation failed, `inspect` got a folder that does not exist or its server failed, `check`, `graph`, `release`, `generate` or `refs` found errors, `refs --check` found a reference that is not current, `release` found an invalid or existing version, `generate` failed or code generation is disabled, or `fmt` skipped a file with syntax errors |
 | 2 | Unknown command, `init` with an invalid flag or without a terminal and not every flag given, `release` without a version, or `refs` without a qualified name or `--check` |
 
 ## License

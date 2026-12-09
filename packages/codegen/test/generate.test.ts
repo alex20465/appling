@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import type { Model } from '@appling/lang';
 import { buildGraph, fingerprint, type Graph } from '@appling/model';
 import { buildWorkspace } from '../../lang/test/workspace.js';
-import { addedRuns, generateElements, locateWritten, mainRun, readGenerations, readRegistry, workspaceImplementation, workspaceReferences, type CodegenExtension, type GenerationEvent } from '../src/index.js';
+import { addedRuns, codeFolders, generateElements, projectRoot, locateWritten, mainRun, readGenerations, readRegistry, workspaceImplementation, workspaceReferences, type CodegenExtension, type GenerationEvent } from '../src/index.js';
 
 /** A header line that every step rewrites, so the code each step adds moves down; one class per entity, fields inside. */
 const classes: CodegenExtension = {
@@ -149,4 +149,26 @@ test('written code is located by its lines; a created file covers its lines', ()
         { node: 'm.Gone', file: 'a.txt', lines: ['class Gone:'] },
         { node: 'm', file: 'b.txt' }
     ])).toEqual({ 'm.A': [{ file: 'a.txt', start: 2, end: 3 }], m: [{ file: 'b.txt', start: 3, end: 3 }] });
+});
+
+test('disabled code generation generates nothing and leaves no element outstanding', async () => {
+    const root = workspace();
+    writeFileSync(join(root, 'appling.config.json'), JSON.stringify({ codegen: { enabled: false }, generate: [{ extension: 'classes', out: 'out' }] }));
+    const graph = await graphOf(MODEL);
+    const events: GenerationEvent[] = [];
+    const result = await generateElements({ root, graph, selection: { mode: 'all' }, load: async () => classes, onEvent: e => events.push(e) });
+    expect(result.failed).toBe(true);
+    expect(events.find(e => e.type === 'failed')).toMatchObject({ message: expect.stringContaining('disabled') });
+    const { states } = await workspaceImplementation(root, graph);
+    expect(Object.values(states).some(s => s.outstanding)).toBe(false);
+});
+
+test('the project root of the config holds the models and the code the references are searched in', () => {
+    const root = mkdtempSync(join(tmpdir(), 'appling-root-'));
+    mkdirSync(join(root, 'app'));
+    writeFileSync(join(root, 'appling.config.json'), JSON.stringify({ root: 'app', generate: [{ extension: 'classes', out: 'out' }] }));
+    expect(projectRoot(root)).toBe(resolve(root, 'app'));
+    expect(codeFolders(root)).toEqual([resolve(root, 'app'), resolve(root, 'out')]);
+    writeFileSync(join(root, 'appling.config.json'), '{}');
+    expect(projectRoot(root)).toBe(resolve(root));
 });

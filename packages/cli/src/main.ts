@@ -6,7 +6,7 @@ import { URI, type LangiumDocument } from 'langium';
 import { NodeFileSystem } from 'langium/node';
 import { createApplingServices, print, type ApplingServices, type Model } from '@appling/lang';
 import {
-    BASELINE, checkPrerequisites, coverage, coverageMarkdown, coverageReport, coverageTable, describe, loadExtension, mergeGeneration, pendingChanges, plan, planMigrations, readApplied, readConfig, readRegistry,
+    BASELINE, CODEGEN_DISABLED, checkPrerequisites, codegenEnabled, coverage, coverageMarkdown, coverageReport, coverageTable, describe, loadExtension, mergeGeneration, pendingChanges, plan, planMigrations, projectRoot, readApplied, readConfig, readRegistry,
     recordGeneration, runMigrations, runPlan, workspaceReferences, type Plan, type PlannedInput
 } from '@appling/codegen';
 import { buildGraph, checkScenarios, dependencies, findApplingFiles, Simulator, writeRelease, type Graph, type ResolvedReference } from '@appling/model';
@@ -35,7 +35,7 @@ async function main([command, ...args]: string[]): Promise<number> {
     const mode = command === 'generate' && ['--plan', '--coverage', '--migrate', '--sync'].includes(args[0]) ? args[0] : undefined;
     const json = mode === '--coverage' && args[1] === '--json';
     const [version, paths] = command === 'release' ? [args[0], args.slice(1)] : ['', args.slice(mode ? (json ? 2 : 1) : question.length)];
-    const files = (paths.length ? paths : ['.']).flatMap(p => findApplingFiles(resolve(p)));
+    const files = (paths.length ? paths.map(p => resolve(p)) : [projectRoot('.')]).flatMap(p => findApplingFiles(p));
     const { shared, Appling } = createApplingServices(NodeFileSystem);
     const documents = await Promise.all(files.map(f => shared.workspace.LangiumDocuments.getOrCreateDocument(URI.file(f))));
     await shared.workspace.DocumentBuilder.build(documents, { validation: command !== 'fmt' });
@@ -102,7 +102,12 @@ async function refs(documents: LangiumDocument[], services: ApplingServices, tar
 
 async function generate(documents: LangiumDocument[], services: ApplingServices, mode: string | undefined, json: boolean): Promise<number> {
     if (report(documents, console.error)) return 1;
-    const targets = readConfig('.').generate ?? [];
+    const config = readConfig('.');
+    if (!codegenEnabled(config)) {
+        console.error(CODEGEN_DISABLED);
+        return 1;
+    }
+    const targets = config.generate ?? [];
     if (!targets.length) {
         console.error('No targets: add "generate": [{ "extension": "...", "out": "..." }] to appling.config.json.');
         return 1;

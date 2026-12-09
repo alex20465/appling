@@ -145,9 +145,9 @@ export function annotationTask(node: GraphNode): string | undefined {
     return annotation && `implement what ${node.qn.split('.').pop()} ${annotation.keyword}: ${annotation.text}`;
 }
 
-/** The documentation of a node in generated code: its `describe` text, then its annotation. */
+/** The documentation of a node in generated code: its `title`, its `describe` text, then its annotation. */
 export function aboutOf(node: GraphNode): string | undefined {
-    const texts = [node.data.describe, annotationOf(node)?.text].filter((text): text is string => typeof text === 'string' && !!text.trim());
+    const texts = [node.data.title, node.data.describe, annotationOf(node)?.text].filter((text): text is string => typeof text === 'string' && !!text.trim());
     return texts.length ? texts.join('\n\n') : undefined;
 }
 

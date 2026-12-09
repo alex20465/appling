@@ -168,7 +168,7 @@ function inspectorTree(state: PanelState, index: GraphIndex): PanelNode[] {
     const implementation = snapshot.implementation[qn];
     const change = canvasChanges(state)?.changes.find(c => c.qn === qn);
     const nodes: PanelNode[] = [{
-        id: 'head', label: qn, description: `${node.props.link ? 'link ' : ''}${kindLabel(node.kind)} · ${LAYER_LABELS[node.layer]}`, tooltip: 'Open the source',
+        id: 'head', label: typeof node.props.title === 'string' ? `${node.props.title} (${qn})` : qn, description: `${node.props.link ? 'link ' : ''}${kindLabel(node.kind)} · ${LAYER_LABELS[node.layer]}`, tooltip: 'Open the source',
         icon: iconOf(node.kind), run: { type: 'source', qn }
     }];
     const note = annotationOf(node);

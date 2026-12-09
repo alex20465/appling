@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { annotationOf } from '@appling/lang/layers';
 import { Simulator, type Access, type Verdict } from '@appling/model/simulator';
 import type { ElementChange } from '@appling/model/diff';
-import { abilities, actionSummary, entityActions, kindLabel, LAYER_LABELS, memberText, policyText, relations, type Ability, type GraphIndex } from '@appling/viz/views';
+import { abilities, actionSummary, entityActions, kindLabel, LAYER_LABELS, memberText, policyText, relations, titleOf, type Ability, type GraphIndex } from '@appling/viz/views';
 
 interface InspectorProps {
     index: GraphIndex;
@@ -27,13 +27,14 @@ export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, 
 
     const link = (target: string, text = target) => <button className={target === linked ? 'link linked' : 'link'} aria-current={target === linked || undefined} onClick={() => onSelect(target)}>{text}</button>;
     const note = annotationOf(node);
+    const title = titleOf(node);
 
     return (
         <aside className={`inspector layer-${node.layer}`} aria-label="Inspector">
             <header className="inspector-head" key={node.qn}>
                 <div className="inspector-kind"><i />{node.props.link ? 'link ' : ''}{kindLabel(node.kind)}<span className="muted">{LAYER_LABELS[node.layer]}</span></div>
                 <button className="inspector-close" aria-label="Close" onClick={onClose}>×</button>
-                <h2>{node.qn}</h2>
+                {title ? <><h2 className="inspector-title">{title}</h2><code className="inspector-qn">{node.qn}</code></> : <h2>{node.qn}</h2>}
                 {onOpenSource && <button className="button" onClick={() => onOpenSource(node.qn)}>Open source</button>}
             </header>
             <div className="inspector-body" key={`body ${node.qn}`}>

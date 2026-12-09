@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
-    anchorStates, fingerprint, implementationStates, markerFolders, outstandingElements, resolveReferences,
+    anchorStates, fingerprint, implementationStates, outstandingElements, resolveReferences,
     type ElementImplementation, type GenerationRecord, type Graph, type ResolvedReference
 } from '@appling/model';
-import { loadExtension, readConfig, type Target } from './config.js';
+import { CODEGEN_DISABLED, codeFolders, codegenEnabled, loadExtension, readConfig, type Target } from './config.js';
 import type { CodegenExtension } from './contract.js';
 import { pendingChanges, planMigrations, readApplied, runMigrations } from './migrate.js';
 import { describe, plan, type RegistryEntry } from './plan.js';
@@ -36,9 +36,9 @@ export function recordGeneration(root: string, out: string, graph: Graph, elemen
     return record;
 }
 
-/** The code references of a workspace: the markers in its git work tree (or itself) and in every configured target. */
+/** The code references of a workspace: the markers in its project root or git work tree (or itself) and in every configured target. */
 export function workspaceReferences(root: string, graph?: Graph): Promise<ResolvedReference[]> {
-    return resolveReferences(root, graph, markerFolders(root, (readConfig(root).generate ?? []).map(t => t.out)));
+    return resolveReferences(root, graph, codeFolders(root));
 }
 
 /** A registry entry with its target, for lists such as the IDE's registry panel. */
@@ -76,7 +76,8 @@ export interface WorkspaceImplementation {
  * Pass the references when they are already resolved (`workspaceReferences`).
  */
 export async function workspaceImplementation(root: string, graph: Graph, resolved?: ResolvedReference[]): Promise<WorkspaceImplementation> {
-    const configured = readConfig(root).generate ?? [];
+    const config = readConfig(root);
+    const configured = config.generate ?? [];
     const records = readGenerations(root);
     const registries = configured.map(t => ({ target: t, registry: readRegistry(resolve(root, t.out)) }));
     const entries = registries.flatMap(r => Object.values(r.registry?.entries ?? {}));
@@ -84,7 +85,8 @@ export async function workspaceImplementation(root: string, graph: Graph, resolv
     const states = implementationStates(graph, {
         references,
         tasks: entries,
-        outstanding: outstandingElements(graph, configured.map(t => records[t.out]))
+        // nothing is waiting for a generation that never runs
+        outstanding: outstandingElements(graph, codegenEnabled(config) ? configured.map(t => records[t.out]) : [])
     });
     return {
         states,
@@ -137,12 +139,14 @@ export interface GenerationOptions {
 export async function generateElements(options: GenerationOptions): Promise<{ generated: Record<string, string[]>, tasks: number, failed: boolean }> {
     const { root, graph } = options;
     const emit = options.onEvent ?? (() => undefined);
-    const targets = options.targets ?? readConfig(root).generate ?? [];
+    const config = readConfig(root);
+    const enabled = !!options.targets || codegenEnabled(config);
+    const targets = enabled ? options.targets ?? config.generate ?? [] : [];
     const load = options.load ?? loadExtension;
     const result = { generated: {} as Record<string, string[]>, tasks: 0, failed: false };
     emit({ type: 'start', selection: options.selection, targets: targets.map(t => ({ extension: t.extension, out: t.out })) });
     if (!targets.length) {
-        emit({ type: 'failed', message: 'No targets: add "generate": [{ "extension": "...", "out": "..." }] to appling.config.json.' });
+        emit({ type: 'failed', message: enabled ? 'No targets: add "generate": [{ "extension": "...", "out": "..." }] to appling.config.json.' : CODEGEN_DISABLED });
         result.failed = true;
     }
     for (const target of targets) {

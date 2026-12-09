@@ -34,6 +34,14 @@ describe('scaffold', () => {
         expect(read(dir, '.gitignore')).toBe('dist\nnode_modules/\n.appling/view.json\n');
     });
 
+    test('without code generation it disables it in the config and keeps the rest', () => {
+        const dir = project();
+        writeFileSync(join(dir, 'appling.config.json'), JSON.stringify({ root: 'app' }));
+        scaffold(dir, { name: 'todo', agents: [], stack: 'django', codegen: false });
+        expect(json(dir, 'appling.config.json')).toEqual({ root: 'app', codegen: { enabled: false } });
+        expect(read(dir, 'app/models/todo.appling')).toBe('module todo {\n}\n');
+    });
+
     test('wires every agent to the MCP server, the rules and the skills in node_modules', () => {
         const dir = project();
         scaffold(dir, { name: 'todo', agents: ['claude', 'codex', 'opencode', 'gemini', 'antigravity'] });

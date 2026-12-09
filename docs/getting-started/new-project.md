@@ -15,15 +15,16 @@ In an empty folder, or in a new folder you name:
 npx @appling/cli init todo
 ```
 
-It asks for three things:
+It asks for these things:
 
 | Question | Becomes |
 |---|---|
 | Project name | The `name` in `package.json`, the starter module and the generate target folder. Lower case letters, digits, `-` and `_`, starting with a letter |
 | Coding agents | The agents to connect, one or several |
+| Generate code from the model? | Yes asks for the stack. No disables code generation in `appling.config.json` (`--no-codegen`), for a model you keep next to code you write yourself |
 | Stack | The code generation target: Django, Ash, Go or Rust, or decide later |
 
-To run it without questions, pass all three as flags:
+To run it without questions, pass the name, the agents and the stack (or `--no-codegen`) as flags:
 
 ```sh
 npx @appling/cli init todo --name todo --agents claude,codex --stack django
@@ -35,7 +36,7 @@ npx @appling/cli init todo --name todo --agents claude,codex --stack django
 |---|---|
 | `package.json` | Created with the project name when the folder has none |
 | `node_modules` | `@appling/cli`, `@appling/ai` and the stack's extension, installed as development dependencies with the project's package manager |
-| `appling.config.json` | A `generate` target for the stack, with the output folder `build/<name>`; with `--stack none` an empty configuration, which marks the folder as set up |
+| `appling.config.json` | A `generate` target for the stack, with the output folder `build/<name>`; with `--stack none` an empty configuration, which marks the folder as set up; with `--no-codegen` `"codegen": { "enabled": false }` |
 | `.gitignore` | `node_modules/`, `.appling/view.json` (your own canvas view) and the stack's local files in the output folder: `.venv/`, `**/__pycache__/` and `db.sqlite3` for Django, `_build/` and `deps/` for Ash, `target/` for Rust. Lines already there stay; only missing ones are added |
 | `models/<name>.appling` | An empty module named after the project, when the folder has no `.appling` file yet |
 

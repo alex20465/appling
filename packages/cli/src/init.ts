@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { cancel, intro, isCancel, multiselect, outro, select, text } from '@clack/prompts';
-import { addTarget, CONFIG, ignore, STACKS, type Stack } from '@appling/codegen';
+import { cancel, confirm, intro, isCancel, multiselect, outro, select, text } from '@clack/prompts';
+import { addTarget, CONFIG, ignore, projectRoot, STACKS, type Stack } from '@appling/codegen';
 import { findApplingFiles } from '@appling/model';
 
 /** Referenced from node_modules, never copied, so updating @appling/ai updates what every agent reads. */
@@ -52,16 +52,17 @@ export const AGENTS = {
 export { STACKS, type Stack };
 
 export type Agent = keyof typeof AGENTS;
-export interface InitOptions { name: string; agents: Agent[]; stack?: Stack }
+/** `codegen: false` disables code generation in `appling.config.json`; a stack is then ignored. */
+export interface InitOptions { name: string; agents: Agent[]; stack?: Stack; codegen?: boolean }
 
 const NAME = /^[a-z][a-z0-9_-]*$/;
 const NAME_HINT = 'lower case letters, digits, "-" and "_", starting with a letter';
 
-/** appling init [folder] [--name <name>] [--agents <a,b>] [--stack <stack|none>]: asks for what the flags leave open. */
+/** appling init [folder] [--name <name>] [--agents <a,b>] [--stack <stack|none> | --no-codegen]: asks for what the flags leave open. */
 export async function init(args: string[]): Promise<number> {
     let flags;
     try {
-        flags = parseArgs({ args, allowPositionals: true, options: { name: { type: 'string' }, agents: { type: 'string' }, stack: { type: 'string' } } });
+        flags = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { name: { type: 'string' }, agents: { type: 'string' }, stack: { type: 'string' }, codegen: { type: 'boolean' } } });
     } catch (error) {
         console.error((error as Error).message);
         return 2;
@@ -70,30 +71,32 @@ export async function init(args: string[]): Promise<number> {
     const given = {
         name: flags.values.name,
         agents: flags.values.agents?.split(',').map(a => a.trim()),
-        stack: flags.values.stack
+        stack: flags.values.stack,
+        codegen: flags.values.codegen
     };
     const invalid = [
         given.name !== undefined && !NAME.test(given.name) && `--name: use ${NAME_HINT}`,
         given.agents?.some(a => !(a in AGENTS)) && `--agents: choose from ${Object.keys(AGENTS).join(', ')}`,
-        given.stack !== undefined && given.stack !== 'none' && !(given.stack in STACKS) && `--stack: choose from ${Object.keys(STACKS).join(', ')}, none`
+        given.stack !== undefined && given.stack !== 'none' && !(given.stack in STACKS) && `--stack: choose from ${Object.keys(STACKS).join(', ')}, none`,
+        given.codegen === false && given.stack !== undefined && '--no-codegen: leave out --stack'
     ].filter(Boolean);
     if (invalid.length) {
         invalid.forEach(line => console.error(line));
         return 2;
     }
-    const complete = given.name !== undefined && given.agents !== undefined && given.stack !== undefined;
+    const complete = given.name !== undefined && given.agents !== undefined && (given.stack !== undefined || given.codegen === false);
     if (!complete && !process.stdin.isTTY) {
-        console.error('Not interactive: pass --name, --agents and --stack.');
+        console.error('Not interactive: pass --name, --agents and --stack or --no-codegen.');
         return 2;
     }
     const options = complete
-        ? { name: given.name!, agents: given.agents as Agent[], stack: given.stack === 'none' ? undefined : given.stack as Stack }
+        ? { name: given.name!, agents: given.agents as Agent[], stack: given.stack === 'none' ? undefined : given.stack as Stack, codegen: given.codegen }
         : await ask(dir, given);
     if (!options) return 1;
 
     mkdirSync(dir, { recursive: true });
     if (!existsSync(join(dir, 'package.json'))) writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: options.name, private: true }, null, 2) + '\n');
-    const packages = ['@appling/cli', '@appling/ai', ...(options.stack ? [STACKS[options.stack]] : [])];
+    const packages = ['@appling/cli', '@appling/ai', ...(options.stack && options.codegen !== false ? [STACKS[options.stack]] : [])];
     const manager = packageManager(dir);
     const install = spawnSync(manager, [...(manager === 'npm' ? ['install', '--save-dev'] : ['add', '-D']), ...packages],
         { cwd: dir, stdio: 'inherit', shell: process.platform === 'win32' });
@@ -106,15 +109,17 @@ export async function init(args: string[]): Promise<number> {
     return 0;
 }
 
-/** Writes the model, the generate target and each agent's wiring. Safe to run again: existing settings are kept. */
-export function scaffold(dir: string, { name, agents, stack }: InitOptions): void {
+/** Writes the model, the generate target (or disables code generation) and each agent's wiring. Safe to run again: existing settings are kept. */
+export function scaffold(dir: string, { name, agents, stack, codegen }: InitOptions): void {
     const module = name.replace(/-/g, '_');
-    if (stack) addTarget(dir, stack, module);
+    if (codegen === false) updateJson(join(dir, CONFIG), c => { c.codegen = { ...c.codegen, enabled: false }; });
+    else if (stack) addTarget(dir, stack, module);
     else if (!existsSync(join(dir, CONFIG))) writeFileSync(join(dir, CONFIG), '{}\n');
     ignore(dir, ['node_modules/', '.appling/view.json']);
-    if (!findApplingFiles(dir).length) {
-        mkdirSync(join(dir, 'models'), { recursive: true });
-        writeFileSync(join(dir, 'models', `${module}.appling`), `module ${module} {\n}\n`);
+    const root = projectRoot(dir);
+    if (!existsSync(root) || !findApplingFiles(root).length) {
+        mkdirSync(join(root, 'models'), { recursive: true });
+        writeFileSync(join(root, 'models', `${module}.appling`), `module ${module} {\n}\n`);
     }
     const skills = readdirSync(join(dir, SKILLS));
     for (const agent of agents) {
@@ -123,7 +128,7 @@ export function scaffold(dir: string, { name, agents, stack }: InitOptions): voi
     }
 }
 
-async function ask(dir: string, given: { name?: string; agents?: string[]; stack?: string }): Promise<InitOptions | undefined> {
+async function ask(dir: string, given: { name?: string; agents?: string[]; stack?: string; codegen?: boolean }): Promise<InitOptions | undefined> {
     intro('appling init');
     const name = given.name ?? await text({
         message: 'Project name',
@@ -137,6 +142,12 @@ async function ask(dir: string, given: { name?: string; agents?: string[]; stack
         required: true
     });
     if (isCancel(agents)) return stop();
+    const codegen = given.stack !== undefined || (given.codegen ?? await confirm({ message: 'Generate code from the model?' }));
+    if (isCancel(codegen)) return stop();
+    if (!codegen) {
+        outro('Installing');
+        return { name, agents: agents as Agent[], codegen: false };
+    }
     const stack = given.stack ?? await select({
         message: 'Stack to generate the application with',
         options: [...Object.keys(STACKS).map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })), { value: 'none', label: 'Decide later' }]

@@ -83,24 +83,32 @@ Access needs care, because a policy that reads well can still let the wrong acto
 
 Keep each concept in the layer that owns it, reference other modules only through what they `export`, and write expressions in Appling's CEL subset. Appling is a new language, so do not write it from memory: call `language_reference` for the list of pages, read `overview` first, then the page of each layer before you write it (`domain`, `behavior`, `application`, `interfaces`, `experience`, `access`, `expressions`, `modules`, `relevance`).
 
-Mark relevance on everything (`language_reference` page `relevance`), judged as a domain expert would, because people look at `core` first and switch the rest on:
+Mark relevance on everything (`language_reference` page `relevance`), because people look at `core` first and switch the rest on. A business record left outside `core` disappears among the many unimportant elements of `supporting`.
 
-- `core` on what they name when they describe the business in a sentence or two: the few records, use cases and machines such as the quote, sending and accepting it, and the reservation it books. Judge from what the application puts first: the main screens, the state machine of the central record, what the product's name and landing page are about. Keep it to a few declarations per module: when everything is core, nothing stands out.
+Nobody tells you what the core is: judge it yourself from the overall picture of the application, as a domain expert of its kind of business would. Read the domain the code serves, its data model, how much behavior and how many screens each part has. Documents that describe the product to customers (a landing page, a README, a pitch, a SPEC) are no evidence for relevance: they show what is published or planned, and an important feature that is not released yet appears in none of them.
+
+- `core` on the business logic of the application: the records, use cases and machines that a domain expert counts as the business itself, such as the invoice of accounting software, the quote of a quoting tool, or the reservation of a booking system. A part with its own records, rules, state machine and screens is core even when no document mentions it.
 - `supporting` on what the business needs around the core: a table that links two important records, a history or audit log, an enum or value type of a core record.
 - `peripheral` on minor business housekeeping, such as one shot imports and metrics.
 - `internal` on what no domain expert would name: tables and fields for API keys, tokens, webhook events, job and migration state.
 - Never `core` on what only surrounds a core record, however much uses it.
 
-Declare a level on the module when all of it shares it, on the declaration otherwise.
+Actors are `core`, because they are who the business serves. Mark an actor lower only when it reflects nothing of the business logic.
+
+Declare a level on every module, entity and actor, even where it repeats the module's level, so none of them falls back to the score the graph computes. Other declarations take the module's level unless they declare their own.
 
 ## 4. Write and validate
 
-1. Write one module per file with `write_model_file`, starting with the domain layer: enums, value types, entities. It refuses a file that introduces errors and tells you why. Add a `describe` text only where the code holds knowledge the structure cannot carry, such as the vendor endpoint an operation calls or the format of an id; never restate what names, types and effects already say. Add `does` only to an event, action, machine or job, for work in its code that the model cannot state.
+1. Write one module per file with `write_model_file`, starting with the domain layer: enums, value types, entities. It refuses a file that introduces errors and tells you why. Give every module, page, navigation, use case, entity and actor a `title`, the name a person reads instead of the qualified name: take it from the application where it has one, such as the heading or menu label of a screen and the button that starts a use case, else write the domain expert's words ("Integrations", "Issue an invoice"). Add a `describe` text only where the code holds knowledge the structure cannot carry, such as the vendor endpoint an operation calls or the format of an id; never restate what names, types and effects already say. Add `does` only to an event, action, machine or job, for work in its code that the model cannot state.
 2. Call `check` after each file. Fix errors before moving on; never leave the model invalid.
 3. Add behavior, then application, interfaces and pages, module by module. Use `edit` for small changes to files that exist.
 4. For each element you write, call `record_code_references` with the line of each declaration it describes (the model class, the function, the permission class); it writes an `@appling` marker comment above each. Paths are absolute or relative to the model folder.
 5. Use `graph_query` to confirm references, and `simulate` to compare the model's behavior with the code: can each state be reached the way the code reaches it, and do the right actors pass the policies? Ask `simulate` with `question: "actors"` for each action, and check every `yes` for an anonymous or low privileged actor: each one must have a place in the code that allows it.
 
-## 5. Report what is uncertain
+## 5. Ask about gaps and misunderstandings
 
-When the code does something the model cannot say exactly (a rule spread over several functions, dynamic permissions, raw SQL), model the closest correct form, put a `//` comment above it that names the source file, and list it in your summary. Name what you left out on purpose and why, and which declarations you marked `core`, `peripheral` or `internal` and on what evidence. Do not guess intentions: if two readings of the code are possible, ask.
+Do not guess intentions. Ask the person when the code allows two readings (a check one screen makes and the API skips, a role the documentation and the code grant differently), when it leaves a gap (a status nothing sets, a rule that looks unfinished), or when a judgment is the business's to make, such as whether a part is `core`. Ask before you write the module it affects, with the open points of that module in one round: for each, the readings you found, where in the code, and what each would change in the model. Use the host's question tool when it has one. Then write the module as answered.
+
+## 6. Report what is uncertain
+
+When the code does something the model cannot say exactly (a rule spread over several functions, dynamic permissions, raw SQL), model the closest correct form, put a `//` comment above it that names the source file, and list it in your summary. Name what you left out on purpose and why, which declarations you marked `core`, `peripheral` or `internal` and on what evidence, and what the person answered.

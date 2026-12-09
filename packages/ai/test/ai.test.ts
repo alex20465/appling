@@ -82,7 +82,7 @@ test('write_model_file writes only files that keep the workspace valid, inside t
     expect(await write('billing/billing.appling', 'module billing {\n  entity Invoice {\n    number: String unique\n  }\n}\n')).toEqual({ ok: true, written: 'billing/billing.appling' });
     expect(readFileSync(join(root, 'billing/billing.appling'), 'utf8')).toContain('entity Invoice');
     expect((await write('broken.appling', 'module broken {\n  entity A {\n    b: Missing\n  }\n}\n')).ok).toBe(false);
-    expect(await write('../outside.appling', 'module x {\n}\n')).toEqual({ ok: false, errors: ['The path must be a .appling file inside the workspace.'] });
+    expect(await write('../outside.appling', 'module x {\n}\n')).toEqual({ ok: false, errors: ['The path must be a .appling file inside the project root.'] });
     const prompt = await client.getPrompt({ name: 'derive_model' });
     expect((prompt.messages[0].content as { text: string }).text).toContain('write_model_file');
 });

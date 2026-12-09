@@ -27,7 +27,7 @@ module shop core {
     to: String?
   }
 
-  entity Product describe """
+  entity Product title "Product" describe """
     What the shop sells, ordered through @Line.
       Prices are gross.
   """ {
@@ -193,7 +193,7 @@ module shop core {
     secret api_key: String
   }
 
-  usecase Checkout (order: Order) by Shopper, Buyer core {
+  usecase Checkout (order: Order) by Shopper, Buyer core title "Check out an order" {
     step "reserve the stock"
     step PlaceOrder(order, now)
     step Payments.Charge(order.total, order.reference) on Declined do Cancel(order) on Timeout do Payments.Refund(order.total)
@@ -231,7 +231,7 @@ module shop core {
   }
 
   // L5 Experience
-  page Orders route "/orders" core shows "Highlights orders older than a week" {
+  page Orders route "/orders" core title "Orders" shows "Highlights orders older than a week" {
     list OpenOrders as OrderView { reference, status } actions Cancel, PlaceOrder
     list OpenOrders as OrderView
   }

@@ -20,7 +20,7 @@ npx @appling/cli check models
 ## Usage
 
 ```sh
-appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack>]
+appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack> | --no-codegen]
 appling inspect [folder]
 appling check [files or folders...]
 appling fmt   [files or folders...]
@@ -35,7 +35,7 @@ appling refs <qualified name | --check> [files or folders...]
 
 | Argument | Meaning |
 |---|---|
-| none | The current folder |
+| none | The project root: `root` of `appling.config.json` in the current folder (see [Configuration](../reference/configuration.md#root)), else the current folder |
 | a file | That file, whatever its extension |
 | a folder | Every `.appling` file below it, searched recursively |
 
@@ -59,7 +59,7 @@ The severity is `error` or `warning`. Only errors change the exit code. The full
 Sets up a project for Appling and connects coding agents to it. It creates the folder when needed, writes `package.json` when there is none, installs `@appling/cli`, `@appling/ai` and the stack's code generation extension as development dependencies, then writes the starter model, the generate target and each agent's configuration. [Start a new project](../getting-started/new-project.md) lists every file it writes.
 
 ```sh
-appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack>]
+appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack> | --no-codegen]
 ```
 
 | Argument | Default | Meaning |
@@ -68,8 +68,9 @@ appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack>]
 | `--name` | asked | The project name: lower case letters, digits, `-` and `_`, starting with a letter |
 | `--agents` | asked | A comma separated list of `claude`, `codex`, `opencode`, `gemini` and `antigravity` |
 | `--stack` | asked | `django`, `ash`, `go`, `rust`, or `none` to decide later |
+| `--no-codegen` | asked | Disables code generation (`"codegen": { "enabled": false }` in `appling.config.json`) and installs no extension. Not together with `--stack` |
 
-`init` asks for what the flags leave open. Without a terminal it asks nothing and exits with 2 unless all three flags are given. The package manager is the one of the project's lockfile, else the one that ran `init` (`pnpm dlx`, `yarn dlx`, `bunx`), else npm. Running `init` again keeps existing settings and adds nothing twice; it does run the package installation again. Besides the agents' files it writes `appling.config.json` (empty with `--stack none`) and adds the missing lines to `.gitignore`: `node_modules/`, `.appling/view.json` and the stack's local files in its output folder (see [What it writes](../getting-started/new-project.md#what-it-writes)).
+`init` asks for what the flags leave open: without `--stack` it first asks whether to generate code from the model, and only then for the stack. Without a terminal it asks nothing and exits with 2 unless `--name`, `--agents` and `--stack` or `--no-codegen` are given. The package manager is the one of the project's lockfile, else the one that ran `init` (`pnpm dlx`, `yarn dlx`, `bunx`), else npm. Running `init` again keeps existing settings and adds nothing twice; it does run the package installation again. Besides the agents' files it writes `appling.config.json` (empty with `--stack none`, with code generation disabled with `--no-codegen`) and adds the missing lines to `.gitignore`: `node_modules/`, `.appling/view.json` and the stack's local files in its output folder (see [What it writes](../getting-started/new-project.md#what-it-writes)).
 
 ```sh
 npx @appling/cli init todo --name todo --agents claude,codex --stack none
@@ -167,7 +168,7 @@ Once a release exists, the tools that edit the model (the [AI tools](ai.md)) rec
 
 ## generate
 
-Generates a draft project for every target in `appling.config.json` through the target's code generation extension. The model must be free of errors.
+Generates a draft project for every target in `appling.config.json` through the target's code generation extension. The model must be free of errors. With `"codegen": { "enabled": false }` in `appling.config.json`, every `generate` mode exits with 1 and `Code generation is disabled: "codegen": { "enabled": false } in appling.config.json.`
 
 ```json
 {
@@ -355,7 +356,7 @@ A marker whose name a migration step renamed since reports `stale, the marker na
 | Code | Meaning |
 |---|---|
 | 0 | No errors |
-| 1 | `init` was cancelled or the installation failed; `inspect` got a folder that does not exist or its server failed; `check`, `graph`, `release`, `generate`, `simulate` or `refs` found errors in the model; `simulate` got an element the model does not have; `refs --check` found a reference that is not current; `release` got an invalid or existing version; `generate` has no targets, a missing prerequisite, a non empty output folder, a failing step, (with `--migrate`) a target that was not generated, or (with `--sync`) a target without a generation baseline; `fmt` skipped a file with syntax errors |
+| 1 | `init` was cancelled or the installation failed; `inspect` got a folder that does not exist or its server failed; `check`, `graph`, `release`, `generate`, `simulate` or `refs` found errors in the model; `simulate` got an element the model does not have; `refs --check` found a reference that is not current; `release` got an invalid or existing version; `generate` has code generation disabled, no targets, a missing prerequisite, a non empty output folder, a failing step, (with `--migrate`) a target that was not generated, or (with `--sync`) a target without a generation baseline; `fmt` skipped a file with syntax errors |
 | 2 | Unknown command, `init` with an unknown flag or an invalid `--name`, `--agents` or `--stack`, or without a terminal and not every flag given, `release` without a version, `refs` without a qualified name or `--check`, or `simulate` without a known question and its arguments |
 
 Exit code 2 also prints the usage, except for `init`, which prints only what is wrong with its flags.

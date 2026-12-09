@@ -16,7 +16,7 @@ Generation runs once per project. Work the generator cannot do (derived logic, c
 }
 ```
 
-`appling generate --plan` prints the steps, `appling generate` runs them into each `out` folder, which must be empty or missing.
+`appling generate --plan` prints the steps, `appling generate` runs them into each `out` folder, which must be empty or missing. `"codegen": { "enabled": false }` disables generation and keeps the targets; `"root": "app"` names the folder of the model files and the code, relative to the config file (default: its folder).
 
 ## Writing an extension
 
@@ -86,6 +86,7 @@ Every graph node has an entry, so the registry is also the coverage report and t
 | `runPlan(plan, out, log)` | Runs the steps, marks the written code, writes the registry and the baseline (async) |
 | `checkPrerequisites(prerequisites, graph?)` | Messages for missing tools; with a graph, only for the tools that model needs |
 | `readConfig(root)`, `loadExtension(name, root)` | Configuration and extension loading |
+| `projectRoot(root)`, `codeFolders(root)`, `codegenEnabled(config)`, `CODEGEN_DISABLED` | The configured project root, the folders searched for code references, whether code generation is enabled, and the message when it is not |
 | `STACKS`, `STACK_LABELS`, `STACK_LOCAL`, `addTarget(root, stack, name)`, `ignore(root, lines)` | The stacks and their packages (also `@appling/codegen/stacks`, browser safe), and adding a stack's target to `appling.config.json` |
 | `describe(step)` | A one line description of a step |
 | `coverage(entries)`, `coverageTable(coverage)` | Registry entries and tasks per node kind and status, and that count as the Markdown table `--plan` prints |

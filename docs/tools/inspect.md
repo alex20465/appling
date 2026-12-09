@@ -13,6 +13,8 @@ Every repo gets its own inspector, served by a server that runs for that repo. I
 npx appling inspect models
 ```
 
+The model is every `.appling` file below the folder, or below its project root when its `appling.config.json` sets [`root`](../reference/configuration.md#root); the model at a commit for the change review comes from the same folder.
+
 > [!TIP]
 > To try the inspector without installing anything, open the [demo](https://appling.tools/inspect/). It runs on the sample sales and CRM model entirely in your browser. Its [stories page](https://appling.tools/inspect/stories.html) shows one angle of each view on the same model.
 
@@ -28,7 +30,7 @@ In VS Code, **Appling: Show in the inspector** selects the element at the cursor
 
 ## The model canvas
 
-The canvas draws the model as a pyramid of five horizontal bands, one per level, and it shows only what you unfold. Each level answers one question:
+The canvas draws the model as a pyramid of five horizontal bands, one per level, and it shows only what you unfold. A module or declaration with a [`title`](../language/descriptions.md) shows it instead of its name; the inspector shows both. Each level answers one question:
 
 | Level | Question | Holds |
 |---|---|---|

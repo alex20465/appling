@@ -157,6 +157,9 @@ Configuration and extensions:
 | Export | Purpose |
 |---|---|
 | `readConfig(root)` | `<root>/appling.config.json` as `Config`, or `{}` |
+| `projectRoot(root)` | The folder of the model files and the code: `root` of the config resolved against `root`, else `root` |
+| `codeFolders(root)` | The folders searched for code references: the configured project root, else `markerFolders(root)`, plus every target's `out` |
+| `codegenEnabled(config)`, `CODEGEN_DISABLED` | Whether `codegen.enabled` is not `false`, and the message `appling generate` prints when it is |
 | `loadExtension(name, root)` | Imports an extension package, resolved from `root`, and returns its default export |
 | `Config`, `Target`, `CONFIG` | The configuration types and the file name |
 | `STACKS`, `STACK_LABELS`, `Stack` | The stacks by extension package (`django: '@appling/codegen-django'`, `ash`, `go`, `rust`) and their names; also from the browser safe `@appling/codegen/stacks` |

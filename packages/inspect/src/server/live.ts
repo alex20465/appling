@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { URI } from 'langium';
+import { projectRoot } from '@appling/codegen';
 import { findApplingFiles } from '@appling/model';
 import { diffGraphs, withRemoved } from '@appling/model/diff';
 import { buildSnapshot } from '../shared/model.js';
@@ -26,7 +27,7 @@ export class LiveTracker {
     private queue: Promise<unknown> = Promise.resolve();
 
     constructor(private readonly root: string, private readonly emit: (live: LiveChanges) => void = () => undefined) {
-        for (const file of findApplingFiles(root)) this.baseline.set(relative(root, file), readFileSync(file, 'utf8'));
+        for (const file of findApplingFiles(projectRoot(root))) this.baseline.set(relative(root, file), readFileSync(file, 'utf8'));
     }
 
     /** The changes as last computed. */

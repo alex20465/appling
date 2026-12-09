@@ -70,7 +70,7 @@ Since a marker moves with its code, adding or removing lines anywhere in the fil
 
 References are read from the code, every time:
 
-- the git work tree that holds the model folder, or the model folder itself outside git,
+- the project root when `appling.config.json` sets [`root`](../reference/configuration.md#root), else the git work tree that holds the model folder, or the model folder itself outside git,
 - and every generated target configured in `appling.config.json`, even outside it (`../shop`).
 
 Dependencies, build output and caches are skipped: hidden folders and `node_modules`, `_build`, `deps`, `target`, `__pycache__`, `venv`, `dist`, `out`, `build`, `coverage` and `vendor`.
