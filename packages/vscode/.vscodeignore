@@ -3,7 +3,6 @@
 !out/skills/**
 !out/language/**
 !out/server.js
-!out/hook.cjs
 !out/appling-icon.svg
 !out/appling.tmLanguage.json
 !out/inspect/**

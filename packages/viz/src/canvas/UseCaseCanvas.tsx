@@ -1,4 +1,4 @@
-import { createElement, useMemo, type CSSProperties } from 'react';
+import { createElement, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { iconFor } from '../icons.js';
 import { layoutUseCases, type UseCaseChip } from '../layout.js';
 import type { UseCaseDiagram } from '../views.js';
@@ -13,11 +13,21 @@ interface UseCaseProps {
     onSelect(qn: string): void;
 }
 
-/** The cell of a chip that holds its icon, as on the level canvas. */
+/** Where the texts of a chip start, right of the cell that holds its icon, as on the level canvas. */
 const CELL = 48;
 
 /** A use case diagram in the chips of the level canvas: click an actor or a use case to select it and light its lines. */
 export function UseCaseCanvas({ diagram, name, icons, selected, onSelect }: UseCaseProps) {
+    /** How far the diagram is dragged or wheeled away from its place; a drag counts after 4px, so a press on a chip still selects it. */
+    const [pan, setPan] = useState({ x: 0, y: 0 });
+    const drag = useRef<{ x: number, y: number, moved: boolean }>(undefined);
+    const [panning, setPanning] = useState(false);
+    const shift = (dx: number, dy: number) => setPan(now => ({ x: now.x + dx, y: now.y + dy }));
+    const lift = () => {
+        setPanning(false);
+        // after the click handler read `moved`
+        setTimeout(() => { drag.current = undefined; });
+    };
     const placed = useMemo(() => layoutUseCases(diagram), [diagram]);
     const lit = (...qns: string[]) => selected !== undefined && qns.includes(selected) ? ' lit' : '';
     /** The intro: the boundary, the actors and the use cases from the top, then the lines between those that stand. */
@@ -33,9 +43,8 @@ export function UseCaseCanvas({ diagram, name, icons, selected, onSelect }: UseC
             <g className={enter} style={delay(c.qn)}>
                 <title>{c.qn}</title>
                 <rect className="ring" x={-c.w} y={-c.h} width={2 * c.w} height={2 * c.h} rx={12} />
-                <rect className="cell" x={3 - c.w} y={3 - c.h} width={CELL - 6} height={2 * c.h - 6} rx={9} />
-                <line className="ring" x1={CELL - c.w} x2={CELL - c.w} y1={-c.h} y2={c.h} />
-                <g className="icon" transform={`translate(${CELL / 2 - c.w - 9} -9) scale(0.75)`}>
+                <rect className="cell" x={6 - c.w} y={6 - c.h} width={2 * c.h - 12} height={2 * c.h - 12} rx={6} />
+                <g className="icon" transform={`translate(${c.h - c.w - 9} -9) scale(0.75)`}>
                     {(iconFor(icons, c.qn, kind) ?? []).map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}
                 </g>
                 <text className="name" x={CELL - c.w + 10} y={-3}>{c.label}</text>
@@ -44,8 +53,21 @@ export function UseCaseCanvas({ diagram, name, icons, selected, onSelect }: UseC
         </g>
     );
     return (
-        <div className="flow usecases">
-            <svg width={placed.width} height={placed.height} role="img" aria-label="Use case diagram">
+        <div className={`flow usecases${panning ? ' panning' : ''}`}
+            onPointerDown={event => { if (event.button === 0) drag.current = { x: event.clientX, y: event.clientY, moved: false }; }}
+            onPointerMove={event => {
+                const start = drag.current;
+                if (!start) return;
+                const [dx, dy] = [event.clientX - start.x, event.clientY - start.y];
+                if (!start.moved && Math.hypot(dx, dy) < 4) return;
+                drag.current = { x: event.clientX, y: event.clientY, moved: true };
+                setPanning(true);
+                shift(dx, dy);
+            }}
+            onPointerUp={lift} onPointerCancel={lift} onPointerLeave={lift}
+            onClickCapture={event => { if (drag.current?.moved) event.stopPropagation(); }}
+            onWheel={event => shift(-event.deltaX, -event.deltaY)}>
+            <svg width={placed.width} height={placed.height} role="img" aria-label="Use case diagram" style={{ translate: `${pan.x}px ${pan.y}px` }}>
                 <defs>
                     <marker id="include-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                         <path d="M 0 0 L 10 5 L 0 10 z" />

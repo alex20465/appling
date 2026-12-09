@@ -1,7 +1,7 @@
 {
   "name": "appling-vscode",
   "displayName": "Appling",
-  "description": "Appling for VS Code: language support, the read only model inspector in a tab per project, implementation marks and agent sessions",
+  "description": "Appling for VS Code: language support, the read only model inspector in a tab per project and implementation marks",
   "version": "0.1.0",
   "publisher": "Appling",
   "private": true,
@@ -64,26 +64,6 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "appling.agents.new",
-        "title": "Appling: New agent session",
-        "icon": "$(add)"
-      },
-      {
-        "command": "appling.agents.focus",
-        "title": "Show the terminal",
-        "icon": "$(terminal)"
-      },
-      {
-        "command": "appling.agents.answer",
-        "title": "Answer",
-        "icon": "$(comment)"
-      },
-      {
-        "command": "appling.agents.end",
-        "title": "End the session",
-        "icon": "$(close)"
-      },
-      {
         "command": "appling.panel.run",
         "title": "Appling: Open"
       },
@@ -93,19 +73,13 @@
         "icon": "$(diff)"
       },
       {
-        "command": "appling.inspector.openSource",
-        "title": "Appling: Open source",
-        "icon": "$(go-to-file)"
+        "command": "appling.search",
+        "title": "Appling: Search the model",
+        "icon": "$(search)"
       },
       {
-        "command": "appling.inspector.openCode",
-        "title": "Appling: Open code",
-        "icon": "$(code)"
-      },
-      {
-        "command": "appling.panel.inspect",
-        "title": "Appling: Inspect",
-        "icon": "$(arrow-right)"
+        "command": "appling.project.run",
+        "title": "Appling: Open"
       }
     ],
     "grammars": [
@@ -131,29 +105,14 @@
           "name": "Projects"
         },
         {
-          "id": "appling.agents",
-          "name": "Agent Sessions",
-          "when": "appling.projects > 0"
-        },
-        {
-          "id": "appling.inspector",
-          "name": "Inspector",
-          "when": "appling.inspect"
-        },
-        {
-          "id": "appling.playbook",
-          "name": "Playbook",
-          "when": "appling.inspect"
-        },
-        {
           "id": "appling.changes",
           "name": "Changes",
           "when": "appling.inspect"
         },
         {
-          "when": "appling.inspect",
-          "id": "appling.tasks",
-          "name": "Tasks"
+          "id": "appling.filter",
+          "name": "Filter",
+          "when": "appling.inspect"
         }
       ]
     },
@@ -169,24 +128,8 @@
         "when": "workspaceFolderCount == 0"
       },
       {
-        "view": "appling.agents",
-        "contents": "Agent sessions you start from the command palette (Appling: New agent session) show here, with their status and questions. Agents you start yourself connect through the Appling MCP server that appling init sets up.\n[Initialize Appling](command:appling.init)"
-      },
-      {
-        "view": "appling.playbook",
-        "contents": "No playbook yet. Ask your agent session how a part of the application works, such as \"walk me through how an order is placed\": its steps are listed here and play on the canvas, one at a time."
-      },
-      {
         "view": "appling.changes",
         "contents": "No changed model files. Every change to the model since the last commit, by an agent session or anything else that writes the files, is listed here and marked on the canvas."
-      },
-      {
-        "view": "appling.inspector",
-        "contents": "Select an element on the canvas to inspect it. Go to Symbol in Workspace (Ctrl+T) finds any element of the model."
-      },
-      {
-        "view": "appling.tasks",
-        "contents": "No open registry tasks. The registry lists what generated code still misses, for your coding agent to finish, once `appling generate` created the application."
       }
     ],
     "menus": {
@@ -202,34 +145,9 @@
           "command": "appling.refresh",
           "when": "view == appling.projects",
           "group": "navigation"
-        },
-        {
-          "command": "appling.inspector.openSource",
-          "when": "view == appling.inspector && appling.inspector.element",
-          "group": "navigation@1"
-        },
-        {
-          "command": "appling.inspector.openCode",
-          "when": "view == appling.inspector && appling.inspector.code",
-          "group": "navigation@2"
         }
       ],
       "view/item/context": [
-        {
-          "command": "appling.agents.answer",
-          "when": "view == appling.agents && viewItem == agent-waiting",
-          "group": "inline"
-        },
-        {
-          "command": "appling.agents.end",
-          "when": "view == appling.agents && viewItem =~ /^agent/",
-          "group": "inline"
-        },
-        {
-          "command": "appling.panel.inspect",
-          "when": "view == appling.inspector && viewItem == inspect",
-          "group": "inline"
-        },
         {
           "command": "appling.init",
           "when": "view == appling.projects && viewItem =~ /\\bnew\\b/",
@@ -238,98 +156,27 @@
       ],
       "commandPalette": [
         {
-          "command": "appling.agents.focus",
-          "when": "false"
-        },
-        {
-          "command": "appling.agents.answer",
-          "when": "false"
-        },
-        {
-          "command": "appling.agents.end",
-          "when": "false"
-        },
-        {
           "command": "appling.panel.run",
           "when": "false"
         },
         {
-          "command": "appling.panel.inspect",
+          "command": "appling.project.run",
           "when": "false"
         },
         {
-          "command": "appling.inspector.openSource",
-          "when": "false"
-        },
-        {
-          "command": "appling.inspector.openCode",
-          "when": "false"
+          "command": "appling.search",
+          "when": "activeWebviewPanelId == 'appling.inspect'"
         }
       ]
     },
-    "configuration": {
-      "title": "Appling",
-      "properties": {
-        "appling.agents.presets": {
-          "type": "array",
-          "default": [],
-          "markdownDescription": "More agents for **New agent session**: each needs `name` and `command`; `args`, `env`, `wiring` (`claude`, `codex`, `gemini`, `opencode` or `env`, the default) and `answers` are optional. A preset with a built in one's name replaces it.",
-          "items": {
-            "type": "object",
-            "required": [
-              "name",
-              "command"
-            ],
-            "properties": {
-              "name": {
-                "type": "string"
-              },
-              "command": {
-                "type": "string"
-              },
-              "args": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "env": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "string"
-                }
-              },
-              "wiring": {
-                "enum": [
-                  "claude",
-                  "codex",
-                  "gemini",
-                  "opencode",
-                  "env"
-                ]
-              },
-              "answers": {
-                "type": "object",
-                "properties": {
-                  "allow": {
-                    "type": "string"
-                  },
-                  "deny": {
-                    "type": "string"
-                  },
-                  "option": {
-                    "type": "string"
-                  },
-                  "submit": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
+    "keybindings": [
+      {
+        "command": "appling.search",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeWebviewPanelId == 'appling.inspect'"
       }
-    }
+    ]
   },
   "scripts": {
     "build": "node scripts/bundle.mjs && vsce package --no-dependencies --out out/appling.vsix",
@@ -344,7 +191,6 @@
     "@appling/inspect": "workspace:*",
     "@appling/lang": "workspace:*",
     "@appling/model": "workspace:*",
-    "@appling/pty-host": "workspace:*",
     "@appling/viz": "workspace:*",
     "@types/node": "^24.19.2",
     "@types/vscode": "1.100.0",

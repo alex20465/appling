@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import type { ExtensionContext } from 'vscode';
 import { LanguageClient, TransportKind, type LanguageClientOptions, type ServerOptions } from 'vscode-languageclient/node';
-import { AgentsView } from './agents-view.js';
 import { Workbench } from './workbench.js';
 
 let client: LanguageClient | undefined;
@@ -19,12 +18,10 @@ export async function activate(context: ExtensionContext): Promise<void> {
     await startWorkbench(context);
 }
 
-/** The Projects and Agent Sessions views, the inspector tabs, `Initialize Appling`. */
+/** The Projects view, the inspector tabs, `Initialize Appling`. */
 async function startWorkbench(context: ExtensionContext): Promise<void> {
     const workbench = new Workbench(context);
-    const agents = new AgentsView(context, workbench);
-    context.subscriptions.push(workbench, agents);
-    await agents.start();
+    context.subscriptions.push(workbench);
     await workbench.refresh();
 }
 

@@ -157,7 +157,7 @@ function useWorkspaceState() {
 
     /** Selects an element under the settings that draw it on the level canvas: the level of its kind unfolds to it. */
     const reveal = (qn: string, settings = view) => {
-        const next = revealSettings(index!, settings, qn);
+        const next = revealSettings(index!, settings, !index!.nodes.has(qn) && isAnchorAddress(qn) ? anchorOwner(qn) : qn);
         setView(next);
         saveView(next);
         void navigate({ to: next.view && next.view !== modelView ? `/${next.view}` : '.', search: prev => ({ ...prev, select: qn, trail: undefined, diagrams: undefined }), replace: true });
@@ -226,21 +226,28 @@ function useWorkspaceState() {
         if (!snapshot || !host?.panels) return;
         const timer = setTimeout(() => host.panels!({
             snapshot: { ...snapshot, files: snapshot.files.map(({ uri, path }) => ({ uri, path })) },
-            selected, live, sessions,
-            review: { on: reviewing, rev, marked, revisions, result: review && (review.ok ? { ok: true, commit: review.commit, diff: review.diff, files: review.files } : review) },
-            playbooks: Object.values(agentViews).filter(v => v.playbook && v.show).map(v => ({
-                session: v.session, title: v.show!.title ?? 'Playbook', steps: v.bubbles.map(b => ({ title: b.title ?? b.target, text: b.text, target: b.target })),
-                ...v.session === watching ? { at: Math.min(step, v.bubbles.length - 1) } : {}
-            }))
+            selected, live, sessions, view, modelView,
+            review: { on: reviewing, rev, marked, revisions, result: review && (review.ok ? { ok: true, commit: review.commit, diff: review.diff, files: review.files } : review) }
         }), 50);
         return () => clearTimeout(timer);
-    }, [snapshot, selected, live, sessions, reviewing, rev, marked, revisions, review, agentViews, watching, step]);
+    }, [snapshot, selected, live, sessions, view, modelView, reviewing, rev, marked, revisions, review]);
     const panelAction = useRef<(action: PanelAction) => void>(() => undefined);
+    /** What the host asked for before the model was there. */
+    const early = useRef<PanelAction>(undefined);
+    const loaded = !!index && ready;
     panelAction.current = action => {
+        if (!loaded) return void (early.current = action);
         switch (action.type) {
             case 'select': return select(action.qn);
+            case 'reveal': return reveal(action.qn);
+            case 'show': return showView(action.view);
+            case 'filter': {
+                const next = { ...view, relevance: action.relevance ?? view.relevance, hidden: action.hidden ?? view.hidden };
+                setView(next);
+                return void saveView(next);
+            }
+            case 'search': return void window.dispatchEvent(new Event('appling-search'));
             case 'textDiff': return textDiff(action.qn);
-            case 'step': return watch(action.session, action.step);
             case 'review':
                 if (action.on !== undefined) setReviewing(action.on);
                 if (action.rev !== undefined && action.rev !== rev) { setReview(undefined); setRev(action.rev); }
@@ -248,14 +255,17 @@ function useWorkspaceState() {
         }
     };
     useEffect(() => { host?.onPanelAction?.(action => panelAction.current(action)); }, []);
+    useEffect(() => {
+        if (loaded && early.current) panelAction.current(early.current);
+        early.current = undefined;
+    }, [loaded]);
 
     if (!snapshot || !index || !canvasIndex || !ready) return undefined;
     const block = release && `since_v${release.version.replaceAll('.', '_')}`;
     const pending = block ? snapshot.graph.nodes.filter(n => n.kind === 'Migration' && n.qn.endsWith(`.${block}`)) : [];
     const steps = pending.reduce((count, m) => count + ((m.props.steps as string[] | undefined)?.length ?? 0), 0);
     const watched = watching ? agentViews[watching] : undefined;
-    /** Whether the inspector's drawer is out: a host with panels shows the element in its own. */
-    const inspecting = !!element && !host?.panels;
+    const inspecting = !!element;
     const openTasks = snapshot.tasks.filter(t => t.status !== 'done').length;
     const name = decodeURIComponent(snapshot.root).split('/').pop() ?? 'model';
     return {

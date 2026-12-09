@@ -41,9 +41,8 @@ interface AgentCanvasProps {
     settings: ViewSettings;
     selected?: string;
     changes?: MarkedChanges;
-    /** The bubble on screen, and whether the view lists its bubbles itself (a host with panels lists a playbook's steps). */
+    /** The bubble on screen. */
     at: number;
-    list: boolean;
     onStep(at: number): void;
     onSelect(qn: string): void;
     onClose(): void;
@@ -51,7 +50,7 @@ interface AgentCanvasProps {
 }
 
 /** One session's view on the canvas: its trail, flowchart or cards, its bubbles one at a time, its last step and reply. */
-export function AgentCanvas({ index, view, session, settings: base, selected, changes, at, list, onStep, onSelect, onClose, onOpenFile }: AgentCanvasProps) {
+export function AgentCanvas({ index, view, session, settings: base, selected, changes, at, onStep, onSelect, onClose, onOpenFile }: AgentCanvasProps) {
     // every push of the session sends the view anew
     const show = useMemo(() => view.show!, [JSON.stringify(view.show)]);
     const current = Math.min(at, Math.max(0, view.bubbles.length - 1));
@@ -93,7 +92,7 @@ export function AgentCanvas({ index, view, session, settings: base, selected, ch
             </div>
             <AskSession session={view.session} name={session ? session.label ?? session.name : 'the session'} asked={view.questions?.at(-1)} />
             {view.replies.length > 0 && <p className="agent-reply">{view.replies.at(-1)}</p>}
-            {list && view.bubbles.length > 1 && (
+            {view.bubbles.length > 1 && (
                 <ol className="agent-steps" aria-label="Steps">
                     {view.bubbles.map((bubble, i) => (
                         <li key={i}><button aria-current={i === current ? 'step' : undefined} title={bubble.text} onClick={() => onStep(i)}>{i + 1} {bubble.title ?? bubble.target.split('.').at(-1)}</button></li>

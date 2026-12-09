@@ -223,7 +223,7 @@ The canvas shows one bubble at a time, so none covers another. It grows as large
 
 To explain how a workflow or a part of the application works, the agent writes a playbook with `visual_playbook`: a title and the ordered steps, each with its own title, a description and the element or member it is about. Ask for it in words, such as "walk me through how an order is placed".
 
-A playbook waits as a chip like every view. Once you open it, the first step plays: its element is selected in the model pyramid with the level of its kind as the entry level, and its description shows in a bubble. The pyramid grows with each step, and the camera moves only when the step's element is out of view. Nothing moves on a timer: read the step, then go on with Next, go back with Back, or pick any step from the list. The list is the row of steps above the canvas; in VS Code it is the [Playbook view](vscode.md#the-panels) of the Appling sidebar, where picking a step also opens the playbook. A new playbook replaces the session's view and bubbles.
+A playbook waits as a chip like every view. Once you open it, the first step plays: its element is selected in the model pyramid with the level of its kind as the entry level, and its description shows in a bubble. The pyramid grows with each step, and the camera moves only when the step's element is out of view. Nothing moves on a timer: read the step, then go on with Next, go back with Back, or pick any step from the list. The list is the row of steps above the canvas. A new playbook replaces the session's view and bubbles.
 
 ### Talk about what you see
 
@@ -251,7 +251,7 @@ Several coding agents can work on one repo, or on the repos of one workspace, at
 
 ### Connect an agent
 
-The inspector server of every repo (see [Inspect](inspect.md)) serves the repo's MCP server over Streamable HTTP at `http://127.0.0.1:<port>/mcp`. Every request needs the bearer token of a session; a request without a known token gets `401`. The [VS Code extension](vscode.md#agent-sessions) opens a session for every agent it starts and hands the agent the URL and the token. `POST /api/sessions` on that server opens one for an agent you start yourself:
+The inspector server of every repo (see [Inspect](inspect.md)) serves the repo's MCP server over Streamable HTTP at `http://127.0.0.1:<port>/mcp`. Every request needs the bearer token of a session; a request without a known token gets `401`. `POST /api/sessions` on that server opens one for an agent you start yourself:
 
 ```sh
 curl -s -X POST http://127.0.0.1:<port>/api/sessions -d '{"name": "Claude Code"}'
@@ -289,9 +289,7 @@ Every file a session's tool call writes is attributed to the session in the insp
 
 ### Where sessions live
 
-The sessions sit in a session store that the inspector servers of a workspace share. The [VS Code extension](vscode.md#agent-sessions) holds one store and serves it to every project's inspector server child over the child's IPC channel (`--shared-sessions`), so sessions of different projects see each other and keep their claims while a server restarts, and starts the agents in VS Code terminals with the presets and wiring of `@appling/ai/agents`. A session belongs to a workspace and works in one repo; it sees the sessions of its workspace, or of its repo when it has none. An inspector server started on its own keeps a store of its own.
-
-In VS Code, agents reach the MCP server through one local endpoint of the extension (`http://127.0.0.1:<port>/mcp`, which forwards to the session's project server) and report hook events to it (`/hooks/<event>`), both with the session's token. How the extension starts and wires each agent is in [VS Code](vscode.md#agent-sessions).
+The sessions sit in a session store that the inspector servers of a workspace share. An app that starts the servers (`startInspectProcess` with `sessions`) holds one store and serves it to every project's inspector server child over the child's IPC channel (`--shared-sessions`), so sessions of different projects see each other and keep their claims while a server restarts. A session belongs to a workspace and works in one repo; it sees the sessions of its workspace, or of its repo when it has none. An inspector server started on its own, as by the VS Code extension, keeps a store of its own.
 
 The inspector server pushes every change of the sessions over its `/events` websocket as `{ type: "sessions", sessions }`, and every `ide_act` except `focus` as `{ type: "act", session, color, action, ... }`. The inspector client reports what it shows (`{ type: "context", selection, view, watching }`) on the same socket, which `ide_context` returns, and draws the claimed and highlighted elements of its repo's sessions with a ring in the session's colour.
 

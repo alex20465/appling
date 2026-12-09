@@ -72,7 +72,7 @@ test('a trusted origin is accepted from then on, and only VS Code webviews may e
 
 test('view settings are stored outside the model', async () => {
     expect(await (await fetch(`${inspect.url}/api/view`)).json()).toEqual({});
-    const view = { linkEntities: true, direction: 'DOWN' };
+    const view = { lens: 'behavior', direction: 'DOWN' };
     expect((await fetch(`${inspect.url}/api/view`, { method: 'PUT', body: JSON.stringify(view) })).status).toBe(204);
     expect(await (await fetch(`${inspect.url}/api/view`)).json()).toEqual(view);
     expect(JSON.parse(readFileSync(join(root, '.appling/view.json'), 'utf8'))).toEqual(view);

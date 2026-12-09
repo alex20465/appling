@@ -20,6 +20,7 @@
 .canvas-area > .tree-canvas, .agent-canvas, .canvas-area > .diagrams { grid-area: 1 / 1; min-height: 0; }
 /* The view rail: the four views of the model side by side, the chosen one lit; a bottom bar on a phone. */
 .workbench { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
+.workbench:not(:has(> .view-rail)) { grid-template-columns: minmax(0, 1fr); }
 .view-rail { display: flex; flex-direction: column; gap: 4px; padding: 10px 6px; border-right: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
 .view-rail button { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--appling-ink-muted); }
 .view-rail button:hover { background: var(--appling-surface-hover); color: var(--appling-ink); }

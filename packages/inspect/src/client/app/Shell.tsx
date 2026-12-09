@@ -3,14 +3,14 @@ import { Header } from './Header.js';
 import { ViewRail } from './ViewRail.js';
 import { WorkspaceProvider } from './workspace.js';
 
-/** The frame of every page: the bar on top, the view rail at the left, the page beside it, the foot below. */
+/** The frame of every page: the bar on top, the view rail at the left unless the host lists the views itself, the page beside it, the foot below. */
 export function Shell({ children }: { children: ReactNode }) {
     return (
         <WorkspaceProvider>
             <div className="app">
                 <Header />
                 <div className="workbench">
-                    <ViewRail />
+                    {!window.applingHost?.panels && <ViewRail />}
                     {children}
                 </div>
                 <footer className="foot">

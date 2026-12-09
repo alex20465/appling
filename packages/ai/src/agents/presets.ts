@@ -54,7 +54,7 @@ export const BUILTIN_PRESETS: readonly AgentPreset[] = [
     { name: 'opencode', command: 'opencode', args: [], env: {}, wiring: 'opencode', answers: KEYS, builtin: true }
 ];
 
-/** The key of the custom presets in the app's settings (VS Code's `appling.agents.presets`). */
+/** The key of the custom presets in the app's settings. */
 export const PRESETS_KEY = 'agents.presets';
 
 /**

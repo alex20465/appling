@@ -48,7 +48,7 @@ npm install --save-dev @appling/ai
 claude mcp add appling -- npx appling-mcp .
 ```
 
-In [VS Code](../tools/vscode.md#agent-sessions), agents started from the extension connect as [agent sessions](../tools/ai.md#agent-sessions) and show their work on the canvas. See [AI](../tools/ai.md).
+Agents connected to an inspector server work as [agent sessions](../tools/ai.md#agent-sessions) and show their work on the canvas. See [AI](../tools/ai.md).
 
 ## Code generators
 

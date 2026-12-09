@@ -25,8 +25,6 @@ export function levelOf(kind: string): number | undefined {
 export interface ViewSettings {
     /** The entry level: the band whose declarations the pyramid starts from. */
     lens: Lens;
-    /** Link entities, such as join records. */
-    linkEntities: boolean;
     /**
      * The Lucide icon of nodes, by what they are: the qualified name of a module or a declaration, a kind (every
      * declaration of it without an icon of its own) or `~` for the seed. Set by the `set_icons` tool.
@@ -43,7 +41,7 @@ export interface ViewSettings {
 /** The views of the model: the level canvas, the use case diagram, the state diagrams and the screens. */
 export type ModelView = 'levels' | 'usecases' | 'screens';
 
-export const DEFAULT_VIEW: ViewSettings = { lens: 'domain', linkEntities: false, relevance: 'core' };
+export const DEFAULT_VIEW: ViewSettings = { lens: 'domain', relevance: 'core' };
 
 /** Whether a declaration is relevant enough for the views: its score reaches the level they draw down to. */
 export function relevantFor(index: GraphIndex, qn: string, level?: RelevanceLevel): boolean {
@@ -187,7 +185,7 @@ export function peers(index: GraphIndex, qn: string): string[] {
  */
 export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Set<string>, name = 'model', trail = new Set<string>()): TreeNode {
     // what an agent shows on a trail is drawn whatever its relevance
-    const shown = (n: GraphNode) => (settings.linkEntities || !n.props.link) && (trail.size > 0 || relevantFor(index, n.qn, settings.relevance) && !settings.hidden?.includes(n.kind));
+    const shown = (n: GraphNode) => trail.size > 0 || relevantFor(index, n.qn, settings.relevance) && !settings.hidden?.includes(n.kind);
     const roots = index.graph.nodes.filter(n => LENSES[settings.lens].kinds.includes(n.kind) && index.declaration(n.qn) === n.qn && shown(n));
     // an empty module shows on every level, such as right after an agent wrote it
     const filled = new Set(index.graph.nodes.filter(n => n.kind !== 'Module').map(n => n.module));
@@ -231,8 +229,7 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
     if (open(seed.id)) seed.children = kept(seed.id, modules.sort((a, b) => index.relevanceOf(b) - index.relevanceOf(a) || a.localeCompare(b)), module => `~/${module}`).map(module => {
         const members = order(roots.filter(n => n.module === module));
         const id = `~/${module}`;
-        const kinds = [...Map.groupBy(members, n => n.kind)].map(([kind, list]) => `${list.length} ${list.length === 1 ? kindLabel(kind) : plural(kind).toLowerCase()}`);
-        const tree: TreeNode = { id, type: 'module', qn: module, label: titleOf(index.nodes.get(module)) ?? module, fact: kinds.join(' · ') || (filled.has(module) ? '' : 'empty'), count: members.length, relevance: index.relevanceOf(module) };
+        const tree: TreeNode = { id, type: 'module', qn: module, label: titleOf(index.nodes.get(module)) ?? module, fact: members.length ? `${members.length} declaration${members.length === 1 ? '' : 's'}` : filled.has(module) ? '' : 'empty', count: members.length, relevance: index.relevanceOf(module) };
         const inside = open(id) ? elements(kept(id, members, n => `${id}/${n.qn}`), id, module) : [];
         if (inside.length) tree.children = inside;
         return tree;
@@ -289,7 +286,7 @@ export function revealPath(index: GraphIndex, settings: ViewSettings, qn: string
 
 /**
  * The settings under which the pyramid draws the declaration of an element: the level of its kind as the entry level,
- * drawn down to its relevance, with its kind not hidden and with link entities when it is one. A module or a kind without a level keeps the settings.
+ * drawn down to its relevance, with its kind not hidden. A module or a kind without a level keeps the settings.
  */
 export function revealSettings(index: GraphIndex, settings: ViewSettings, qn: string): ViewSettings {
     const node = index.nodes.get(index.declaration(qn));
@@ -297,26 +294,41 @@ export function revealSettings(index: GraphIndex, settings: ViewSettings, qn: st
     if (!node || !lens) return settings;
     const relevance = relevantFor(index, node.qn, settings.relevance) ? settings.relevance : relevanceLevel(index.relevanceOf(node.qn));
     const hidden = settings.hidden?.includes(node.kind) ? { hidden: settings.hidden.filter(kind => kind !== node.kind) } : {};
-    return { ...settings, ...hidden, lens, relevance, linkEntities: settings.linkEntities || !!node.props.link };
+    return { ...settings, ...hidden, lens, relevance };
+}
+
+/** What the search finds: an element, or a declaring line that is none (a step, a message…) by its sub-anchor address. */
+export interface Found {
+    qn: string;
+    kind: string;
+    /** The name inside `parent`. */
+    name: string;
+    parent?: string;
 }
 
 /**
- * The elements whose name or qualified name contains the text, the best first: the name itself, a name that starts
- * with it, a name that contains it, then a qualified name that does; among equals a declaration before its members,
- * then the most relevant.
+ * The elements and declaring lines whose name or qualified name contains the text, the best first: the name itself,
+ * a name that starts with it, a name that contains it, then a qualified name that does; among equals a declaration
+ * before its members, then the most relevant.
  */
-export function search(index: GraphIndex, text: string, limit = 12): GraphNode[] {
+export function search(index: GraphIndex, text: string, limit = 12): Found[] {
     const query = text.trim().toLowerCase();
     if (!query) return [];
-    const match = (node: GraphNode) => {
-        const name = localName(node.qn, index).toLowerCase();
-        return name === query ? 0 : name.startsWith(query) ? 1 : name.includes(query) ? 2 : node.qn.toLowerCase().includes(query) ? 3 : undefined;
+    const match = ({ qn, name }: Found) => {
+        const local = name.toLowerCase();
+        return local === query ? 0 : local.startsWith(query) ? 1 : local.includes(query) ? 2 : qn.toLowerCase().includes(query) ? 3 : undefined;
     };
-    return index.graph.nodes
-        .flatMap(node => { const rank = match(node); return rank === undefined ? [] : [{ node, rank, depth: index.lineage(node.qn).length }]; })
-        .sort((a, b) => a.rank - b.rank || a.depth - b.depth || index.relevanceOf(b.node.qn) - index.relevanceOf(a.node.qn) || a.node.qn.localeCompare(b.node.qn))
+    const all: Found[] = [
+        ...index.graph.nodes.map(n => ({ qn: n.qn, kind: n.kind, name: localName(n.qn, index), parent: index.parent(n.qn) })),
+        ...(index.graph.anchors ?? []).map(a => ({ qn: a.address, kind: a.kind, name: a.address.slice(a.owner.length + 1), parent: a.owner }))
+    ];
+    const depth = (found: Found) => index.lineage(found.parent ?? '').length;
+    const relevance = (found: Found) => index.relevanceOf(index.nodes.has(found.qn) ? found.qn : found.parent!);
+    return all
+        .flatMap(found => { const rank = match(found); return rank === undefined ? [] : [{ found, rank }]; })
+        .sort((a, b) => a.rank - b.rank || depth(a.found) - depth(b.found) || relevance(b.found) - relevance(a.found) || a.found.qn.localeCompare(b.found.qn))
         .slice(0, limit)
-        .map(found => found.node);
+        .map(({ found }) => found);
 }
 
 /** Declarations stand in the order of their kinds: by layer, and within a layer the kind a developer looks for first. */
@@ -339,36 +351,18 @@ export function plural(kind: string): string {
     return `${label[0].toUpperCase()}${label.slice(1)}s`;
 }
 
-/** The one or two facts a developer needs first to place a declaration, after its name and kind. */
+/** The one short fact that places a declaration, after its name and kind, such as `on Order`; none for most kinds, so the chips stay simple. */
 export function factOf(index: GraphIndex, node: GraphNode): string {
-    const members = (kind: string) => index.children(node.qn).filter(c => c.kind === kind).length;
-    const name = (qn: unknown) => typeof qn === 'string' ? shortName(qn, index) : '';
-    const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
-    const facts: Record<string, () => string[]> = {
-        Entity: () => [count(members('Field'), 'field'), `${count(index.graph.nodes.filter(n => n.kind === 'Action' && n.data.entity === node.qn).length, 'action')} on it`],
-        ValueType: () => [count(members('Field'), 'field')],
-        Enum: () => [count(members('EnumLiteral'), 'value')],
-        Event: () => [count(members('Field'), 'field')],
-        Action: () => [node.data.entity ? `on ${name(node.data.entity)}` : '', ...transitionsOf(index, node.qn).map(t => `${(t.props.from as string[]).join(', ')} → ${t.props.to}`)],
-        Machine: () => {
-            const field = index.nodes.get(String(node.data.field));
-            const states = field ? index.children(String((field.data.type as TypeData | undefined)?.decl ?? '')).length : 0;
-            return [`on ${name(node.data.field)}`, count(states, 'state')];
-        },
-        Job: () => [node.props.schedule ? `every ${node.props.schedule}` : '', node.data.action ? `runs ${name(node.data.action)}` : ''],
-        Query: () => [`from ${name(node.data.entity)}`],
-        Projection: () => [`from ${name(node.data.source)}`],
-        External: () => [count(members('ExternalOperation'), 'operation')],
-        UseCase: () => [count(((node.props.steps as string[] | undefined) ?? []).length, 'step')],
-        Interface: () => [String(node.props.protocol ?? ''), count(members('Endpoint'), 'endpoint')],
-        Page: () => [String(node.props.route ?? '')],
-        Navigation: () => [count(((node.props.items as string[] | undefined) ?? []).length, 'item')],
-        Flow: () => [count(((node.data.pages as string[] | undefined) ?? []).length, 'page')],
-        Messages: () => [count(((node.props.entries as string[] | undefined) ?? []).length, 'key')],
-        Actor: () => [String(node.props.kind ?? ''), ...((node.data.roles as string[] | undefined) ?? []).map(r => `role ${name(r)}`)],
-        Tenant: () => [`on ${name(node.data.entity)}`]
-    };
-    return (facts[node.kind]?.() ?? []).filter(Boolean).join(' · ');
+    const named = (word: string, qn: unknown) => typeof qn === 'string' ? `${word} ${shortName(qn, index)}` : '';
+    switch (node.kind) {
+        case 'Action': case 'Tenant': return named('on', node.data.entity);
+        case 'Machine': return named('on', node.data.field);
+        case 'Job': return named('runs', node.data.action);
+        case 'Query': return named('from', node.data.entity);
+        case 'Projection': return named('from', node.data.source);
+        case 'Actor': return String(node.props.kind ?? '');
+        default: return '';
+    }
 }
 
 export interface Relation {
@@ -1083,11 +1077,15 @@ export function kindLabel(kind: string): string {
     return KIND_LABELS[kind] ?? kind.replace(/(?<=.)([A-Z])/g, ' $1').toLowerCase();
 }
 
+/** The parts of a member's line: its name, its type and its modifiers. */
+export function memberParts(node: GraphNode, index: GraphIndex): { name: string, type?: string, modifiers: string[] } {
+    return { name: localName(node.qn, index), type: typeof node.props.type === 'string' ? node.props.type : undefined, modifiers: Array.isArray(node.props.modifiers) ? node.props.modifiers : [] };
+}
+
 /** A member as one line, such as `status: OrderStatus state`. */
 export function memberText(node: GraphNode, index: GraphIndex): string {
-    const type = typeof node.props.type === 'string' ? `: ${node.props.type}` : '';
-    const modifiers = Array.isArray(node.props.modifiers) ? ` ${node.props.modifiers.join(' ')}` : '';
-    return `${localName(node.qn, index)}${type}${modifiers}`;
+    const { name, type, modifiers } = memberParts(node, index);
+    return [`${name}${type ? `: ${type}` : ''}`, ...modifiers].join(' ');
 }
 
 function localName(qn: string, index: GraphIndex): string {

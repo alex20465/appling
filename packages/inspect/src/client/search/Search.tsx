@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Autocomplete } from '@base-ui/react/autocomplete';
-import type { GraphNode } from '@appling/model/graph';
 import { Glyph } from '@appling/viz/canvas';
-import { kindLabel, search, type GraphIndex } from '@appling/viz/views';
+import { kindLabel, search, type Found, type GraphIndex } from '@appling/viz/views';
 
-/** The search over every element of the model: the field in the header and the list of what it finds; `/` puts the cursor in it. */
+/** The search over every element of the model: the field in the header and the list of what it finds; `/`, Ctrl+F or the host (`appling-search`) put the cursor in it. */
 export function Search({ index, onPick }: { index: GraphIndex, onPick(qn: string): void }) {
     const [text, setText] = useState('');
     const input = useRef<HTMLInputElement>(null);
@@ -12,13 +11,25 @@ export function Search({ index, onPick }: { index: GraphIndex, onPick(qn: string
     const found = useMemo(() => search(index, text), [index, text]);
 
     useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).closest('input, select, textarea, [contenteditable]')) return;
-            event.preventDefault();
+        const focus = () => {
+            // in a host's frame the keys go to the host until the frame has the focus
+            window.focus();
             input.current?.focus();
+            input.current?.select();
+        };
+        const onKey = (event: KeyboardEvent) => {
+            const find = event.key.toLowerCase() === 'f' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+            const slash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target as HTMLElement).closest('input, select, textarea, [contenteditable]');
+            if (!find && !slash) return;
+            event.preventDefault();
+            focus();
         };
         window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        window.addEventListener('appling-search', focus);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('appling-search', focus);
+        };
     }, []);
 
     const pick = (qn: string) => {
@@ -29,7 +40,7 @@ export function Search({ index, onPick }: { index: GraphIndex, onPick(qn: string
 
     return (
         // the model is searched by `search`, so the list shows what it found as it is
-        <Autocomplete.Root items={found} mode="none" value={text} itemToStringValue={(node: GraphNode) => node.qn} autoHighlight
+        <Autocomplete.Root items={found} mode="none" value={text} itemToStringValue={(found: Found) => found.qn} autoHighlight
             onValueChange={(value, details) => details.reason === 'item-press' ? pick(value) : setText(value)}>
             <div ref={group} className="search select" role="search">
                 <Glyph name="search" size={14} />
@@ -42,15 +53,12 @@ export function Search({ index, onPick }: { index: GraphIndex, onPick(qn: string
                         <Autocomplete.Popup className="select-list search-list" aria-label="Found elements">
                             <Autocomplete.Empty className="search-none">Nothing found</Autocomplete.Empty>
                             <Autocomplete.List>
-                                {(node: GraphNode) => {
-                                    const parent = index.parent(node.qn);
-                                    return (
-                                        <Autocomplete.Item key={node.qn} value={node} className="select-item">
-                                            <span className="select-value">{parent ? node.qn.slice(parent.length + 1) : node.qn}</span>
-                                            <span className="select-hint">{kindLabel(node.kind)}{parent ? ` · ${parent}` : ''}</span>
-                                        </Autocomplete.Item>
-                                    );
-                                }}
+                                {(found: Found) => (
+                                    <Autocomplete.Item key={found.qn} value={found} className="select-item">
+                                        <span className="select-value">{found.name}</span>
+                                        <span className="select-hint">{kindLabel(found.kind)}{found.parent ? ` · ${found.parent}` : ''}</span>
+                                    </Autocomplete.Item>
+                                )}
                             </Autocomplete.List>
                         </Autocomplete.Popup>
                     </Autocomplete.Positioner>

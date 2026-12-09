@@ -14,8 +14,7 @@ export type PanelAction =
     /** Open a model file's text from offset `start` to `end`. */
     | { type: 'source', path: string, start: number, end: number }
     | DiffMessage
-    | { type: 'focusSession', session: string }
-    /** What the side panels show; the extension draws them (`panels.ts`). */
+    /** What the Changes panel shows; the extension draws it (`panels.ts`). */
     | { type: 'panels', state: PanelState }
     | { type: 'showPanel', name: PanelName };
 
@@ -31,8 +30,6 @@ export function panelAction(root: string, message: unknown): PanelAction | undef
         }
         case 'openTextDiff':
             return diffMessage(root, m as { path: string, rev: string });
-        case 'focusSession':
-            return typeof m.session === 'string' ? { type: 'focusSession', session: m.session } : undefined;
         case 'panels':
             return m.state && typeof m.state === 'object' && typeof (m.state as PanelState).snapshot === 'object' ? { type: 'panels', state: m.state as PanelState } : undefined;
         case 'showPanel':

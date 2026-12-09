@@ -103,7 +103,7 @@ $ appling refs sales.Order
 ../shop/sales/models.py:9-9 sales.Order.status (stale)
 ```
 
-In VS Code, **Go to Implementation** on an element in a `.appling` file opens its code, and **Go to Definition** on the name in a marker opens the element in the model (see [Implementation marks](editors.md#implementation-marks)); the Inspector panel of the [VS Code extension](vscode.md#the-panels) lists them too. An agent calls `code_references` with the qualified name.
+In VS Code, **Go to Implementation** on an element in a `.appling` file opens its code, and **Go to Definition** on the name in a marker opens the element in the model (see [Implementation marks](editors.md#implementation-marks)). An agent calls `code_references` with the qualified name.
 
 ## Check them
 

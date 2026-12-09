@@ -573,9 +573,6 @@ importers:
       '@appling/model':
         specifier: workspace:*
         version: link:../model
-      '@appling/pty-host':
-        specifier: workspace:*
-        version: link:../pty-host
       '@appling/viz':
         specifier: workspace:*
         version: link:../viz

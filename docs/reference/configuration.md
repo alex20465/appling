@@ -99,19 +99,18 @@ Next to your models, in the workspace folder:
 
 ### View
 
-`.appling/view.json` holds the entry level and the option of the inspector's [model canvas](../tools/inspect.md#the-model-canvas), and under `icons` the [Lucide](https://lucide.dev/icons) icon of its nodes: a name per qualified name of a module or a declaration, or per kind. The inspector writes it whenever you change the entry level or the option, and the [`set_icons`](../tools/ai.md#view-tools) tool of the MCP server writes the icons; it is the only file the inspector writes. It never affects the model. Missing keys take their default.
+`.appling/view.json` holds the entry level and the filters of the inspector's [model canvas](../tools/inspect.md#the-model-canvas), and under `icons` the [Lucide](https://lucide.dev/icons) icon of its nodes: a name per qualified name of a module or a declaration, or per kind. The inspector writes it whenever you change the entry level or a filter, and the [`set_icons`](../tools/ai.md#view-tools) tool of the MCP server writes the icons; it is the only file the inspector writes. It never affects the model. Missing keys take their default.
 
 ```json
 {
   "lens": "domain",
-  "linkEntities": false
+  "relevance": "core"
 }
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
 | `lens` | `domain` | The entry level the pyramid starts from: `domain` (L1), `behavior` (L2), `application` (L3), `interfaces` (L4) or `access` (L5) |
-| `linkEntities` | `false` | Show link entities in the tree |
 | `relevance` | `core` | How far down the views draw by [relevance](../language/relevance.md): `core`, `supporting`, `peripheral` or `internal` (everything) |
 | `hidden` | none | The kinds of declarations the model canvas leaves out, such as `["Enum", "Role"]` |
 

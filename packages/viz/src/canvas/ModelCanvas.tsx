@@ -64,6 +64,8 @@ const WIDE: Record<TreeNode['type'], number> = { seed: 34, module: 116, element:
 const CELL = 48;
 /** The corner radius of a chip. */
 const CORNER = 12;
+/** How far the icon cell and the level buttons stand inside the outline; their corners are round by `CORNER - INSET`, so they run along it. */
+const INSET = 6;
 
 function radius(node: TreeNode): number {
     return HALF[node.type];
@@ -95,15 +97,14 @@ const RAIL = 72;
 const FRAME_HALF = 66;
 
 /**
- * The outline of a node: a chip with a cell in the colour of its layer on the left, for its icon, and its texts on the right, the traces meeting it
- * above and below the count. The seed is a square without a cell. Drawn around the node's place.
+ * The outline of a node: a box with round corners around the node's place. Its icon cell and level buttons are
+ * drawn inside it, never as lines of the outline, so a dashed or thick outline stays one even line.
  */
-function outline(node: Pick<TreeNode, 'type'>, plain = node.type !== 'element'): string {
+function outline(node: Pick<TreeNode, 'type'>): string {
     const [h, w] = [HALF[node.type], WIDE[node.type]];
     const r = CORNER;
-    const body = `M ${r - w} ${-h} H ${w - r} Q ${w} ${-h} ${w} ${r - h} V ${h - r} Q ${w} ${h} ${w - r} ${h} H ${r - w} Q ${-w} ${h} ${-w} ${h - r} V ${r - h} Q ${-w} ${-h} ${r - w} ${-h} Z`;
-    if (node.type === 'seed') return body;
-    return plain ? `${body} M ${CELL - w} ${-h} V ${h}` : `${body} M ${CELL - w} ${-h} V ${2 * HEAD - h} M ${-w} ${2 * HEAD - h} H ${w}`;
+    const arc = `A ${r} ${r} 0 0 1`;
+    return `M ${r - w} ${-h} H ${w - r} ${arc} ${w} ${r - h} V ${h - r} ${arc} ${w - r} ${h} H ${r - w} ${arc} ${-w} ${h - r} V ${r - h} ${arc} ${r - w} ${-h} Z`;
 }
 
 /** The sides of a declaration, the upper one first, as its level buttons stand. */
@@ -226,7 +227,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
             setCurrent(found.node.id);
             setFollow({ id: found.node.id });
         }
-    }, [selected, settings.lens, settings.relevance, settings.linkEntities, settings.hidden]);
+    }, [selected, settings.lens, settings.relevance, settings.hidden]);
 
     /** Moves the camera there smoothly, so the eye can follow; a pan or zoom by hand stops it. */
     const move = useCallback((to: Camera) => {
@@ -473,9 +474,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                     </Panel>
                     <Panel tip="Legend" popup="tree-legend" label="Legend" trigger={<button aria-label="Legend"><Glyph name="info" /></button>}><Legend /></Panel>
                     <Panel tip="View settings" popup="tree-settings" label="View settings" trigger={<button aria-label="View settings"><Glyph name="sliders-horizontal" /></button>}>
-                        <label><span><b>Link entities</b><small>Also draw the entities that only join two others</small></span><Switch.Root className="switch" checked={settings.linkEntities} onCheckedChange={linkEntities => onSettings({ ...settings, linkEntities })}><Switch.Thumb /></Switch.Root></label>
                         <label><span><b>Sound</b><small>Soft sounds when the model unfolds, folds or changes</small></span><Switch.Root className="switch" checked={sound} onCheckedChange={on => { setSound(on); setSoundOn(on); if (on) play('unfold', { count: 3, gesture: true }); }}><Switch.Thumb /></Switch.Root></label>
-                        <button onClick={replant}><Glyph name="rotate-ccw" size={14} /><span><b>Replant</b><small>Fold everything back to the start</small></span></button>
                     </Panel>
                 </div>
             </div>
@@ -498,11 +497,12 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
     const plain = node.type !== 'element' || !choices.length;
     // the level buttons fill the lower part: one or two side by side, from three on in two rows, an odd last one over the full width
     const rows = choices.length > 2 ? 2 : 1;
-    const high = (2 * (r - HEAD) - 8 - (rows - 1) * 4) / rows;
+    const high = (2 * (r - HEAD) - 2 * INSET - (rows - 1) * 4) / rows;
     const span = (i: number) => choices.length === 1 || (choices.length === 3 && i === 2) ? 2 * w - 12 : w - 8;
     // the icon stands in the middle of the cell
     const w = WIDE[node.type];
-    const cell = CELL / 2 - w;
+    const side = 2 * HEAD - 2 * INSET;
+    const cell = INSET + side / 2 - w;
     const text = CELL - w + 10;
     const half = (placed.width - FRAME) / 2;
     return (
@@ -528,8 +528,9 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
                     {session && <rect className={`session-ring${onSession ? ' jump' : ''}`} x={-w - 5} y={-r - 5} width={2 * w + 10} height={2 * r + 10} rx={CORNER + 5} style={{ stroke: session.color }}
                         onClick={onSession ? event => { event.stopPropagation(); onSession(session.session); } : undefined}><title>{`Claimed by ${session.label}${onSession ? '. Click to go to the session' : ''}`}</title></rect>}
                     {change && <rect className="change-halo" x={-w - 8} y={-r - 8} width={2 * w + 16} height={2 * r + 16} rx={CORNER + 8} />}
-                    <path className="ring" d={outline(node, plain)} />
-                    <rect className="cell" x={3 - w} y={3 - r} width={CELL - 6} height={2 * (plain ? r : HEAD) - 6} rx={CORNER - 3} />
+                    <path className="ring" d={outline(node)} />
+                    {node.type !== 'seed' && <rect className="cell" x={INSET - w} y={INSET - r} width={side} height={plain ? 2 * r - 2 * INSET : side} rx={CORNER - INSET} />}
+                    {!plain && <line className="divider" x1={INSET - w} x2={w - INSET} y1={2 * HEAD - r} y2={2 * HEAD - r} />}
                     {change && (
                         <g className="change-badge" transform={`translate(${-w} ${-r})`}>
                             <circle r={8} />
@@ -555,12 +556,12 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
                     )}
                     {glyph && <g className="icon" transform={`translate(${cell - 9} ${(plain ? 0 : HEAD - r) - 9}) scale(0.75)`}>{glyph.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>}
                     {choices.map(({ side, choice }, i) => (
-                        <g key={choice.level} className={`level-button${choice.open ? ' open' : ''}`} transform={`translate(${i % 2 ? 2 : 6 - w} ${2 * HEAD - r + 4 + Math.floor(i / 2) * (high + 4)})`} role="button" tabIndex={0} aria-pressed={!!choice.open}
+                        <g key={choice.level} className={`level-button${choice.open ? ' open' : ''}`} transform={`translate(${i % 2 ? 2 : INSET - w} ${2 * HEAD - r + INSET + Math.floor(i / 2) * (high + 4)})`} role="button" tabIndex={0} aria-pressed={!!choice.open}
                             aria-label={`${choice.open ? 'Fold' : 'Unfold'} the ${choice.count} on L${choice.level} ${side === 'up' ? 'above' : 'below'} ${node.label}: ${choice.label}`}
                             onClick={event => { event.stopPropagation(); onGrow(node, side, choice.level); }}
                             onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onGrow(node, side, choice.level); } }}>
                             <title>{`${choice.count} on L${choice.level}, ${side === 'up' ? 'what rests on it' : 'what it rests on'}`}</title>
-                            <rect width={span(i)} height={high} rx={6} />
+                            <rect width={span(i)} height={high} rx={CORNER - INSET} />
                             <text className="level-tag" x={8} y={high / 2 + 3.5}>L{choice.level}</text>
                             <text className="level-name" x={27} y={high / 2 + 3.5}>{clip(choice.label, span(i) > w ? 26 : 11)}</text>
                             <text className="level-count" x={span(i) - 8} y={high / 2 + 3.5}>{choice.count}</text>

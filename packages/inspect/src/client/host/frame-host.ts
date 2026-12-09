@@ -5,12 +5,11 @@ import type { HostHooks } from './hooks.js';
  * The hooks of a host that embeds the inspector in an iframe, opened with `?host=frame` (the VS Code extension's webview,
  * whose page relays between this frame and the extension): each hook the inspector calls is a message `{ type, ... }` to
  * the parent; the parent's `element`, `cursor` and `panel` messages reach the client's listeners, and one that arrives
- * before its listener waits for it. The parent draws the side panels (`panels`), so the client draws no inspector.
+ * before its listener waits for it. The parent draws side panels of its own from `panels`.
  */
 export type FrameRequest =
     | { type: 'openSource', uri: string, start: number, end: number }
     | { type: 'openTextDiff', path: string, before?: string, rev: string, line?: number }
-    | { type: 'focusSession', session: string }
     | { type: 'panels', state: PanelState }
     | { type: 'showPanel', name: PanelName };
 
@@ -40,7 +39,6 @@ export function frameHooks(post: (message: FrameRequest) => void, listen: (recei
     return {
         openSource: location => post({ type: 'openSource', ...location }),
         openTextDiff: request => post({ type: 'openTextDiff', ...request }),
-        focusSession: session => post({ type: 'focusSession', session }),
         onCodeElement: callback => on('element', event => callback(event.qn)),
         onCodeCursor: callback => on('cursor', event => callback(event.uri, event.offset)),
         panels: state => post({ type: 'panels', state }),

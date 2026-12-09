@@ -7,9 +7,6 @@ import { Inspector } from '../inspector/Inspector.js';
 import { StackDrawer } from './StackDrawer.js';
 import { useWorkspace } from './workspace.js';
 
-/** The hooks of the page that embeds the inspector, such as VS Code's; absent in a plain browser. */
-const host = window.applingHost;
-
 /** What lies over the canvas: a press on it is no press outside a drawer. */
 const OVER = '.drawer-stack, [role=toolbar], .levels, .agent-strip, .task-board';
 
@@ -91,7 +88,7 @@ export function Workbench({ children }: { children: ReactNode }) {
     return (
         <main className="canvas-area" ref={setArea}>
             {w.watched?.show
-                ? <AgentCanvas key={w.watched.session} index={w.canvasIndex} view={w.watched} session={w.sessions.find(s => s.id === w.watched!.session)} settings={w.view} selected={w.element} changes={w.canvasChanges} at={w.step} list={!host?.panels} onStep={w.setStep} onSelect={w.select} onClose={() => w.watch()} onOpenFile={w.openFile} />
+                ? <AgentCanvas key={w.watched.session} index={w.canvasIndex} view={w.watched} session={w.sessions.find(s => s.id === w.watched!.session)} settings={w.view} selected={w.element} changes={w.canvasChanges} at={w.step} onStep={w.setStep} onSelect={w.select} onClose={() => w.watch()} onOpenFile={w.openFile} />
                 : children}
             <AgentStrip views={Object.values(w.agentViews)} sessions={w.sessions} watching={w.watching} onWatch={w.watch} />
             {w.inspecting && <div className="inspector-space" />}

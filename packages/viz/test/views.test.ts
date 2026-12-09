@@ -12,7 +12,7 @@ import {
 
 const OFFERED = ['crm.Contact', 'crm.Lose', 'crm.Win', 'sales.Cancel'];
 
-const DOMAIN = { lens: 'domain' as const, linkEntities: false };
+const DOMAIN = { lens: 'domain' as const };
 
 async function indexOf(sources: Record<string, string>) {
     const { documents, services } = await buildWorkspace(sources);
@@ -69,7 +69,7 @@ test('the pyramid starts folded at the seed and unfolds modules, then the declar
         '    L1 OrderStatus 2↑ 0↓',
         '  crm (3)'
     ]);
-    expect(growTree(index, DOMAIN, open).children!.find(m => m.label === 'sales')!.fact).toBe('1 entity · 1 value · 1 enum');
+    expect(growTree(index, DOMAIN, open).children!.find(m => m.label === 'sales')!.fact).toBe('3 declarations');
 });
 
 test('an element with an annotation carries it as its note', async () => {
@@ -177,10 +177,10 @@ test('a folded trail draws each element in its module without what unfolds from 
 test('facts say what a declaration is about, and a selection reveals its declaration in the lens that has it', async () => {
     const index = await indexOf(examples());
     const fact = (qn: string) => factOf(index, index.nodes.get(qn)!);
-    expect(fact('sales.Order')).toBe('8 fields · 2 actions on it');
-    expect(fact('sales.Cancel')).toBe('on Order · draft, placed → cancelled');
-    expect(fact('sales.OrderFlow')).toBe('on Order.status · 4 states');
-    expect(fact('sales.ExpireDrafts')).toBe('every 0 3 * * * · runs Cancel');
+    expect(fact('sales.Order')).toBe('');
+    expect(fact('sales.Cancel')).toBe('on Order');
+    expect(fact('sales.OrderFlow')).toBe('on Order.status');
+    expect(fact('sales.ExpireDrafts')).toBe('runs Cancel');
     expect(fact('sales.OpenOrders')).toBe('from Order');
     expect(revealPath(index, { ...DOMAIN, lens: 'behavior' }, 'sales.PlaceOrder.EmptyOrder')).toEqual(['~', '~/sales']);
     expect(revealPath(index, DOMAIN, 'sales.PlaceOrder')).toEqual([]);
@@ -195,6 +195,11 @@ test('the search finds every element by its name, and its settings draw what it 
     expect(found('placed_at')).toContain('sales.Order.placed_at');
     expect(found('sales.order.')).toContain('sales.Order.placed_at');
     expect(search(index, 'a', 5)).toHaveLength(5);
+    // declaring lines that are no elements are found by their sub-anchor address
+    expect(index.graph.anchors!.length).toBeGreaterThan(0);
+    const anchor = index.graph.anchors![0];
+    expect(search(index, anchor.address, 50).map(n => n.qn)).toContain(anchor.address);
+    expect(found('step[1]')[0]).toMatch(/#step\[1\]$/);
     const settings = revealSettings(index, { ...DOMAIN, relevance: 'core' }, 'sales.PlaceOrder.EmptyOrder');
     expect(settings.lens).toBe('behavior');
     expect(revealPath(index, settings, 'sales.PlaceOrder.EmptyOrder')).toEqual(['~', '~/sales']);
@@ -429,7 +434,7 @@ test('however far the pyramid unfolds, every level keeps its band, no nodes over
     const index = await indexOf(examples());
     const lenses = ['domain', 'behavior', 'application', 'interfaces', 'access'] as const;
     for (const lens of lenses) {
-        const settings = { lens, linkEntities: true };
+        const settings = { lens };
         const entry = lenses.indexOf(lens) + 1;
         const open = new Set(['~']);
         let after = layoutTree(growTree(index, settings, open), entry);

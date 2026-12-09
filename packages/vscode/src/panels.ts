@@ -1,21 +1,19 @@
 import { join } from 'node:path';
 import type { PanelAction, PanelName, PanelState } from '@appling/inspect/panels';
-import { openMessage } from '@appling/inspect/host-requests';
-import { GraphIndex, kindLabel } from '@appling/viz/views';
+import { GraphIndex } from '@appling/viz/views';
 import {
-    commands, EventEmitter, FileDecoration, ThemeColor, ThemeIcon, TreeItem, TreeItemCollapsibleState, Uri, ViewColumn, window, workspace, type Disposable, type TextDocumentContentProvider, type TreeDataProvider, type TreeView
+    commands, EventEmitter, FileDecoration, ThemeColor, ThemeIcon, TreeItem, TreeItemCheckboxState, TreeItemCollapsibleState, Uri, ViewColumn, window, workspace, type Disposable, type TextDocumentContentProvider, type TreeDataProvider, type TreeView
 } from 'vscode';
-import { openLines, revealOffsets } from './editor.js';
-import { diffSummary, inspected, PANEL_TREES, VIEWS, type ChangeStatus, type PanelNode, type Run, type ViewName } from './panel-trees.js';
+import { changesTree, diffSummary, filterTree, type ChangeStatus, type PanelNode, type Run } from './panel-trees.js';
 
 /** What the panels need from the inspector tabs. */
 export interface PanelsHost {
-    /** Sends an event to the project's inspector client. */
-    post(root: string, event: { type: 'element', qn: string } | { type: 'panel', action: PanelAction }): void;
+    /** Sends an action to the project's inspector client. */
+    post(root: string, event: { type: 'panel', action: PanelAction }): void;
 }
 
 const BASELINE = 'appling-baseline';
-/** The scheme of the panels' items: their file icons, and the change decorations below instead of git's. */
+/** The scheme of the panel's items: their file icons, and the change decorations below instead of git's. */
 const ITEM = 'appling-panel';
 /** How Source Control marks a change: its letter and colour. */
 const DECORATIONS: Record<ChangeStatus, [string, string]> = {
@@ -26,32 +24,41 @@ const DECORATIONS: Record<ChangeStatus, [string, string]> = {
 };
 
 /**
- * The inspector's side panels as native views in the Appling sidebar (`appling.inspector`, `.playbook`, `.changes`,
- * `.tasks`; search is VS Code's Go to Symbol in Workspace), showing the inspector tab last active, read only:
- * its client sends the state, the trees come from `panel-trees.ts`, and what the user does goes back to the client as
- * an action, or happens here (opening files and diffs).
+ * The inspector's Changes panel and its filters as native views in the Appling sidebar (`appling.changes`,
+ * `appling.filter`), showing the inspector tab last active: its client sends the state, the trees come from
+ * `panel-trees.ts`, and what the user does goes back to the client as an action, or happens here (opening diffs).
  */
 export class Panels implements Disposable {
     private readonly states = new Map<string, { state: PanelState, index: GraphIndex }>();
-    private readonly trees = {} as Record<ViewName, { view: TreeView<PanelNode>, changed: EventEmitter<void> }>;
+    private readonly view: TreeView<PanelNode>;
+    private readonly changed = new EventEmitter<void>();
     private readonly disposables: Disposable[] = [];
     private active?: string;
 
     constructor(private readonly host: PanelsHost) {
-        for (const name of VIEWS) {
-            const changed = new EventEmitter<void>();
-            const provider: TreeDataProvider<PanelNode> = {
-                onDidChangeTreeData: changed.event,
-                getChildren: node => node ? node.children ?? [] : this.build(name),
-                getTreeItem: node => this.item(node)
-            };
-            const view = window.createTreeView(`appling.${name}`, { treeDataProvider: provider, showCollapseAll: name !== 'inspector' });
-            this.trees[name] = { view, changed };
-            this.disposables.push(view, changed);
-        }
+        const provider: TreeDataProvider<PanelNode> = {
+            onDidChangeTreeData: this.changed.event,
+            getChildren: node => node ? node.children ?? [] : this.build(),
+            getTreeItem: node => treeItem(node)
+        };
+        this.view = window.createTreeView('appling.changes', { treeDataProvider: provider, showCollapseAll: true });
+        const current = () => this.current();
+        const filters = window.createTreeView<PanelNode>('appling.filter', {
+            manageCheckboxStateManually: true,
+            treeDataProvider: {
+                onDidChangeTreeData: this.changed.event,
+                getChildren: node => node ? node.children ?? [] : current() ? filterTree(current()!.state, current()!.index) : [],
+                getTreeItem: node => treeItem(node)
+            }
+        });
         const baseline: TextDocumentContentProvider = { provideTextDocumentContent: uri => this.baseline(uri) };
-        const command = (id: string, run: (...args: never[]) => unknown) => commands.registerCommand(id, run);
         this.disposables.push(
+            this.view, this.changed, filters,
+            filters.onDidChangeCheckboxState(event => {
+                for (const [node] of event.items) if (node.run) void this.run(node.run);
+                // a tick the filter does not take, such as on the relevance already set, goes back
+                this.changed.fire();
+            }),
             workspace.registerTextDocumentContentProvider(BASELINE, baseline),
             window.registerFileDecorationProvider({
                 provideFileDecoration: uri => {
@@ -59,10 +66,7 @@ export class Panels implements Disposable {
                     return decoration ? new FileDecoration(decoration[0], uri.query, new ThemeColor(decoration[1])) : undefined;
                 }
             }),
-            command('appling.panel.run', (run: Run) => this.run(run)),
-            command('appling.panel.inspect', (node: PanelNode) => node.inspect && this.act({ type: 'select', qn: node.inspect })),
-            command('appling.inspector.openSource', () => this.selected() && this.run({ type: 'source', qn: this.selected()! })),
-            command('appling.inspector.openCode', () => this.openCode())
+            commands.registerCommand('appling.panel.run', (run: Run) => this.run(run))
         );
     }
 
@@ -75,7 +79,7 @@ export class Panels implements Disposable {
         if (root === this.active) this.refresh();
     }
 
-    /** The inspector tab of the project became active: the panels show it. */
+    /** The inspector tab of the project became active: the panel shows it. */
     activate(root: string): void {
         if (this.active === root) return;
         this.active = root;
@@ -90,7 +94,7 @@ export class Panels implements Disposable {
     }
 
     show(name: PanelName): void {
-        if ((VIEWS as readonly string[]).includes(name)) void commands.executeCommand(`appling.${name}.focus`);
+        if (name === 'changes') void commands.executeCommand('appling.changes.focus');
     }
 
     dispose(): void {
@@ -102,98 +106,34 @@ export class Panels implements Disposable {
         return entry && { root: this.active!, ...entry };
     }
 
-    private selected(): string | undefined {
+    private build(): PanelNode[] {
         const current = this.current();
-        return current && inspected(current.state, current.index).qn;
-    }
-
-    private build(name: ViewName): PanelNode[] {
-        const current = this.current();
-        return current ? PANEL_TREES[name](current.state, current.index) : [];
-    }
-
-    private item(node: PanelNode): TreeItem {
-        const collapse = node.children?.length ? node.expanded ? TreeItemCollapsibleState.Expanded : TreeItemCollapsibleState.Collapsed : TreeItemCollapsibleState.None;
-        const item = new TreeItem(node.label, collapse);
-        item.id = node.id;
-        item.description = node.description;
-        item.tooltip = node.tooltip;
-        if (node.file || node.status) item.resourceUri = Uri.from({ scheme: ITEM, path: `/${node.file ?? node.id}`, query: node.status ?? '' });
-        if (node.icon) item.iconPath = new ThemeIcon(node.icon, node.color ? new ThemeColor(node.color) : undefined);
-        item.contextValue = node.inspect ? 'inspect' : undefined;
-        if (node.run) item.command = { command: 'appling.panel.run', title: node.label, arguments: [node.run] };
-        return item;
+        return current ? changesTree(current.state, current.index) : [];
     }
 
     private refresh(): void {
-        const current = this.current();
         void commands.executeCommand('setContext', 'appling.inspect', this.states.size > 0);
-        for (const name of VIEWS) this.trees[name].changed.fire();
-        if (!current) return;
-        const { state, index } = current;
-        const qn = inspected(state, index).qn;
-        const node = qn ? index.nodes.get(qn) : undefined;
-        const context: Record<string, boolean> = {
-            'appling.inspector.element': !!node,
-            'appling.inspector.code': !!qn && (state.snapshot.code[qn]?.length ?? 0) > 0
-        };
-        for (const [key, value] of Object.entries(context)) void commands.executeCommand('setContext', key, value);
-        const badge = (count: number, what: string) => count ? { value: count, tooltip: `${count} ${what}` } : undefined;
-        this.trees.changes.view.badge = badge(state.live?.files.length ?? 0, 'changed model files');
-        this.trees.playbook.view.badge = badge(state.playbooks.length, 'playbooks');
-        this.trees.tasks.view.badge = badge(state.snapshot.tasks.filter(t => t.status !== 'done').length, 'open registry tasks');
-        this.trees.tasks.view.description = state.snapshot.targets.length ? undefined : 'no stack yet';
-        this.trees.changes.view.description = state.live?.files.length ? diffSummary(state.live.diff) : undefined;
-        this.trees.inspector.view.description = node && kindLabel(node.kind);
-    }
-
-    private act(action: PanelAction): void {
-        if (this.active) this.host.post(this.active, { type: 'panel', action });
+        this.changed.fire();
+        const live = this.current()?.state.live;
+        const count = live?.files.length ?? 0;
+        this.view.badge = count ? { value: count, tooltip: `${count} changed model files` } : undefined;
+        this.view.description = live && count ? diffSummary(live.diff) : undefined;
     }
 
     private async run(run: Run): Promise<void> {
         const current = this.current();
         if (!current) return;
         const { root, state } = current;
+        if (run.type === 'action') return this.host.post(root, { type: 'panel', action: run.action });
+        const file = state.live?.files.find(f => f.path === run.path);
+        if (!file) return;
+        const before = Uri.from({ scheme: BASELINE, path: join(root, file.path), query: 'before' });
+        const after = file.after === null ? Uri.from({ scheme: BASELINE, path: join(root, file.path), query: 'after' }) : Uri.file(join(root, file.path));
         try {
-            switch (run.type) {
-                case 'action': return this.act(run.action);
-                case 'source': {
-                    const location = state.snapshot.locations[run.qn];
-                    if (location) await revealOffsets(Uri.parse(location.uri), location.start, location.end, ViewColumn.Beside);
-                    return;
-                }
-                case 'code': {
-                    const open = openMessage(root, { path: run.path, start: run.start, end: run.end });
-                    if (open) await openLines(open.path, open.start, open.end, ViewColumn.Beside);
-                    return;
-                }
-                case 'textDiff': {
-                    if (state.review.on && state.review.marked && state.review.result?.ok) return this.act({ type: 'textDiff', qn: run.qn });
-                    const file = state.live?.files.find(f => f.elements.includes(run.qn));
-                    if (file) await this.run({ type: 'liveDiff', path: file.path });
-                    return;
-                }
-                case 'liveDiff': {
-                    const file = state.live?.files.find(f => f.path === run.path);
-                    if (!file) return;
-                    const before = Uri.from({ scheme: BASELINE, path: join(root, file.path), query: 'before' });
-                    const after = file.after === null ? Uri.from({ scheme: BASELINE, path: join(root, file.path), query: 'after' }) : Uri.file(join(root, file.path));
-                    await commands.executeCommand('vscode.diff', before, after, `${file.path} (changed)`, { viewColumn: ViewColumn.Beside });
-                    return;
-                }
-            }
+            await commands.executeCommand('vscode.diff', before, after, `${file.path} (changed)`, { viewColumn: ViewColumn.Beside });
         } catch (error) {
             window.showErrorMessage(`Appling: ${(error as Error).message}`);
         }
-    }
-
-    private openCode(): void {
-        const current = this.current();
-        const qn = this.selected();
-        const references = qn ? current?.state.snapshot.code[qn] ?? [] : [];
-        const reference = references.find(c => c.status !== 'orphaned') ?? references[0];
-        if (reference) void this.run({ type: 'code', path: reference.file, start: reference.start, end: reference.end });
     }
 
     /** A live changed file's text at the baseline (`?before`), or an empty text for a deleted one (`?after`). */
@@ -205,4 +145,18 @@ export class Panels implements Disposable {
         }
         return '';
     }
+}
+
+/** A node of `panel-trees.ts` as VS Code's tree item; a click runs `command` with the node's `run` after `args`. */
+export function treeItem(node: PanelNode, command = 'appling.panel.run', ...args: unknown[]): TreeItem {
+    const collapse = node.children?.length ? node.expanded ? TreeItemCollapsibleState.Expanded : TreeItemCollapsibleState.Collapsed : TreeItemCollapsibleState.None;
+    const item = new TreeItem(node.label, collapse);
+    item.id = node.id;
+    item.description = node.description;
+    item.tooltip = node.tooltip;
+    if (node.file || node.status) item.resourceUri = Uri.from({ scheme: ITEM, path: `/${node.file ?? node.id}`, query: node.status ?? '' });
+    if (node.icon) item.iconPath = new ThemeIcon(node.icon);
+    if (node.checked !== undefined) item.checkboxState = node.checked ? TreeItemCheckboxState.Checked : TreeItemCheckboxState.Unchecked;
+    else if (node.run) item.command = { command, title: node.label, arguments: [...args, node.run] };
+    return item;
 }

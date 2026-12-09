@@ -29,7 +29,7 @@ For every package in `packages/*` without `"private": true`, plus the private `a
 
 1. Published version: `npm view <name> version` (`E404` means first release). For `appling-vscode` the newest tag of `git tag -l 'appling-vscode@*' --sort=-v:refname` (none means first release).
 2. Baseline: `git log -1 --format=%H -G'"version"' -- packages/<dir>/package.json`.
-3. Changes: `git log --format='%h %s' <baseline>..HEAD -- packages/<dir>/src packages/<dir>/README.md packages/<dir>/package.json`, plus every other path in its `files` that is not `out` or `dist` (`packages/ai/skills`). For `appling-vscode`: `-- packages ':!packages/landing'`, since the vsix bundles every package it depends on and pnpm does not bump it for their releases.
+3. Changes: `git log --format='%h %s' <baseline>..HEAD -- packages/<dir>/src packages/<dir>/README.md packages/<dir>/package.json`, plus every other path in its `files` that is not `out` or `dist` (`packages/ai/skills`). For `appling-vscode`: `-- packages ':!packages/landing'`, since the vsix bundles every package it depends on and pnpm does not bump it for their releases: every intent for a bundled package names `appling-vscode` too (rule `change-intents`). Add it to a pending intent that lacks it, and stop when the dry run of step 4 bumps a bundled package but not `appling-vscode`.
 
 A package on its first release debuts at its manifest version exactly; intents for it apply from the next release, so it needs none. A package whose manifest version is already ahead of the registry gets published as is.
 

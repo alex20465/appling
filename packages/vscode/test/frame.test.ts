@@ -7,7 +7,6 @@ test('requests of the inspector client stay inside the project', () => {
     expect(panelAction('/w/shop', { type: 'openSource', uri: 'file:///w/shop/notes.txt', start: 0, end: 0 })).toBeUndefined();
     expect(panelAction('/w/shop', { type: 'openTextDiff', path: 'sales.appling', rev: 'HEAD~1', line: 2 })).toEqual({ type: 'diff', path: '/w/shop/sales.appling', before: '/w/shop/sales.appling', rev: 'HEAD~1', line: 2 });
     expect(panelAction('/w/shop', { type: 'openTextDiff', path: 'sales.appling', rev: '--output=x' })).toBeUndefined();
-    expect(panelAction('/w/shop', { type: 'focusSession', session: 's1' })).toEqual({ type: 'focusSession', session: 's1' });
     expect(panelAction('/w/shop', 'openCode')).toBeUndefined();
 });
 
@@ -20,13 +19,13 @@ test('the tab embeds the client of the server it reaches, and allows only that f
     expect(html).toContain('if (event.origin === origin) vscode.postMessage(event.data);');
 });
 
-test('the client hands its side panels to the extension: their state and which one to show, nothing that writes', () => {
+test('the client hands its panel state to the extension and which panel to show, nothing that writes', () => {
     const state = { snapshot: { graph: { nodes: [], edges: [] } } };
     expect(panelAction('/repo', { type: 'panels', state })).toEqual({ type: 'panels', state });
     expect(panelAction('/repo', { type: 'panels', state: 'x' })).toBeUndefined();
     expect(panelAction('/repo', { type: 'showPanel', name: 'changes' })).toEqual({ type: 'showPanel', name: 'changes' });
     expect(panelAction('/repo', { type: 'showPanel', name: 'workbench.action.quit' })).toBeUndefined();
-    for (const type of ['error', 'chooseStack', 'edit', 'openCode']) expect(panelAction('/repo', { type, message: 'x', operation: { op: 'remove', target: 'sales.Order' } })).toBeUndefined();
+    for (const type of ['error', 'chooseStack', 'edit', 'openCode', 'focusSession']) expect(panelAction('/repo', { type, message: 'x', operation: { op: 'remove', target: 'sales.Order' } })).toBeUndefined();
 });
 
 test("the tab sends VS Code's theme to the inspector: its colours and fonts for its theme tokens", () => {

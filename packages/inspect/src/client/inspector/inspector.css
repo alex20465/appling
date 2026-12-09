@@ -71,3 +71,11 @@
     .inspector-drawer { width: 100vw; max-height: 55vh; pointer-events: auto; }
     .inspector { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--appling-line); }
 }
+/* the members stand first and read like the model text: the name, its type, its modifiers, then the kind at the right */
+.inspector .members > ul { font-size: 13px; }
+.inspector .members > ul > li { display: flex; align-items: baseline; gap: 8px; }
+.members .link { flex: 1; color: var(--appling-ink); }
+.members .link b { font-weight: 600; color: var(--layer, var(--appling-ink)); }
+.members .member-type { color: var(--appling-leaf); }
+.members .link i { font-style: normal; color: var(--appling-rust); }
+.members .muted { flex: none; font-size: 11px; }

@@ -5,7 +5,7 @@ import { startInspectProcess, type InspectProcess } from '@appling/inspect/proce
 import type { PanelState } from '@appling/inspect/panels';
 import { GraphIndex } from '@appling/viz/views';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { PANEL_TREES, type PanelNode } from '../src/panel-trees.js';
+import { changesTree, filterTree, projectTree } from '../src/panel-trees.js';
 
 // the trees of a real snapshot: the inspect server's on the examples
 let ide: InspectProcess;
@@ -17,49 +17,10 @@ beforeAll(async () => {
     cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
     ide = await startInspectProcess(root, { main: join(import.meta.dirname, '../../inspect/out/server/main.js') });
     const snapshot = await (await fetch(`${ide.url}/api/snapshot`)).json();
-    base = { snapshot, sessions: [], review: { on: false, rev: 'HEAD', marked: true, revisions: [] }, playbooks: [] };
+    base = { snapshot, sessions: [], view: { lens: 'domain', relevance: 'core', hidden: ['Enum'] }, modelView: 'levels', review: { on: false, rev: 'HEAD', marked: true, revisions: [] } };
     index = new GraphIndex(snapshot.graph);
 }, 60000);
 afterAll(() => ide?.close());
-
-const labels = (nodes: PanelNode[]) => nodes.map(n => n.label);
-const find = (nodes: PanelNode[], label: string): PanelNode | undefined => {
-    for (const node of nodes) {
-        if (node.label === label) return node;
-        const inner = find(node.children ?? [], label);
-        if (inner) return inner;
-    }
-    return undefined;
-};
-const ids = (nodes: PanelNode[]): string[] => nodes.flatMap(n => [n.id, ...ids(n.children ?? [])]);
-
-test('the inspector shows what an action does, who may trigger it, its properties and relations', () => {
-    const tree = PANEL_TREES.inspector({ ...base, selected: 'sales.PlaceOrder' }, index);
-    expect(tree[0]).toMatchObject({ label: 'sales.PlaceOrder', run: { type: 'source', qn: 'sales.PlaceOrder' } });
-    expect(labels(tree)).toEqual(expect.arrayContaining(['What it does', 'Who may trigger it', 'Properties', 'Used by', 'Uses']));
-    // a click opens the source and keeps the inspected element; the inline button inspects the target
-    expect(find(tree, 'sales.Shopper')).toMatchObject({ run: { type: 'source', qn: 'sales.Shopper' }, inspect: 'sales.Shopper' });
-    expect(new Set(ids(tree)).size).toBe(ids(tree).length);
-    expect(PANEL_TREES.inspector(base, index)).toEqual([]);
-});
-
-test('the inspector groups an entity\'s members by kind, each group with its icon and count', () => {
-    const tree = PANEL_TREES.inspector({ ...base, selected: 'sales.Order' }, index);
-    const fields = find(tree, 'Fields')!;
-    expect(fields).toMatchObject({ icon: 'symbol-field', description: String(fields.children!.length), expanded: true });
-    expect(fields.children![0]).toMatchObject({ label: 'reference: String unique', icon: 'symbol-field', description: undefined, inspect: 'sales.Order.reference' });
-    expect(find(tree, 'Policies')).toMatchObject({ icon: 'shield', expanded: false });
-    const usedBy = find(tree, 'Used by')!;
-    expect(usedBy.icon).toBe('call-incoming');
-    expect(usedBy.description).toBe(String(usedBy.children!.reduce((n, layer) => n + layer.children!.length, 0)));
-    expect(find(tree, 'Uses')?.expanded).toBe(false);
-});
-
-test('the inspector shows a list property line by line, read only', () => {
-    const tree = PANEL_TREES.inspector({ ...base, selected: 'sales.PlaceOrder' }, index);
-    const list = find(tree, 'Properties')!.children!.find(p => p.children?.length)!;
-    expect(list.description).toBe(String(list.children!.length));
-});
 
 test('changes list every changed file with its elements and its diff', () => {
     const file = { path: 'sales.appling', status: 'modified' as const, before: 'a', after: 'b', elements: ['sales.Order'], sessions: ['s1'], at: new Date().toISOString() };
@@ -69,37 +30,44 @@ test('changes list every changed file with its elements and its diff', () => {
         sessions: [{ id: 's1', name: 'Claude Code', label: 'orders', color: '#fff' } as PanelState['sessions'][number]],
         live: { files: [file], diff: { added: [], changed: ['sales.Order'], removed: [], changes: [change] } as never, ghosts: { nodes: [], edges: [] } }
     };
-    const tree = PANEL_TREES.changes(state, index);
-    expect(labels(tree)).toEqual(['sales.appling']);
+    const tree = changesTree(state, index);
+    expect(tree.map(n => n.label)).toEqual(['sales.appling']);
     expect(tree[0]).toMatchObject({ run: { type: 'liveDiff', path: 'sales.appling' } });
     expect(tree[0].description).toContain('orders');
-    expect(tree[0].children![0].label).toBe('sales.Order');
+    expect(tree[0].children![0]).toMatchObject({ label: 'sales.Order', status: 'changed', run: { type: 'action', action: { type: 'select', qn: 'sales.Order' } } });
+    expect(changesTree(base, index)).toEqual([]);
 });
 
-test('the tasks view lists every open registry task with what it misses; without a stack it is empty', () => {
-    const task = { target: 'build/app', qn: 'sales.PlaceOrder', kind: 'Action', status: 'todo' as const, missing: ['the action body'], attempts: 1, notes: ['tried once'] };
-    const snapshot = { ...base.snapshot, targets: [{ extension: '@appling/codegen-django', out: 'build/app', generated: true }], tasks: [task] };
-    const tree = PANEL_TREES.tasks({ ...base, snapshot }, index);
-    expect(tree[0]).toMatchObject({ label: 'sales.PlaceOrder', description: 'todo · 1 attempt', run: { type: 'action', action: { type: 'select', qn: 'sales.PlaceOrder' } } });
-    expect(labels(tree[0].children!)).toEqual(['the action body', 'tried once']);
-    expect(PANEL_TREES.tasks(base, index)).toEqual([]);
-    // the inspector lists the element's tasks
-    const inspector = PANEL_TREES.inspector({ ...base, snapshot: { ...snapshot, implementation: { 'sales.PlaceOrder': { state: 'partial', tasks: 1 } } } as never, selected: 'sales.PlaceOrder' }, index);
-    expect(find(inspector, 'the action body')).toBeDefined();
-});
-
-test('the playbook lists the steps of each session, marks the one that plays and a click plays a step', () => {
-    const steps = [{ title: 'The order', text: 'Stored here', target: 'sales.Order' }, { title: 'Its lifecycle', text: 'Moves it', target: 'sales.OrderFlow' }];
-    const [book] = PANEL_TREES.playbook({ ...base, playbooks: [{ session: 's1', title: 'Placing an order', steps, at: 1 }] }, index);
-    expect(book.label).toBe('Placing an order');
-    expect(book.children).toMatchObject([
-        { label: '1  The order', description: 'Order', tooltip: 'Stored here', icon: 'check' },
-        { label: '2  Its lifecycle', icon: 'play', run: { type: 'action', action: { type: 'step', session: 's1', step: 1 } } }
+test('a project lists its views, then its modules split by level down to the members', () => {
+    const tree = projectTree('/p', index);
+    expect(tree.slice(0, 3).map(n => [n.label, n.run])).toEqual([
+        ['Levels', { type: 'action', action: { type: 'show', view: 'levels' } }],
+        ['Use cases', { type: 'action', action: { type: 'show', view: 'usecases' } }],
+        ['Screens', { type: 'action', action: { type: 'show', view: 'screens' } }]
     ]);
-    expect(PANEL_TREES.playbook(base, index)).toEqual([]);
+    const sales = tree.find(n => n.label === 'sales')!;
+    expect(sales.run).toEqual({ type: 'action', action: { type: 'reveal', qn: 'sales' } });
+    expect(sales.children!.map(n => n.label.slice(0, 2))).toEqual(expect.arrayContaining(['L1', 'L2', 'L3']));
+    const domain = sales.children!.find(n => n.label === 'L1 Domain')!;
+    expect(domain.run).toBeUndefined();
+    const order = domain.children!.find(n => n.label === 'Order')!;
+    expect(order).toMatchObject({ description: 'entity', run: { type: 'action', action: { type: 'reveal', qn: 'sales.Order' } } });
+    const status = order.children!.find(n => n.tooltip === 'sales.Order.status')!;
+    expect(status.label).toMatch(/^status: /);
+    expect(status.run).toEqual({ type: 'action', action: { type: 'reveal', qn: 'sales.Order.status' } });
+    // every declaration of the module stands in exactly one group
+    const listed = sales.children!.flatMap(group => group.children!.map(n => n.tooltip));
+    expect(listed.sort()).toEqual(index.children('sales').filter(n => n.kind !== 'Module').map(n => n.qn).sort());
+    expect(projectTree('/p', undefined)).toHaveLength(3);
 });
 
-test("the inspector shows an element's annotation as a row of its own", () => {
-    const tree = PANEL_TREES.inspector({ ...base, selected: 'sales.Cancel' }, index);
-    expect(tree[1]).toMatchObject({ description: 'does', label: 'Tells the customer by email why the order was cancelled' });
+test('the filters list every property with its values, ticked as the view settings say', () => {
+    const tree = filterTree(base, index);
+    expect(tree.map(n => n.label)).toEqual(['Relevance', 'L1 Domain', 'L2 Behavior', 'L3 Application', 'L4 Interfaces', 'L5 Access']);
+    expect(tree[0].children!.filter(n => n.checked).map(n => n.label)).toEqual(['Core']);
+    expect(tree[0].children![1].run).toEqual({ type: 'action', action: { type: 'filter', relevance: 'supporting' } });
+    const kinds = tree[1].children!;
+    expect(kinds.map(n => [n.label, n.checked])).toEqual([['entity', true], ['value', true], ['enum', false]]);
+    expect(kinds[0].run).toEqual({ type: 'action', action: { type: 'filter', hidden: ['Enum', 'Entity'] } });
+    expect(kinds[2].run).toEqual({ type: 'action', action: { type: 'filter', hidden: [] } });
 });

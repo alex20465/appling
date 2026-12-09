@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { annotationOf } from '@appling/lang/layers';
 import { Simulator, type Access, type Verdict } from '@appling/model/simulator';
 import type { ElementChange } from '@appling/model/diff';
-import { abilities, actionSummary, entityActions, kindLabel, LAYER_LABELS, memberText, policyText, relations, titleOf, type Ability, type GraphIndex } from '@appling/viz/views';
+import { abilities, actionSummary, entityActions, kindLabel, LAYER_LABELS, memberParts, policyText, relations, titleOf, type Ability, type GraphIndex } from '@appling/viz/views';
 
 interface InspectorProps {
     index: GraphIndex;
@@ -25,7 +25,7 @@ export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, 
     const node = index.nodes.get(qn);
     if (!node) return null;
 
-    const link = (target: string, text = target) => <button className={target === linked ? 'link linked' : 'link'} aria-current={target === linked || undefined} onClick={() => onSelect(target)}>{text}</button>;
+    const link = (target: string, text: React.ReactNode = target) => <button className={target === linked ? 'link linked' : 'link'} aria-current={target === linked || undefined} onClick={() => onSelect(target)}>{text}</button>;
     const note = annotationOf(node);
     const title = titleOf(node);
 
@@ -44,6 +44,15 @@ export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, 
                     {change.status}{change.was && ` from ${change.was}`}{change.status === 'changed' && change.props.length > 0 && ` · ${change.props.join(', ')}`}
                 </p>
             )}
+            <Section title="Members" className="members" items={index.children(node.qn).map(c => {
+                const { name, type, modifiers } = memberParts(c, index);
+                return (
+                    <li key={c.qn}>
+                        {link(c.qn, <><b>{name}</b>{type && <span className="member-type">: {type}</span>}{modifiers.map(m => <i key={m}> {m}</i>)}</>)}
+                        <span className="muted">{kindLabel(c.kind)}</span>
+                    </li>
+                );
+            })} />
             {typeof node.props.describe === 'string' && <Note title="Describe" text={node.props.describe} />}
             {note && <Note title={note.keyword} text={note.text} hint="for the code: the model does not state it" />}
             {node.kind === 'Action' && <WhatItDoes index={index} qn={node.qn} link={link} />}
@@ -52,7 +61,6 @@ export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, 
                 <li key={a.qn}>{link(a.qn)} <span className="muted">{[a.creates ? 'creates' : '', ...a.transitions].filter(Boolean).join(', ')}</span></li>
             ))} />}
             <Behavior index={index} qn={node.qn} kind={node.kind} link={link} />
-            <Section title="Members" items={index.children(node.qn).map(c => <li key={c.qn}>{link(c.qn, memberText(c, index))} <span className="muted">{kindLabel(c.kind)}</span></li>)} />
             <Relations title="Used by" index={index} qn={node.qn} direction="usedBy" link={link} />
             <Relations title="Uses" index={index} qn={node.qn} direction="uses" link={link} />
             </div>
@@ -160,6 +168,6 @@ function Note({ title, text, hint }: { title: string, text: string, hint?: strin
     return <section className="note"><h3>{title}{hint && <span className="muted"> {hint}</span>}</h3><p>{text}</p></section>;
 }
 
-function Section({ title, items }: { title: string, items: React.ReactNode[] }) {
-    return items.length ? <section><h3>{title} <span className="count">{items.length}</span></h3><ul>{items}</ul></section> : null;
+function Section({ title, items, className }: { title: string, items: React.ReactNode[], className?: string }) {
+    return items.length ? <section className={className}><h3>{title} <span className="count">{items.length}</span></h3><ul>{items}</ul></section> : null;
 }

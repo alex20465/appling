@@ -18,8 +18,8 @@ export interface HostHooks {
     /** The host asked to show an element, such as from its code (the Appling extension's CodeLens). */
     onCodeElement?(callback: (qn: string) => void): void;
     /**
-     * The host draws the side panels itself (`shared/panels.ts`): the client draws no inspector, sends what the panels
-     * show after every change, does what they ask and asks the host to show one (`showPanel`).
+     * The host draws side panels itself (`shared/panels.ts`): the client sends what they show after every change, does
+     * what they ask and asks the host to show one (`showPanel`).
      */
     panels?(state: PanelState): void;
     onPanelAction?(callback: (action: PanelAction) => void): void;

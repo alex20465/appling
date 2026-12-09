@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
-import { MemorySessionStore, type AppHost } from '@appling/ai';
 import { startInspectProcess, type CodeMarks, type InspectProcess } from '@appling/inspect/process';
 import {
     commands, env, EventEmitter, ThemeIcon, TreeItem, TreeItemCollapsibleState, Uri, ViewColumn, window, workspace,
@@ -10,7 +9,9 @@ import { openDiff, revealOffsets } from './editor.js';
 import { clientUrl, panelAction, panelHtml } from './frame.js';
 import type { ImplementationState } from './implementation.js';
 import { ImplementationView } from './implementation-view.js';
-import { Panels } from './panels.js';
+import { Panels, treeItem } from './panels.js';
+import { projectTree, type PanelNode, type Run } from './panel-trees.js';
+import { GraphIndex } from '@appling/viz/views';
 import type { PanelAction } from '@appling/inspect/panels';
 import { projectOf, projectRoots } from './projects.js';
 
@@ -23,7 +24,8 @@ interface Project {
     /** Set while the server starts or after it failed. */
     starting?: Promise<InspectProcess>;
     error?: string;
-    modules: string[];
+    /** The model, once the server has it: the Projects view lists it. */
+    index?: GraphIndex;
     errors?: number;
     marks?: CodeMarks;
     /** Whether it has an `appling.config.json`, which `appling init` writes; without one the extension suggests init. */
@@ -33,30 +35,20 @@ interface Project {
 /** The projects whose init suggestion was declined for good, in the workspace state. */
 const DECLINED = 'appling.initDeclined';
 
-/** What the workbench needs from the agent sessions. */
-export interface AgentHost {
-    focus(session: string): boolean;
-    tabs(): { id: string, title: string, kind: string, repo?: string, active?: boolean }[];
-}
-
 /**
  * Appling in a VS Code window: the Appling projects of the workspace,
- * one inspect server per project (`@appling/inspect`, sharing one session store), the
- * Projects view with each project's modules, the inspector tab per project (the inspector client in a webview, without its own
+ * one inspect server per project (`@appling/inspect`), the
+ * Projects view with each project's views and model, the inspector tab per project (the inspector client in a webview, without its own
  * source pane), the jump from a `.appling` editor into the inspector, the implementation marks and code links in the
  * editor, and `Initialize Appling` (`appling init` in a terminal).
  */
 export class Workbench implements Disposable {
-    readonly store = new MemorySessionStore();
-    readonly workspaceId = workspaceId();
     private readonly projects = new Map<string, Project>();
     private readonly panels = new Map<string, WebviewPanel>();
     private readonly changed = new EventEmitter<void>();
     private readonly disposables: Disposable[] = [];
     private readonly implementation: ImplementationView;
     private readonly sidePanels: Panels;
-    private agents?: AgentHost;
-    private active?: string;
     /** A folder `appling init` runs in: its inspector opens once it is a project. */
     private initializing?: string;
 
@@ -74,26 +66,18 @@ export class Workbench implements Disposable {
             workspace.onDidChangeWorkspaceFolders(() => void this.refresh()),
             window.registerTreeDataProvider('appling.projects', new ProjectsTree(this)),
             commands.registerCommand('appling.openInspect', (root?: string, qn?: string) => this.openInspect(root, qn)),
+            commands.registerCommand('appling.project.run', (root: string, run: Run) => { if (run.type === 'action') void this.show(root, { type: 'panel', action: run.action }); }),
+            commands.registerCommand('appling.search', () => this.search()),
             commands.registerCommand('appling.showInInspect', (uri?: Uri) => this.showInInspect(uri)),
             commands.registerCommand('appling.init', (target?: string | Project) => this.init(target)),
             commands.registerCommand('appling.refresh', () => this.refresh())
         );
     }
 
-    /** The agent sessions, for the inspector's jumps to a session and their inspector context. */
-    attach(agents: AgentHost): void {
-        this.agents = agents;
-    }
-
     readonly onDidChange = this.changed.event;
 
     list(): Project[] {
         return [...this.projects.values()].sort((a, b) => a.root.localeCompare(b.root));
-    }
-
-    /** The MCP endpoint of a project's inspect server, while it runs. */
-    mcp(root: string): string | undefined {
-        return this.projects.get(root)?.ide?.mcp;
     }
 
     roots(): string[] {
@@ -113,7 +97,7 @@ export class Workbench implements Disposable {
             this.panels.get(root)?.dispose();
         }
         for (const root of roots) {
-            if (!this.projects.has(root)) this.projects.set(root, { root, modules: [] });
+            if (!this.projects.has(root)) this.projects.set(root, { root });
             this.projects.get(root)!.setUp = configs.some(config => dirname(config.fsPath) === root);
         }
         commands.executeCommand('setContext', 'appling.projects', this.projects.size);
@@ -124,7 +108,7 @@ export class Workbench implements Disposable {
             this.initializing = undefined;
         }
         this.updateMarks();
-        // the servers start meanwhile; each one fills its project's modules in the view
+        // the servers start meanwhile; each one fills its project's model in the view
         for (const root of roots) this.server(root).catch(() => undefined);
     }
 
@@ -138,7 +122,6 @@ export class Workbench implements Disposable {
             // VS Code's own binary runs as Node, as for its language servers
             env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
             main: this.context.asAbsolutePath(join('out', 'inspect', 'out', 'server', 'main.js')),
-            sessions: this.store, host: this.host(),
             onStatus: status => {
                 if (status.errors === undefined) return;
                 project.errors = status.errors;
@@ -176,6 +159,11 @@ export class Workbench implements Disposable {
         if (root) await this.show(root, qn ? { type: 'element', qn } : undefined);
     }
 
+    /** The search shortcut in an inspector tab puts the cursor into the inspector's search field, which finds every element. */
+    private search(): void {
+        for (const panel of this.panels.values()) if (panel.active) void panel.webview.postMessage({ type: 'panel', action: { type: 'search' } } satisfies FrameEvent);
+    }
+
     /** From a `.appling` editor into the inspector: the element at the cursor is selected there. */
     async showInInspect(uri?: Uri): Promise<void> {
         const editor = window.activeTextEditor;
@@ -208,12 +196,9 @@ export class Workbench implements Disposable {
         panel.iconPath = Uri.file(this.context.asAbsolutePath(join('out', 'appling-icon.svg')));
         panel.webview.html = panelHtml(clientUrl(origin), randomBytes(16).toString('base64'));
         this.panels.set(root, panel);
-        this.active = root;
         this.sidePanels.activate(root);
         panel.onDidChangeViewState(() => {
-            if (!panel.active) return;
-            this.active = root;
-            this.sidePanels.activate(root);
+            if (panel.active) this.sidePanels.activate(root);
         });
         panel.onDidDispose(() => {
             this.panels.delete(root);
@@ -230,7 +215,6 @@ export class Workbench implements Disposable {
         try {
             if (action.type === 'source') await revealOffsets(Uri.file(action.path), action.start, action.end, ViewColumn.Beside);
             else if (action.type === 'diff') await openDiff(action.path, action.before, action.rev, action.line, ViewColumn.Beside);
-            else if (action.type === 'focusSession') this.agents?.focus(action.session);
             else if (action.type === 'panels') this.sidePanels.update(root, action.state);
             else this.sidePanels.show(action.name);
         } catch (error) {
@@ -258,21 +242,13 @@ export class Workbench implements Disposable {
     private async loadModules(project: Project): Promise<void> {
         if (!project.ide) return;
         try {
-            const snapshot = await (await fetch(`${project.ide.url}/api/snapshot`)).json() as { graph: { nodes: { qn: string, kind: string }[] }, errors: unknown[] };
-            project.modules = snapshot.graph.nodes.filter(n => n.kind === 'Module').map(n => n.qn).sort();
+            const snapshot = await (await fetch(`${project.ide.url}/api/snapshot`)).json() as { graph: GraphIndex['graph'], errors: unknown[] };
+            project.index = new GraphIndex(snapshot.graph);
             project.errors = snapshot.errors.length;
         } catch {
             // the server ended meanwhile; onExit reports it
         }
         this.changed.fire();
-    }
-
-    /** The inspector context VS Code adds for the sessions: the workspace, the project shown and the agent terminals. */
-    private host(): AppHost {
-        return {
-            context: async () => ({ workspace: this.workspaceId, activeRepo: this.active, tabs: this.agents?.tabs() ?? [] }),
-            act: async (session, action) => action.action === 'focus' ? this.agents?.focus(session.id) ?? false : false
-        };
     }
 
     private async pickProject(): Promise<string | undefined> {
@@ -327,27 +303,28 @@ export class Workbench implements Disposable {
     }
 }
 
-/** The Projects view: each project with its modules; a click opens the inspector tab there. */
-class ProjectsTree implements TreeDataProvider<Project | { project: Project, qn: string }> {
+/** A node of a project's tree (`projectTree`) with the project it belongs to. */
+interface ProjectNode { project: Project, node: PanelNode }
+
+/**
+ * The Projects view: each project with the views of its model (Levels, Use cases, Screens) and its modules, which
+ * unfold by level down to every member. A click opens the inspector tab there, with that view or element shown.
+ */
+class ProjectsTree implements TreeDataProvider<Project | ProjectNode> {
     readonly onDidChangeTreeData;
 
     constructor(private readonly workbench: Workbench) {
         this.onDidChangeTreeData = workbench.onDidChange;
     }
 
-    getChildren(element?: Project | { project: Project, qn: string }) {
+    getChildren(element?: Project | ProjectNode): (Project | ProjectNode)[] {
         if (!element) return this.workbench.list();
-        return 'root' in element ? element.modules.map(qn => ({ project: element, qn })) : [];
+        const [project, nodes] = 'root' in element ? [element, projectTree(element.root, element.index)] : [element.project, element.node.children ?? []];
+        return nodes.map(node => ({ project, node }));
     }
 
-    getTreeItem(element: Project | { project: Project, qn: string }): TreeItem {
-        if ('qn' in element) {
-            const item = new TreeItem(element.qn, TreeItemCollapsibleState.None);
-            item.iconPath = new ThemeIcon('symbol-namespace');
-            item.command = { command: 'appling.openInspect', title: 'Open in the Appling inspector', arguments: [element.project.root, element.qn] };
-            item.contextValue = 'module';
-            return item;
-        }
+    getTreeItem(element: Project | ProjectNode): TreeItem {
+        if ('node' in element) return treeItem(element.node, 'appling.project.run', element.project.root);
         const item = new TreeItem(basename(element.root), TreeItemCollapsibleState.Expanded);
         item.id = element.root;
         item.tooltip = element.error ?? element.root;
@@ -357,11 +334,4 @@ class ProjectsTree implements TreeDataProvider<Project | { project: Project, qn:
         item.contextValue = element.setUp ? 'project' : 'project new';
         return item;
     }
-}
-
-/** The workspace the sessions belong to: the `.code-workspace` file, else the first folder. */
-function workspaceId(): string | undefined {
-    const file = workspace.workspaceFile;
-    if (file?.scheme === 'file') return file.fsPath;
-    return workspace.workspaceFolders?.find(f => f.uri.scheme === 'file')?.uri.fsPath;
 }
