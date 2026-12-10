@@ -1,0 +1,31 @@
+---
+import { GITHUB_URL } from "../links";
+
+const modules = [
+  { name: "sales", title: "Orders from draft to paid", text: "An Order entity, the OrderFlow machine, the PlaceOrder and Cancel actions, a Checkout use case and the pages on top.", kinds: ["entity", "machine", "usecase", "page"] },
+  { name: "crm", title: "Accounts, leads and clerks", text: "Account and Lead entities with the LeadFlow machine, a Clerk role and a Company tenant. The sales module reaches it across the module boundary.", kinds: ["entity", "machine", "role", "tenant"] },
+];
+---
+
+<section id="showcase" class="mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] py-20">
+  <div class="flex flex-wrap items-start gap-x-14 gap-y-10">
+    <div class="reveal flex flex-[1_1_280px] flex-col items-start gap-4">
+      <span class="eyebrow">Examples</span>
+      <h2 class="text-h1 text-leaf">Models to start from</h2>
+      <p class="text-ink-soft">The example model in the repository, module by module. Open it on the canvas, or read its source.</p>
+      <a href={`${GITHUB_URL}/tree/main/examples`} class="mt-2 inline-flex min-h-[46px] items-center rounded-sm border border-line-strong px-5 text-[15px] font-semibold text-ink no-underline hover:bg-surface-raised hover:text-ink">Browse models on GitHub</a>
+    </div>
+    <div class="cells reveal flex-[999_1_560px] grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))]">
+      {modules.map((module) => (
+        <article class="flex flex-col items-start gap-2.5 p-6">
+          <span class="tag text-ink-muted">module {module.name}</span>
+          <h3 class="text-h3">{module.title}</h3>
+          <p class="text-[15px] text-ink-soft">{module.text}</p>
+          <div class="mt-auto flex flex-wrap gap-1.5 pt-2">
+            {module.kinds.map((kind) => <span class="rounded-full border border-line px-2.5 py-[3px] font-mono text-[11.5px] leading-4 font-medium text-ink-muted">{kind}</span>)}
+          </div>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

@@ -94,6 +94,32 @@
   letter-spacing: -0.02em;
 }
 
+@utility text-h3 {
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+@utility tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* A grid whose cells are divided by hairlines, whatever number of columns it wraps into */
+@utility cells {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  & > * { box-shadow: 1px 0 0 0 var(--color-line), 0 1px 0 0 var(--color-line); }
+}
+
 @utility text-code {
   font-family: var(--font-mono);
   font-size: 13px;
@@ -109,43 +135,17 @@
 @layer components {
   .intro { animation: introrise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .sprout { animation: logosprout 900ms cubic-bezier(0.3, 0.8, 0.3, 1.2) both; transform-origin: 50% 100%; }
-  .kw { color: var(--color-sprout); } .ty { color: var(--color-ink); } .va { color: var(--color-leaf); } .st { color: var(--color-ink-soft); } .pu { color: var(--color-ink-muted); }
 
   .sr { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .draw { stroke-dasharray: 1; animation: draw 1.2s ease-out both; }
-  .leafp { transform-box: fill-box; transform-origin: 0% 50%; animation: pop .6s cubic-bezier(.3,1.5,.5,1) both; }
-  .ref { stroke-dasharray: 4 8; animation: flow 1.6s linear infinite, fadein 1s ease 2.4s both; }
-  .flutter { transform-box: fill-box; transform-origin: 0% 50%; animation: flutter 3.2s ease-in-out infinite alternate; }
-  .ring { transform-box: fill-box; transform-origin: center; animation: pulse 2.8s ease-out infinite; }
   .appear { animation: fadein .8s ease both; }
-  .growring { transform-box: fill-box; transform-origin: center; animation: grow 6s ease-out infinite; }
-  .pollen { animation: rise 6s ease-in infinite; }
+  .ping { animation: ping 2.4s ease-out infinite; }
+  .marquee { container-type: inline-size; overflow: hidden; mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent); }
+  .track { display: flex; gap: 12px; width: max-content; animation: slide 44s ease-in-out infinite alternate; }
+  .track.reverse { animation-direction: alternate-reverse; }
+  .marquee:hover .track { animation-play-state: paused; }
   .eyes { transition: transform .2s ease-out; }
-  .drift { animation: drift 5.5s ease-in-out infinite alternate; }
   .wink { transform-box: fill-box; transform-origin: center; animation: wink 5s ease-in-out infinite; }
-  .chip { animation: fadein .6s ease both, floaty 3.4s ease-in-out infinite alternate; }
 
-  .tier { animation: drop .8s cubic-bezier(.2,.9,.3,1.15) both; }
-  .lift { transition: transform .35s ease; }
-  .lift:hover, .lift.on { transform: translateY(-14px); }
-  .f-top { filter: brightness(1.22); }
-  .f-right { filter: brightness(.78); }
-  .facetxt { text-anchor: middle; dominant-baseline: central; font-family: var(--font-mono); font-weight: 600; font-size: 18px; }
-  .legend { transition: background .2s cubic-bezier(.23,1,.32,1), transform .2s cubic-bezier(.23,1,.32,1); }
-  .legend.on { background: var(--color-surface-raised); transform: translateX(6px); }
-
-  .flowline { stroke-dasharray: 4 6; animation: flow 1s linear infinite; }
-  /* How it works: one 10s cycle, every step offset by its --d, every part inside it by its --o */
-  .stage { --off-line: var(--color-line); --off-bg: var(--color-surface-raised); border-color: var(--off-line); background-color: var(--off-bg); animation: stagelit 10s ease infinite backwards; animation-delay: var(--d); }
-  .tline { animation: typeline 10s steps(14) infinite backwards; animation-delay: calc(var(--d) + var(--o)); }
-  .popin { transform-box: fill-box; transform-origin: center; animation: popin 10s cubic-bezier(.3,1.5,.5,1) infinite backwards; animation-delay: calc(var(--d) + var(--o)); }
-  .drawloop { stroke-dasharray: 1; animation: drawloop 10s ease-out infinite backwards; animation-delay: calc(var(--d) + var(--o)); }
-  .hop { animation: hop 10s ease-in-out infinite backwards; }
-  .backloop { animation: backloop 10s ease infinite; }
-  .writeback { opacity: 0; translate: -50% -50%; animation: writeback 10s linear infinite; }
-  .backlabel { animation: backlabel 10s ease infinite; }
-  .step { transition: transform .2s cubic-bezier(.23,1,.32,1); }
-  .step:hover { transform: translateY(-2px); }
   .type { animation: typing 1.1s steps(32) both; }
   .cursor { display: inline-block; width: 9px; height: 18px; margin-left: 4px; vertical-align: -3px; background: var(--color-leaf); animation: blink 1s steps(1) infinite; }
 
@@ -190,6 +190,10 @@
   .speech { opacity: 0; scale: .6; transform-origin: calc(100% - var(--w) * .41) 100%; transition: opacity .2s ease, scale .2s ease; }
   .menu:popover-open .speech { opacity: 1; scale: 1; transition: opacity .3s ease 1s, scale .5s cubic-bezier(.3,1.6,.5,1) 1s; }
 
+  @supports (animation-timeline: view()) {
+    .reveal { animation: introrise linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+  }
+
   @starting-style {
     .menu:popover-open { clip-path: circle(0 at var(--origin)); }
     .menu:popover-open .bars span { translate: none; rotate: none; opacity: 1; }
@@ -199,56 +203,28 @@
     .menu:popover-open .speech { opacity: 0; scale: .6; }
   }
 
-  @supports (animation-timeline: view()) {
-    .tier { animation-timeline: view(); animation-range: entry 0% cover 40%; }
-  }
 }
 
 @keyframes introrise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 @keyframes logosprout { 0% { opacity: 0; transform: scale(0.3) rotate(-12deg); } 65% { opacity: 1; transform: scale(1.1) rotate(3deg); } 100% { opacity: 1; transform: none; } }
-@keyframes flutter { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
-@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes pop { 0% { transform: scale(0); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
-@keyframes pulse { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(2.8); opacity: 0; } }
-@keyframes flow { to { stroke-dashoffset: -24; } }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 var(--color-leaf-line); } 70%, 100% { box-shadow: 0 0 0 8px transparent; } }
+@keyframes slide { to { transform: translateX(min(0px, calc(100cqw - 100%))); } }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
-@keyframes grow { 0% { transform: scale(.7); opacity: .6; } 100% { transform: scale(1.2); opacity: 0; } }
-@keyframes rise { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-120px); opacity: 0; } }
-@keyframes floaty { from { transform: translateY(0); } to { transform: translateY(-8px); } }
-@keyframes drop { 0% { transform: translateY(-90px); opacity: 0; } 60% { opacity: 1; } 100% { transform: translateY(0); opacity: 1; } }
-@keyframes stagelit {
-  0%, 24%, 100% { border-color: var(--off-line); background-color: var(--off-bg); translate: 0 0; box-shadow: none; }
-  3%, 19% { border-color: var(--color-leaf); background-color: var(--color-leaf-soft); translate: 0 -4px; box-shadow: 0 14px 36px -16px #5cbf6380; }
-}
-@keyframes typeline { 0% { clip-path: inset(0 100% 0 0); } 6%, 97% { clip-path: inset(0); } 100% { clip-path: inset(0 100% 0 0); } }
-@keyframes popin { 0% { scale: 0; opacity: 0; } 4%, 97% { scale: 1; opacity: 1; } 100% { scale: 0; opacity: 0; } }
-@keyframes drawloop { 0% { stroke-dashoffset: 1; } 6%, 97% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 1; } }
-@keyframes hop { 0% { translate: 0 0; opacity: 0; } 1% { opacity: 1; } 6% { translate: 46px 0; opacity: 1; } 7%, 100% { translate: 46px 0; opacity: 0; } }
-@keyframes backloop { 0%, 80%, 100% { border-color: var(--color-line-strong); } 84%, 96% { border-color: var(--color-leaf); } }
-@keyframes writeback {
-  0%, 80% { left: 100%; top: 0; opacity: 0; }
-  81%, 99% { opacity: 1; }
-  84% { left: 100%; top: 100%; }
-  96% { left: 0; top: 100%; }
-  99% { left: 0; top: 0; }
-  100% { left: 0; top: 0; opacity: 0; }
-}
-@keyframes backlabel { 0%, 82%, 100% { color: var(--color-ink-muted); } 86%, 96% { color: var(--color-leaf); } }
 @keyframes typing { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes blink { 50% { opacity: 0; } }
-@keyframes drift { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-26px) rotate(3deg); } }
 @keyframes conveyor { to { background-position: 19.8px 0; } }
 @keyframes peekup { from { transform: translateY(120px); } to { transform: none; } }
 @keyframes wink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .draw { stroke-dashoffset: 0; }
-  .leafp { transform: none; }
   .type { clip-path: none; }
+  .marquee { overflow-x: auto; }
 }
 
 html:has(.menu:popover-open) { overflow: hidden; }
+/* Anchors land below the landing page's sticky header */
+html:has(header.sticky) { scroll-behavior: smooth; scroll-padding-top: 76px; }
 
 /* Documentation, unlayered so it wins over the typography plugin's utilities: its colors from the tokens, plus alerts and model graphs */
 .docs-prose {

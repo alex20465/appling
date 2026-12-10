@@ -1,0 +1,62 @@
+---
+import SectionHead from "./SectionHead.astro";
+
+// Views of the inspector demo, each addressed by its route: the selection opens the inspector drawer, `diagrams` the state diagram beside it
+const views = [
+  { title: "The Order entity on the canvas with its inspector", route: "#/levels?select=sales.Order" },
+  { title: "The OrderFlow machine with its state diagram", route: "#/levels?select=sales.OrderFlow&diagrams=[0]", phone: true },
+];
+---
+
+<section id="canvas" class="reveal mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] pt-14 pb-20">
+  <SectionHead eyebrow="The canvas" href="/inspect/" link="Open the full demo ↗" external />
+  <dialog data-zoom aria-label="The inspector on the example models" class="canvas-frame relative mt-5 flex w-auto max-w-none flex-col overflow-hidden rounded-md border border-line bg-surface p-0 text-ink">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-line bg-surface-raised px-4 py-2.5 font-mono text-xs leading-[18px] text-ink-muted">
+      <span><span class="text-ink">examples</span> · modules sales, crm</span>
+      <span class="flex items-center gap-3">
+        <span>read only</span>
+        <button type="button" data-zoom-close class="zoom-close tag relative z-10 min-h-9 cursor-pointer rounded-[6px] border border-line px-2.5 text-ink-muted hover:border-line-strong hover:text-ink">Close</button>
+      </span>
+    </div>
+    {views.map((view) => (
+      <div data-shot inert class:list={["shot", view.phone && "border-t border-line md:hidden"]}>
+        <iframe src={`/inspect/${view.route}`} title={view.title} loading="lazy" tabindex="-1"></iframe>
+      </div>
+    ))}
+    <button type="button" data-zoom-open aria-label="Open the inspector in full screen" class="zoom-open group absolute inset-0 cursor-zoom-in max-md:hidden">
+      <span class="tag absolute bottom-3 left-3 rounded-[6px] border border-line bg-surface-elevated px-2.5 py-1.5 text-ink-muted transition-colors group-hover:border-leaf group-hover:text-ink">Click to explore in full screen</span>
+    </button>
+  </dialog>
+  <p class="mt-4 max-w-[720px] text-[14.5px] leading-[1.6] text-ink-muted">The real inspector, running on the example models of the repository. A selected element shows what is associated with it and what can happen to it. The inspector never edits: the text is the source.</p>
+</section>
+
+<script>
+  // The frame is a dialog that stands in the page: opened as a modal it fills the viewport without its views loading anew
+  const frame = document.querySelector<HTMLDialogElement>("[data-zoom]")!;
+  frame.querySelector("[data-zoom-open]")!.addEventListener("click", () => {
+    shots[0].inert = false;
+    frame.showModal();
+  });
+  // a still view is inert: the inspector inside may not take the focus, which would scroll the page to it
+  frame.addEventListener("close", () => (shots[0].inert = true));
+  frame.querySelector("[data-zoom-close]")!.addEventListener("click", () => frame.close());
+
+  // A shot draws the inspector at its fixed size and scales it to the width it has
+  const fit = new ResizeObserver((entries) => {
+    for (const { target } of entries) (target as HTMLElement).style.setProperty("--k", String(target.clientWidth / Number(getComputedStyle(target).getPropertyValue("--w"))));
+  });
+  const shots = [...frame.querySelectorAll<HTMLElement>("[data-shot]")];
+  shots.forEach((shot) => fit.observe(shot));
+</script>
+
+<style is:global>
+  /* In the page the inspector is a still picture of itself at a fixed size; opened it fills the viewport and is the real thing */
+  .shot { --w: 1040; --h: 660; aspect-ratio: var(--w) / var(--h); overflow: hidden; }
+  .shot iframe { display: block; width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); border: 0; transform: scale(var(--k, 1)); transform-origin: 0 0; pointer-events: none; }
+  @media (min-width: 48rem) { .shot { --w: 1440; --h: 760; } }
+  .canvas-frame:not(:modal) .zoom-close, .canvas-frame:modal .zoom-open { display: none; }
+  .canvas-frame:modal { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .canvas-frame:modal .shot { flex: 1; aspect-ratio: auto; }
+  .canvas-frame:modal .shot iframe { width: 100%; height: 100%; transform: none; pointer-events: auto; }
+  html:has(.canvas-frame:modal) { overflow: hidden; }
+</style>

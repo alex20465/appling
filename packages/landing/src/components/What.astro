@@ -1,0 +1,58 @@
+---
+import CodeExample from "./CodeExample.astro";
+import SectionHead from "./SectionHead.astro";
+
+const points = [
+  { title: "One validated model", text: "Every build checks references, types, layer rules, exports and migrations. An agent's edit is validated before it lands, so the model never holds an error nobody wrote by hand." },
+  { title: "See it before any code exists", text: "A read only inspector draws the model on a canvas, in the browser or in VS Code, with live marks of every change and a task board of the agent's work." },
+  { title: "Generated code, so your AI writes less", text: "Generators write a draft Django or Ash project, or the domain and behavior as Go packages or a Rust crate, without any AI call. What a generator cannot write becomes a task in a registry." },
+];
+
+const columns = ["A coding agent on a prompt", "A coding agent on an Appling model"];
+
+const rows = [
+  ["Source of truth", "The chat history and whatever code exists so far", "Plain text .appling files, parsed and linked into one model"],
+  ["An agent's edit", "Lands as written; errors show up later", "Validated before it lands: references, types, layer rules, exports"],
+  ["Seeing the design", "Read the diff and rebuild the picture in your head", "The inspector draws the model and marks every change live"],
+  ["Boilerplate", "The AI writes every file", "Generators write the Django, Ash, Go or Rust draft without one AI call"],
+  ["Repeatability", "A different result on every run", "The same result every time"],
+  ["After a release", "Renames and type changes are migrated by hand", "Recorded as migration steps that generated projects apply without losing data"],
+];
+---
+
+<section id="what" class="mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] py-20">
+  <SectionHead eyebrow="What is Appling" href="/docs/" link="Read the docs →" />
+  <h2 class="reveal mt-8 max-w-[760px] text-h1 text-balance">A language that describes a business application as one validated model</h2>
+  <p class="reveal mt-4 max-w-[640px] text-[17px] text-ink-soft">A team writes plain text .appling files. Appling parses and links them into one model, and every tool reads that model. People and AI coding agents both work on the text, so there is one place where the application is decided.</p>
+  <CodeExample />
+  <div class="cells reveal mt-10 grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))]">
+    {points.map((point, i) => (
+      <div class="flex flex-col gap-2.5 p-7">
+        <h3 class="flex items-baseline gap-3 text-h3">
+          <span class="font-mono text-[28px] leading-8 font-semibold text-rust">{String(i + 1).padStart(2, "0")}</span>{point.title}
+        </h3>
+        <p class="text-[15px] text-ink-soft">{point.text}</p>
+      </div>
+    ))}
+  </div>
+  <div class="reveal mt-12 overflow-hidden rounded-md border border-line">
+    <table class="w-full border-separate border-spacing-0 text-[15px] leading-[1.55] max-sm:block [&_tbody_tr:last-child>*]:sm:border-b-0 [&_tbody_tr:last-child>:last-child]:border-b-0">
+      <thead class="max-sm:hidden">
+        <tr class="bg-surface-raised text-left">
+          <td class="w-[22%] border-b border-line"></td>
+          {columns.map((column, i) => <th scope="col" class:list={["tag w-[39%] border-b border-l border-line px-5 py-3.5", i ? "text-leaf" : "text-ink-muted"]}>{column}</th>)}
+        </tr>
+      </thead>
+      <tbody class="max-sm:block">
+        {rows.map(([topic, ...cells]) => (
+          <tr class="align-top max-sm:block">
+            <th scope="row" class="border-b border-line px-5 py-4 text-left font-semibold max-sm:block max-sm:bg-surface-raised max-sm:py-3">{topic}</th>
+            {cells.map((cell, i) => (
+              <td data-label={columns[i]} class:list={["border-b border-line px-5 py-4 before:tag before:mb-1 before:block max-sm:block max-sm:before:content-[attr(data-label)] sm:border-l", i ? "bg-leaf-soft before:text-leaf" : "text-ink-muted"]}>{cell}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</section>

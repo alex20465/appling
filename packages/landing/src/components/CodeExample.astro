@@ -1,0 +1,37 @@
+---
+import { Code } from "astro:components";
+import sales from "../../../../examples/sales.appling?raw";
+import { applingLanguage, applingTheme } from "../markdown";
+
+// The code is cut out of the example model itself, declaration by declaration, so it cannot drift from it
+const lines = sales.split("\n");
+function declaration(head: string) {
+  const start = lines.findIndex((line) => line.startsWith(`  ${head}`));
+  if (start < 0) throw new Error(`examples/sales.appling has no "${head}"`);
+  const end = lines[start].endsWith("{") ? lines.indexOf("  }", start) : start;
+  return lines.slice(start, end + 1).map((line) => line.slice(2)).join("\n");
+}
+const excerpts = [
+  { id: "domain", label: "L1 Domain", heads: ["enum OrderStatus", "entity Order"] },
+  { id: "behavior", label: "L2 Behavior", heads: ["action PlaceOrder", "machine OrderFlow"] },
+  { id: "application", label: "L3 Application", heads: ["external Payments", "usecase Checkout"] },
+  { id: "interfaces", label: "L4 Interface", heads: ["interface rest PublicApi", "page Orders"] },
+].map((excerpt) => ({ ...excerpt, code: excerpt.heads.map(declaration).join("\n\n") }));
+---
+
+<div class="excerpts reveal mt-10 overflow-hidden rounded-md border border-line bg-surface-raised">
+  <div class="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-line px-3 py-2">
+    <span class="mr-auto px-1 font-mono text-xs leading-5 text-ink-muted">examples/sales.appling</span>
+    {excerpts.map((excerpt, i) => (
+      <label class="cursor-pointer rounded-sm px-3 py-1.5 font-mono text-xs leading-5 font-medium text-ink-muted hover:text-ink has-checked:bg-surface-elevated has-checked:text-rust has-focus-visible:outline-2 has-focus-visible:outline-leaf">
+        <input type="radio" name="excerpt" value={excerpt.id} checked={i === 0} class="sr-only" />{excerpt.label}
+      </label>
+    ))}
+  </div>
+  {excerpts.map((excerpt) => (
+    <div data-excerpt={excerpt.id} class="excerpt">
+      <Code code={excerpt.code} lang={applingLanguage} theme={applingTheme} />
+    </div>
+  ))}
+</div>
+<style is:global set:html={`.excerpt { display: none; } .excerpt pre { margin: 0; padding: 20px 24px; overflow-x: auto; background: none !important; font-size: 13px; line-height: 21px; font-variant-ligatures: none; } ${excerpts.map(({ id }) => `.excerpts:has([value="${id}"]:checked) [data-excerpt="${id}"]`).join(", ")} { display: block; }`}></style>

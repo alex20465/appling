@@ -1,0 +1,27 @@
+---
+import { GITHUB_URL, NPM_URL } from "../links";
+import { iconOf } from "@appling/viz/icons";
+import SectionHead from "./SectionHead.astro";
+
+const tiles = [
+  { name: "Docs", text: "Start here, the language, the tools and the reference", href: "/docs/", icon: "book-open-text" },
+  { name: "GitHub", text: "Source, issues and the example models", href: GITHUB_URL, icon: "git-branch" },
+  { name: "npm", text: "The @appling/cli package", href: NPM_URL, icon: "package" },
+  { name: "VS Code", text: "Install and use the inspector extension", href: "/docs/tools/vscode/", icon: "code-xml" },
+];
+---
+
+<section id="support" class="mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] py-20">
+  <SectionHead eyebrow="Support" href="/docs/contributing/development/" link="Contributing guide →" />
+  <div class="cells reveal mt-8 grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))]">
+    {tiles.map((tile) => (
+      <a href={tile.href} class="flex flex-col gap-3 p-6 text-ink no-underline transition-colors hover:bg-surface-raised hover:text-ink">
+        <span class="flex items-center gap-3">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="sr size-8 flex-none text-leaf" stroke="currentColor" stroke-width="1.75">{iconOf(tile.icon)!.map(([Tag, attributes]) => <Tag {...attributes} />)}</svg>
+          <span class="text-[19px] font-semibold">{tile.name}</span>
+        </span>
+        <span class="text-[14.5px] leading-[1.55] text-ink-muted">{tile.text}</span>
+      </a>
+    ))}
+  </div>
+</section>

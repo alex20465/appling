@@ -1,0 +1,64 @@
+---
+import SectionHead from "./SectionHead.astro";
+
+// The shares come from `node scripts/ci/codegen-coverage.mjs` over the examples and the constructs fixture
+const targets = [
+  { name: "Django", href: "/docs/codegen/django/", generated: 84, partial: 14 },
+  { name: "Ash", href: "/docs/codegen/ash/", generated: 77, partial: 12 },
+  { name: "Go", href: "/docs/codegen/go/", generated: 74, partial: 16 },
+  { name: "Rust", href: "/docs/codegen/rust/", generated: 74, partial: 16 },
+];
+
+const plan = [
+  ["(project)", "command: uv run django-admin startproject config ."],
+  ["sales.OrderStatus", "template: sales/enums.py"],
+  ["sales.Order", "template: sales/models.py"],
+  ["sales.Order", "template: sales/policies.py"],
+  ["sales.PublicApi", "template: sales/api.py"],
+  ["sales.Orders", "template: sales/pages.py"],
+  ["sales.OnlyOwnOrders", "template: sales/tests.py"],
+];
+---
+
+<section id="generate" class="mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] py-20">
+  <SectionHead eyebrow="Code generation" href="/docs/codegen/overview/" link="How generation works →" />
+  <div class="mt-8 flex flex-wrap items-start gap-x-14 gap-y-10">
+    <div class="reveal flex flex-[1_1_420px] flex-col gap-4">
+      <h2 class="text-h1 text-balance">About <span class="text-rust">80%</span> of the code, generated without an LLM</h2>
+      <p class="max-w-[560px] text-[17px] text-ink-soft">One command turns the model into a project for your framework. Plain templates write it: the same model gives the same code every time, with no prompt, no tokens and no waiting.</p>
+      <p class="max-w-[560px] text-[17px] text-ink-soft">What a template cannot write becomes a named task in a registry. Only that rest is left for you or your coding agent.</p>
+      <ul class="mt-2 flex flex-col gap-3">
+        {targets.map((target) => (
+          <li class="flex items-center gap-4">
+            <a href={target.href} class="w-16 flex-none font-mono text-[13px] font-semibold text-ink no-underline">{target.name}</a>
+            <span class="flex h-2.5 flex-1 overflow-hidden rounded-full bg-surface-elevated" role="img" aria-label={`${target.name}: ${target.generated}% generated, ${target.partial}% partly generated`}>
+              <span class="bg-leaf" style={`width: ${target.generated}%`}></span>
+              <span class="bg-leaf/35" style={`width: ${target.partial}%`}></span>
+            </span>
+            <span class="w-10 flex-none text-right font-mono text-[13px] text-ink-soft">{target.generated}%</span>
+          </li>
+        ))}
+      </ul>
+      <p class="tag flex flex-wrap gap-x-5 gap-y-1 text-ink-muted">
+        <span class="flex items-center gap-2"><span class="size-2 rounded-full bg-leaf"></span>generated in full</span>
+        <span class="flex items-center gap-2"><span class="size-2 rounded-full bg-leaf/35"></span>generated in part</span>
+        <span class="flex items-center gap-2"><span class="size-2 rounded-full bg-surface-elevated"></span>left to code</span>
+      </p>
+      <p class="text-[13px] text-ink-muted">Share of the model's elements, measured over the example models of the repository on every change.</p>
+    </div>
+    <div class="reveal min-w-0 flex-[1_1_420px] overflow-hidden rounded-md border border-line bg-surface-raised">
+      <div class="flex justify-between gap-4 border-b border-line px-4 py-2 font-mono text-xs leading-5 text-ink-muted">
+        <span>terminal</span>
+        <span class="text-leaf">no AI call</span>
+      </div>
+      <div class="flex flex-col gap-0.5 overflow-x-auto p-5 text-code whitespace-nowrap">
+        <span><span class="text-ink-muted">$</span> appling generate --plan examples</span>
+        <span class="text-ink-muted">@appling/codegen-django -&gt; build/shop</span>
+        {plan.map(([element, step]) => (
+          <span class="pl-4"><span class="text-leaf">{element}</span><span class="text-ink-muted">: {step}</span></span>
+        ))}
+        <span class="pl-4 text-ink-muted">...</span>
+      </div>
+    </div>
+  </div>
+</section>

@@ -31,11 +31,11 @@ Since Astro 5, processed `<script>` tags are not hoisted or bundled together; th
 
 ## Animation without a framework
 
-`motion` is declared in `package.json` but imported nowhere, and there is no UI framework integration (no `client:` directives). Animation is CSS keyframes in `global.css` plus hand written `requestAnimationFrame` scripts (Mascots scroll and eye tracking, Layers hover). The mobile menu uses the native Popover API with `@starting-style`. Source: `src/components/Mascots.astro`, `Header.astro`, `global.css`.
+`motion` is declared in `package.json` but imported nowhere, and there is no UI framework integration (no `client:` directives). Animation is CSS keyframes in `global.css` plus hand written `requestAnimationFrame` scripts (the hero text decode). The mobile menu uses the native Popover API with `@starting-style`. The hero background is the dithering shader of `@paper-design/shaders` (pinned, plain WebGL), mounted in `Hero.astro`. Source: `src/components/Hero.astro`, `Header.astro`, `global.css`.
 
 ## Mascots
 
-`bots.ts` holds each artwork's pixel size and eye positions `[x, y, r]`. The painted eyes were removed from the webp files; `Bot.astro` draws them as an SVG overlay so they follow the cursor or focus and wink. A new bot needs `public/appling-bot-<name>.webp` and an entry in `BOTS`. Source: `src/bots.ts`, `src/components/Bot.astro`.
+`bots.ts` holds each artwork's pixel size and eye positions `[x, y, r]`. The painted eyes were removed from the webp files; `Bot.astro` draws them as an SVG overlay so they wink. Only the consent dialog shows a bot. A new bot needs `public/appling-bot-<name>.webp` and an entry in `BOTS`. Source: `src/bots.ts`, `src/components/Bot.astro`.
 
 ## Consent and metadata
 

@@ -1,0 +1,12 @@
+---
+import { GITHUB_URL } from "../links";
+import SectionHead from "./SectionHead.astro";
+---
+
+<section id="about" class="mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] pt-20 pb-24">
+  <SectionHead eyebrow="Who is behind Appling" href={GITHUB_URL} link="View on GitHub ↗" />
+  <div class="reveal mt-8 flex flex-wrap gap-x-14 gap-y-6">
+    <h2 class="flex-[1_1_320px] text-h1 text-balance">An independent project, built in the open</h2>
+    <p class="flex-[1_1_480px] text-[17px] text-ink-soft">Appling is free and open source under the MIT license. It is built by Techthos and maintained by Alexandros Fotiadis. There is no pricing, no sign up and no sales contact: the language, the inspector and the generators are all in the repository.</p>
+  </div>
+</section>

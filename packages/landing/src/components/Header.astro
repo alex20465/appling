@@ -2,30 +2,34 @@
 import Bot from "./Bot.astro";
 import { GITHUB_URL, NPM_URL } from "../links";
 
+interface Props {
+  sticky?: boolean;
+}
+
 const sections = [
-  { href: "/#how", label: "How it works" },
-  { href: "/#example", label: "Inspector" },
-  { href: "/#vscode", label: "VS Code" },
-  { href: "/#tools", label: "Toolchain" },
+  { href: "/#start", label: "Install" },
+  { href: "/#canvas", label: "Overview" },
+  { href: "/#showcase", label: "Examples" },
+  { href: "/#support", label: "Support" },
   { href: "/docs/", label: "Docs" },
 ];
 const links = [...sections, { href: GITHUB_URL, label: "GitHub" }];
 
-const cta = "inline-flex min-h-11 items-center rounded-md bg-leaf px-4 font-mono text-[13px] leading-4 font-semibold text-on-leaf no-underline hover:bg-leaf-hover hover:text-on-leaf";
+const cta = "inline-flex min-h-11 items-center rounded-sm bg-leaf px-4 text-[14.5px] font-semibold text-on-leaf no-underline hover:bg-leaf-hover hover:text-on-leaf";
 const toggle = "burger inline-flex min-h-11 cursor-pointer items-center gap-3 font-mono text-[13px] leading-4 font-semibold text-ink-muted hover:text-ink";
 
 // The sprout artwork (474 x 560) has 17px of transparent space on its right and 85px on top: the menu bot's
 // right edge meets the content edge and its speech bubble floats just above the antenna.
 ---
 
-<header class="border-b border-line px-4">
+<header class:list={["z-30 border-b border-line bg-surface/88 px-4 backdrop-blur-md", Astro.props.sticky && "sticky top-0"]}>
   <nav aria-label="Main" class="mx-auto flex max-w-[1200px] items-center justify-between gap-4 py-3">
     <a href="/#top" class="flex items-center gap-2 text-ink no-underline">
       <img src="/appling-icon.svg" alt="" class="sprout size-7" />
       <span class="intro text-[17px] leading-6 font-semibold" style="animation-delay: 500ms">Appling</span>
     </a>
-    <div class="flex items-center gap-6 max-lg:hidden">
-      {links.map((link) => <a href={link.href} class="font-mono text-xs leading-[19px] font-medium text-ink-muted no-underline hover:text-ink">{link.label}</a>)}
+    <div class="flex items-center gap-1 max-lg:hidden">
+      {links.map((link) => <a href={link.href} class="inline-flex min-h-11 items-center px-3 text-[14.5px] font-medium text-ink-soft no-underline hover:text-ink">{link.label}</a>)}
       <a href="/#start" class={cta}>Get started</a>
     </div>
     <button type="button" popovertarget="menu" class={`${toggle} lg:hidden`}>Menu<span class="knob" aria-hidden="true"><span class="bars"><span></span><span></span><span></span></span></span></button>

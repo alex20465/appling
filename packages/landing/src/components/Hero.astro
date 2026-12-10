@@ -1,149 +1,133 @@
 ---
-// [x, y, rotate, scale, fill, vein, flutter delay, pop delay]
-const leaves = [
-  [178, 208, -170, 1.15, "#2e7d3a", "#a6dc5a", 0.53, 1.8],
-  [178, 208, -138, 1.35, "#5cbf63", "#1f6b2c", 1.06, 1.9],
-  [226, 144, -118, 1.0, "#1f6b2c", "#a6dc5a", 1.59, 2.0],
-  [282, 104, -100, 1.3, "#2e7d3a", "#a6dc5a", 2.12, 2.1],
-  [282, 104, -68, 1.6, "#5cbf63", "#1f6b2c", 0.15, 2.2],
-  [282, 104, -36, 1.2, "#1f6b2c", "#a6dc5a", 0.68, 2.3],
-  [372, 232, -42, 1.2, "#2e7d3a", "#a6dc5a", 1.21, 2.4],
-  [372, 232, -8, 1.4, "#5cbf63", "#1f6b2c", 1.74, 2.5],
-] as const;
-
-const seeds = [
-  [178, 208],
-  [226, 144],
-  [282, 104],
-  [372, 232],
+// The five layers as a pyramid of box drawing characters on a dot field, mirrored around its middle column: one row per line, coloured segment by segment. The two lowest layer colours are lifted, or their lines vanish on the surface
+const WIDTH = 65;
+const DOT = "var(--color-line)";
+const TIERS = [
+  ["L5 experience", "var(--color-rust)"],
+  ["L4 interface", "var(--color-amber)"],
+  ["L3 application", "var(--color-copper)"],
+  ["L2 behavior", "color-mix(in srgb, var(--color-umber), var(--color-amber))"],
+  ["L1 domain", "color-mix(in srgb, var(--color-soot), var(--color-amber))"],
 ];
 
-// Sparks travelling the traces: [path, begin]
-const sparks = [
-  ["M196 466 H226 L248 444 V318 L206 276 V236 L178 208", "2.4s"],
-  ["M258 476 V150 L282 126 V104", "3.3s"],
-  ["M330 466 H286 L268 448 V300 L316 252 H352 L372 232", "4.2s"],
-];
+type Segment = [text: string, color: string];
+const rows: Segment[][] = [];
+const dots = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, i) => ((Math.abs(from + i - (WIDTH - 1) / 2) + rows.length * 4) % 8 === 0 ? "·" : " ")).join("");
+/** A row of the dot field with coloured segments standing in it from column `at`. */
+const row = (at: number, ...segments: Segment[]) => {
+  const width = segments.reduce((sum, [text]) => sum + text.length, 0);
+  rows.push(segments.length ? [[`${dots(0, at - 2)}  `, DOT], ...segments, [`  ${dots(at + width + 2, WIDTH)}`, DOT]] : [[dots(0, WIDTH), DOT]]);
+};
 
-const chip = "chip absolute inline-flex items-center gap-2 rounded-full";
-const codeChip = `${chip} border px-3 py-1 font-mono text-xs leading-5`;
-const featureChip = `${chip} box-border min-h-8 border border-leaf-line bg-surface-elevated px-3.5 py-1 font-mono text-xs leading-5 font-semibold text-ink`;
+row(0);
+row(0);
+TIERS.forEach(([label, color], i) => {
+  const [width, at] = [17 + i * 8, 23 - i * 4];
+  row(at, [i ? `┌───┴${"─".repeat(width - 8)}┴───┐` : `┌${"─".repeat(width)}┐`, color]);
+  // every label starts in the same column, so the level numbers stand below each other
+  row(at, ["│", color], [(" ".repeat(1 + i * 4) + label).padEnd(width), "var(--color-ink-soft)"], ["│", color]);
+});
+row(7, [`└${"─".repeat(49)}┘`, TIERS[4][1]]);
+row(0);
+row(0);
+
+const command = "npx @appling/cli init todo";
+
+const TITLE = "your business application before you build it.";
+const TEXT = "Appling is a declarative language for business applications: data, rules, behavior, APIs and pages in one validated model that people and AI share. Write it from scratch, or let an AI agent derive it from the project you already have. Generators then write about 80% of the code from it, without an LLM.";
+// One span per word, each with the millisecond its dither starts at
+const words = (text: string, from: number, step: number) => text.split(" ").map((word, i) => `<span class="dither" style="--i: ${from + i * step}">${word}</span>`).join(" ");
 ---
 
-<section id="top" class="px-4 pt-16 pb-16 sm:px-8">
-  <div class="mx-auto flex max-w-[1200px] flex-wrap items-center gap-12">
-    <div class="flex min-w-0 flex-[1_1_480px] flex-col gap-6">
-      <span class="intro eyebrow" style="animation-delay: 300ms">Open source · MIT licensed</span>
-      <h1 class="intro text-[clamp(36px,5vw,52px)] leading-[1.1] font-semibold tracking-[-0.03em] text-balance" style="animation-delay: 400ms">
-        <em class="font-serif font-normal tracking-[-0.015em] text-leaf">Understand</em> your business application before you build it.
+<section id="top" class="relative flex min-h-[calc(100svh-69px)] md:min-h-[calc(100svh-75px)] flex-col justify-center overflow-hidden border-b border-line">
+  <div data-shader aria-hidden="true" class="hero-shader pointer-events-none absolute inset-0"></div>
+  <div aria-hidden="true" class="hero-art pointer-events-none absolute top-1/2 right-[max(20px,calc((100%-1200px)/2))] -translate-y-1/2 font-mono text-sm leading-[21px] font-medium select-none max-[1220px]:hidden">
+    {rows.map((segments, i) => (
+      <div class="appear whitespace-pre" style={`animation-delay: ${400 + (rows.length - i) * 70}ms`}>{segments.map(([text, color]) => <span style={`color: ${color}`}>{text}</span>)}</div>
+    ))}
+  </div>
+  <div class="relative mx-auto flex min-h-[640px] w-full max-w-[1200px] flex-col justify-center px-[clamp(20px,4vw,40px)] pt-24 pb-[88px]">
+    <div class="flex max-w-[600px] flex-col items-start gap-6">
+      <span class="intro inline-flex items-center gap-2 rounded-full border border-line bg-surface-raised px-3.5 py-1.5 text-[13px] leading-[18px] font-medium text-ink-soft" style="animation-delay: 300ms">
+        <span aria-hidden="true" class="ping size-[7px] rounded-full bg-leaf"></span>Open source · MIT licensed
+      </span>
+      <h1 class="text-[clamp(40px,4.6vw,66px)] leading-[1.06] font-semibold tracking-[-0.03em] text-balance">
+        <em class="font-serif font-normal tracking-[-0.01em] text-leaf"><span class="dither" style="--i: 350">Understand</span></em>{" "}<Fragment set:html={words(TITLE, 430, 80)} />
       </h1>
-      <p class="intro max-w-[560px] text-ink-soft" style="animation-delay: 550ms">
-        Appling is a declarative language for business applications: data, rules, behavior, APIs and pages in one validated model that people and AI share. Write it from scratch, or let an AI agent <a href="#existing">derive it from the project you already have</a>.
-      </p>
-      <div class="intro flex flex-wrap items-center gap-2" style="animation-delay: 700ms">
-        <a href="/inspect/" target="_blank" rel="noopener" class="inline-flex min-h-14 items-center rounded-md bg-leaf px-9 font-mono text-[16px] leading-5 font-semibold text-on-leaf no-underline hover:bg-leaf-hover hover:text-on-leaf">Try now →</a>
-        <a href="#start" class="inline-flex min-h-11 items-center rounded-md border border-line-strong px-5 font-mono text-[13px] leading-4 font-semibold text-ink no-underline hover:bg-surface-raised hover:text-ink">Get started</a>
-        <code class="inline-flex min-h-11 items-center rounded-md border border-line-strong bg-surface px-4 text-code text-ink">npx @appling/cli init</code>
-        <a href="/docs/" class="inline-flex min-h-11 items-center px-3 font-mono text-[13px] leading-4 font-semibold text-ink-soft no-underline hover:text-ink">Read the docs →</a>
+      <p class="max-w-[560px] text-lg leading-[1.6] text-ink-soft" set:html={words(TEXT, 1000, 12)}></p>
+      <div class="intro flex flex-wrap items-stretch gap-3 pt-2" style="animation-delay: 1500ms">
+        <a href="#start" class="group inline-flex min-h-12 items-center gap-2 rounded-sm bg-leaf px-[22px] text-[15.5px] font-semibold text-on-leaf no-underline hover:bg-leaf-hover hover:text-on-leaf">
+          Get started
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[18px] transition-transform group-hover:translate-x-1"><path class="sr" d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2"></path></svg>
+        </a>
+        <div class="flex min-h-12 items-center gap-2.5 rounded-sm border border-line bg-surface-raised pr-1.5 pl-4 text-code text-ink">
+          <span class="text-ink-muted">$</span>
+          <span class="type">{command}</span>
+          <button type="button" data-copy={command} class="tag min-h-9 min-w-16 cursor-pointer rounded-[6px] border border-line px-2.5 text-ink-muted hover:border-line-strong hover:text-ink">Copy</button>
+        </div>
       </div>
-    </div>
-
-    <div class="relative aspect-[520/480] min-w-0 max-w-[560px] flex-[1_1_440px]">
-      <svg viewBox="0 0 520 480" role="img" aria-label="A digital tree: circuit traces grow from .appling source files and branch out into natural leaves" class="block size-full">
-        <circle cx="260" cy="236" r="196" fill="#14110d"></circle>
-        <circle class="growring" cx="260" cy="236" r="196" fill="none" stroke="#2e2820" stroke-width="2"></circle>
-        <circle class="growring" cx="260" cy="236" r="196" fill="none" stroke="#2e2820" stroke-width="2" style="animation-delay: 3s"></circle>
-        <defs>
-          <pattern id="dotgrid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.3" fill="#2e2820"></circle></pattern>
-        </defs>
-        <circle cx="260" cy="236" r="196" fill="url(#dotgrid)"></circle>
-        <path d="M44 436 C140 420 380 420 476 436 L476 466 Q476 478 464 478 L56 478 Q44 478 44 466 Z" fill="#1b1712"></path>
-        <path class="sr" d="M44 436 C140 420 380 420 476 436" stroke="#2e2820" stroke-width="2"></path>
-
-        <path class="sr draw" pathLength="1" d="M248 432 V444 L226 466 H196" stroke="#2e7d3a" stroke-width="4" style="animation-delay: 0.1s; animation-duration: .5s"></path>
-        <path class="sr draw" pathLength="1" d="M258 432 V476" stroke="#2e7d3a" stroke-width="4" style="animation-delay: 0.15s; animation-duration: .5s"></path>
-        <path class="sr draw" pathLength="1" d="M268 432 V448 L286 466 H330" stroke="#2e7d3a" stroke-width="4" style="animation-delay: 0.2s; animation-duration: .5s"></path>
-        <g class="appear" style="animation-delay: .5s">
-          <rect x="191" y="461" width="10" height="10" rx="2" fill="#2e7d3a"></rect>
-          <rect x="253" y="471" width="10" height="10" rx="2" fill="#2e7d3a"></rect>
-          <rect x="325" y="461" width="10" height="10" rx="2" fill="#2e7d3a"></rect>
-        </g>
-        <path class="sr draw" pathLength="1" d="M248 432 V318 L206 276 V236 L178 208" stroke="#2e7d3a" stroke-width="5" style="animation-delay: 0.5s"></path>
-        <path class="sr draw" pathLength="1" d="M258 432 V150 L282 126 V104" stroke="#2e7d3a" stroke-width="5" style="animation-delay: 0.55s"></path>
-        <path class="sr draw" pathLength="1" d="M268 432 V300 L316 252 H352 L372 232" stroke="#2e7d3a" stroke-width="5" style="animation-delay: 0.6s"></path>
-        <path class="sr draw" pathLength="1" d="M258 176 L226 144" stroke="#2e7d3a" stroke-width="5" style="animation-delay: 1.2s"></path>
-        <g class="appear" style="animation-delay: 1.4s">
-          <circle cx="248" cy="318" r="4.5" fill="#14110d" stroke="#5cbf63" stroke-width="2.5"></circle>
-          <circle cx="268" cy="300" r="4.5" fill="#14110d" stroke="#5cbf63" stroke-width="2.5"></circle>
-          <circle cx="258" cy="176" r="4.5" fill="#14110d" stroke="#5cbf63" stroke-width="2.5"></circle>
-          <circle cx="352" cy="252" r="4.5" fill="#14110d" stroke="#5cbf63" stroke-width="2.5"></circle>
-        </g>
-
-        {sparks.map(([path, begin]) => (
-          <circle cx="0" cy="0" r="4.5" fill="#a6dc5a" opacity="0">
-            <animateMotion dur="2.6s" begin={begin} repeatCount="indefinite" path={path}></animateMotion>
-            <animate attributeName="opacity" values="0;1;1;0" dur="2.6s" begin={begin} repeatCount="indefinite"></animate>
-          </circle>
-        ))}
-
-        {leaves.map(([x, y, rotate, scale, fill, vein, flutter, pop]) => (
-          <g transform={`translate(${x} ${y}) rotate(${rotate}) scale(${scale})`}>
-            <g class="flutter" style={`animation-delay: ${flutter}s`}>
-              <g class="leafp" style={`animation-delay: ${pop}s`}>
-                <path d="M0 0 C6 -9 20 -13 34 -8 C40 -6 44 -3 46 0 C44 3 40 6 34 8 C20 13 6 9 0 0 Z" fill={fill}></path>
-                <path class="sr" d="M3 0 C16 -1 30 -1 43 0" stroke={vein} stroke-width="1.4"></path>
-              </g>
-            </g>
-          </g>
-        ))}
-        <g class="appear" style="animation-delay: 1.6s">
-          {seeds.map(([cx, cy], i) => (
-            <circle class="ring" cx={cx} cy={cy} r="5.5" fill="#5cbf63" style={`animation-delay: ${i * 0.35}s`}></circle>
-          ))}
-          {seeds.map(([cx, cy]) => (
-            <circle cx={cx} cy={cy} r="5.5" fill="#5cbf63" stroke="#14110d" stroke-width="2"></circle>
-          ))}
-        </g>
-
-        <circle class="pollen" cx="200" cy="320" r="2.5" fill="#a6dc5a"></circle>
-        <circle class="pollen" cx="320" cy="300" r="2.5" fill="#a6dc5a" style="animation-delay: 1.5s"></circle>
-        <circle class="pollen" cx="240" cy="220" r="2" fill="#a6dc5a" style="animation-delay: 3s"></circle>
-        <circle class="pollen" cx="300" cy="230" r="2" fill="#5cbf63" style="animation-delay: 4.2s"></circle>
-        <circle class="pollen" cx="170" cy="210" r="2.5" fill="#a6dc5a" style="animation-delay: 2.4s"></circle>
-      </svg>
-
-      <span class={`${codeChip} top-[52%] left-0 border-line bg-surface-elevated text-ink`} style="animation-delay: 2.5s, 0s">
-        <span class="size-2 rounded-full bg-fern"></span>entity Order
-      </span>
-      <span class={`${codeChip} top-[52%] right-0 border-line bg-surface-elevated text-ink`} style="animation-delay: 2.7s, .8s">
-        <span class="size-2 rounded-full bg-leaf"></span>action PlaceOrder
-      </span>
-      <span class={`${featureChip} top-[16%] left-0`} style="animation-delay: 2.4s, 1.6s">
-        <svg viewBox="0 0 24 24" aria-hidden="true" class="size-4">
-          <path class="sr" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" stroke="#5cbf63" stroke-width="2"></path>
-          <circle class="sr" cx="12" cy="12" r="3" stroke="#5cbf63" stroke-width="2"></circle>
-        </svg>Visualize
-      </span>
-      <span class={`${featureChip} top-[16%] right-0`} style="animation-delay: 2.6s, 2.4s">
-        <svg viewBox="0 0 24 24" aria-hidden="true" class="size-4">
-          <path class="sr" d="M8 7l-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16" stroke="#5cbf63" stroke-width="2"></path>
-        </svg>Generate code
-      </span>
-      <span class={`${codeChip} top-[90%] left-[2%] border-line bg-surface-raised text-ink-soft`} style="animation-delay: .6s, .4s">
-        <svg viewBox="0 0 24 24" aria-hidden="true" class="size-3.5">
-          <path class="sr" d="M6 3h8l4 4v14H6z M14 3v4h4" stroke="#aaa092" stroke-width="2"></path>
-        </svg>sales.appling
-      </span>
-      <span class={`${codeChip} top-[90%] right-[2%] border-line bg-surface-raised text-ink-soft`} style="animation-delay: .8s, 1.2s">
-        <svg viewBox="0 0 24 24" aria-hidden="true" class="size-3.5">
-          <path class="sr" d="M6 3h8l4 4v14H6z M14 3v4h4" stroke="#aaa092" stroke-width="2"></path>
-        </svg>billing.appling
-      </span>
-      <span class={`${codeChip} top-[72%] left-[57%] border-leaf-line bg-leaf-soft text-ink`} style="animation-delay: 1.4s, 2s">
-        <svg viewBox="0 0 24 24" aria-hidden="true" class="size-3.5">
-          <path class="sr" d="M5 12l5 5L19 7" stroke="#5cbf63" stroke-width="3"></path>
-        </svg>single source of truth
-      </span>
+      <div class="intro flex flex-wrap gap-x-7 text-[15px] font-medium" style="animation-delay: 1650ms">
+        <a href="#what" class="inline-flex min-h-11 items-center no-underline">What is Appling? ↓</a>
+        <a href="/inspect/" target="_blank" rel="noopener" class="inline-flex min-h-11 items-center no-underline">Try the live demo ↗</a>
+      </div>
     </div>
   </div>
 </section>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
+    button.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(button.dataset.copy!);
+      button.textContent = "Copied";
+      setTimeout(() => (button.textContent = "Copy"), 1600);
+    });
+  }
+
+  // The background is the dithering shader of Paper Shaders (Apache 2.0), in the site's own colours; it stands still under reduced motion
+  const host = document.querySelector<HTMLElement>("[data-shader]")!;
+  // it mounts once the text stands, so compiling it does not hold up the first paint
+  await new Promise((done) => setTimeout(done, 1600));
+  const { ShaderMount, ditheringFragmentShader, DitheringShapes, DitheringTypes, ShaderFitOptions, getShaderColorFromString } = await import("@paper-design/shaders");
+  const token = (name: string) => getShaderColorFromString(getComputedStyle(host).getPropertyValue(name).trim());
+  const speed = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 0.35;
+  const shader = new ShaderMount(
+    host,
+    ditheringFragmentShader,
+    {
+      u_colorBack: token("--color-surface"),
+      u_colorFront: token("--color-fern"),
+      u_shape: DitheringShapes.warp,
+      u_type: DitheringTypes["4x4"],
+      u_pxSize: 3,
+      u_fit: ShaderFitOptions.cover,
+      u_scale: 1.2,
+      u_rotation: 0,
+      u_originX: 0.5,
+      u_originY: 0.5,
+      u_offsetX: 0,
+      u_offsetY: 0,
+      u_worldWidth: 0,
+      u_worldHeight: 0,
+    },
+    undefined,
+    speed,
+    0,
+    // the dither cells are 3px, so one canvas pixel per CSS pixel and a capped canvas lose nothing
+    1,
+    1280 * 720,
+  );
+  // no frames while the hero is out of view
+  new IntersectionObserver(([entry]) => shader.setSpeed(entry.isIntersecting ? speed : 0)).observe(host);
+</script>
+
+<style is:global>
+  /* Each word of the hero text shows through a dot screen first: three steps, no script and no layout change */
+  .dither { position: relative; display: inline-block; animation: dither-word .36s step-end both; animation-delay: calc(var(--i) * 1ms); }
+  .dither::after { content: ""; position: absolute; inset: .12em 0; opacity: 0; background: radial-gradient(circle, var(--color-leaf) 1px, transparent 1.4px) 0 0 / 4px 4px; animation: dither-dots .36s step-end both; animation-delay: inherit; }
+  @keyframes dither-word { 0%, 66% { color: transparent; } }
+  @keyframes dither-dots { 0% { opacity: .45; } 33% { opacity: 1; } 66% { opacity: .5; } 100% { opacity: 0; } }
+  /* The shader glows behind the pyramid and fades out before the text and the edges */
+  .hero-shader canvas { transition: opacity 1.2s ease; @starting-style { opacity: 0; } }
+  .hero-shader { opacity: .55; mask-image: radial-gradient(ellipse 40% 68% at 70% 50%, #000, transparent 70%); }
+  @media (max-width: 1220px) { .hero-shader { opacity: .3; mask-image: linear-gradient(to bottom, transparent, #000 60%); } }
+</style>

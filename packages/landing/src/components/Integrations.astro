@@ -1,0 +1,43 @@
+---
+import SectionHead from "./SectionHead.astro";
+
+type Card = { kind: string; name: string; text: string; generate?: boolean; open?: boolean };
+const agent = (name: string): Card => ({ kind: "Agent", name, text: "Connects through MCP" });
+const derive = (name: string): Card => ({ kind: "Derive from", name, text: "Model from existing code" });
+
+const tracks: Card[][] = [
+  [
+    ...["Claude Code", "Codex", "OpenCode", "Gemini CLI", "Antigravity CLI"].map(agent),
+    { kind: "Editor", name: "VS Code", text: "Inspector extension" },
+    { kind: "Protocol", name: "MCP server", text: "The model first, code from it" },
+    { kind: "Editor", name: "Language server", text: "For any editor with LSP" },
+  ],
+  [
+    { kind: "Generate · Python", name: "Django", text: "Draft project", generate: true },
+    { kind: "Generate · Elixir", name: "Ash", text: "Draft project", generate: true },
+    { kind: "Generate", name: "Go", text: "Domain and behavior packages", generate: true },
+    { kind: "Generate", name: "Rust", text: "Domain and behavior crate", generate: true },
+    ...["Rails", "Spring", "Express"].map(derive),
+    { kind: "Extension", name: "Your framework", text: "Write a generator for it", open: true },
+  ],
+];
+---
+
+<section id="integrations" class="mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] py-20">
+  <SectionHead eyebrow="Works with" href="/docs/tools/cli/" link="The toolchain →" />
+  <h2 class="reveal mt-8 text-h1">Every tool reads the same graph</h2>
+  <p class="reveal mt-3 max-w-[640px] text-[17px] text-ink-soft">An MCP server connects your coding agent to the model. Generators write the project for your framework, and an agent can derive the model from code you already have.</p>
+  {tracks.map((cards, i) => (
+    <div class:list={["marquee", i ? "mt-3" : "mt-9"]}>
+      <div class:list={["track", i % 2 && "reverse"]}>
+        {cards.map((card) => (
+          <div class:list={["flex w-[228px] flex-none flex-col gap-1 rounded-md border px-[18px] py-4", card.open ? "border-dashed border-line-strong" : "border-line"]}>
+            <span class:list={["tag text-[10.5px]", card.generate ? "text-rust" : "text-ink-muted"]}>{card.kind}</span>
+            <span class="text-[17px] font-semibold">{card.name}</span>
+            <span class="text-[13.5px] leading-normal text-ink-muted">{card.text}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  ))}
+</section>

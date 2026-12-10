@@ -1,20 +1,37 @@
 ---
 import { GITHUB_URL, NPM_URL } from "../links";
+
+const columns = [
+  { label: "Overview", links: [["/#what", "What is Appling"], ["/#canvas", "The canvas"], ["/#integrations", "Toolchain"], ["/#start", "Get started"]] },
+  { label: "Resources", links: [["/docs/", "Docs"], ["/inspect/", "Inspector demo"], ["/#showcase", "Examples"]] },
+  { label: "Project", links: [[GITHUB_URL, "GitHub"], [NPM_URL, "npm"], [GITHUB_URL, "MIT license"]] },
+];
 ---
 
 <div class="hazard" aria-hidden="true"></div>
-<footer class="px-4 py-12">
-  <div class="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-6">
-    <div class="flex items-center gap-2">
-      <img src="/appling-icon.svg" alt="" class="size-7" />
-      <span class="text-[17px] leading-6 font-semibold">Appling</span>
+<footer class="[&_a]:text-ink-soft [&_a]:no-underline [&_a:hover]:text-ink">
+  <div class="mx-auto flex max-w-[1200px] flex-wrap justify-between gap-x-16 gap-y-10 px-[clamp(20px,4vw,40px)] pt-14 pb-10">
+    <div class="flex max-w-[360px] flex-[1_1_260px] flex-col gap-3">
+      <div class="flex items-center gap-2.5">
+        <img src="/appling-icon.svg" alt="" class="size-[26px]" />
+        <span class="text-[19px] font-semibold tracking-[-0.01em]">Appling</span>
+      </div>
+      <p class="text-[15px] text-ink-muted">Define once. Reference outward. Validate always.</p>
     </div>
-    <div class="flex flex-wrap gap-6 font-mono text-xs leading-[19px] font-medium">
-      <span class="text-ink-muted">MIT licensed</span>
-      <a href="/docs/" class="text-ink-muted hover:text-ink">Docs</a>
-      <a href={GITHUB_URL} class="text-ink-muted hover:text-ink">GitHub</a>
-      <a href={NPM_URL} class="text-ink-muted hover:text-ink">npm</a>
-      <button type="button" data-consent-open class="cursor-pointer text-ink-muted hover:text-ink">Cookie settings</button>
+    {columns.map((column) => (
+      <nav aria-label={column.label} class="flex min-w-[150px] flex-col">
+        <span class="tag pb-2 text-ink-muted">{column.label}</span>
+        {column.links.map(([href, label]) => <a href={href} class="py-2.5 text-[15px]">{label}</a>)}
+      </nav>
+    ))}
+  </div>
+  <div class="mx-auto max-w-[1200px] px-[clamp(20px,4vw,40px)] pb-10">
+    <div class="flex flex-wrap justify-between gap-x-6 gap-y-2 border-t border-line pt-5 text-[13.5px] leading-5 text-ink-muted">
+      <span>© 2026 Alexandros Fotiadis · MIT licensed</span>
+      <span class="flex flex-wrap gap-x-6">
+        <button type="button" data-consent-open class="cursor-pointer hover:text-ink">Cookie settings</button>
+        <span>Built by Techthos</span>
+      </span>
     </div>
   </div>
 </footer>
