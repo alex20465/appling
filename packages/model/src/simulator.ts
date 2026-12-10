@@ -113,7 +113,7 @@ export class Simulator {
     constructor(readonly graph: Graph, private readonly now = new Date()) {
         this.nodes = new Map(graph.nodes.map(n => [n.qn, n]));
         for (const edge of graph.edges.filter(e => e.kind === 'contains')) {
-            this.children.set(edge.from, [...(this.children.get(edge.from) ?? []), this.nodes.get(edge.to)!]);
+            this.children.set(edge.from, this.children.get(edge.from) ?? []).get(edge.from)!.push(this.nodes.get(edge.to)!);
         }
     }
 

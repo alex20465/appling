@@ -2,18 +2,21 @@
 // (Playwright over Chrome DevTools at 127.0.0.1:9222, so one sandbox runs at a time). Every start copies examples/
 // into .sandbox/workspace as a git repo with one commit: the Review tab has a base and the agent's edits never reach
 // examples/. Each target keeps its own profile under .sandbox/<target>, apart from the user's editors and app data.
-// Usage: node scripts/sandbox/start.mjs <inspect|openvscode|vscode>   (pnpm sandbox <target>, make sandbox ARGS=<target>)
+// With --copies N the workspace holds N copies of the example modules instead (scripts/bench/copies.mjs), a large model.
+// Usage: node scripts/sandbox/start.mjs <inspect|openvscode|vscode> [--copies N]   (pnpm sandbox <target>, make sandbox ARGS=<target>)
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeCopies } from '../bench/copies.mjs';
 
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const sandbox = join(root, '.sandbox');
 const workspace = join(sandbox, 'workspace');
 const cdp = 9222;
 const target = process.argv[2];
+const copies = process.argv.includes('--copies') ? Number(process.argv[process.argv.indexOf('--copies') + 1]) : 0;
 
 const builds = {
     inspect: ['packages/inspect/out/server/main.js', 'packages/inspect/dist/client/index.html'],
@@ -21,7 +24,7 @@ const builds = {
     vscode: ['packages/vscode/out/extension/extension.js']
 };
 if (!builds[target]) {
-    console.error('Usage: node scripts/sandbox/start.mjs <inspect|openvscode|vscode>');
+    console.error('Usage: node scripts/sandbox/start.mjs <inspect|openvscode|vscode> [--copies N]');
     process.exit(2);
 }
 const missing = builds[target].filter(file => !existsSync(join(root, file)));
@@ -31,7 +34,10 @@ if (missing.length) {
 }
 
 rmSync(workspace, { recursive: true, force: true });
-cpSync(join(root, 'examples'), workspace, { recursive: true });
+if (copies) {
+    mkdirSync(workspace, { recursive: true });
+    writeCopies(workspace, copies);
+} else cpSync(join(root, 'examples'), workspace, { recursive: true });
 const git = (...args) => spawnSync('git', ['-c', 'user.name=sandbox', '-c', 'user.email=sandbox@localhost', '-c', 'commit.gpgsign=false', ...args], { cwd: workspace, stdio: 'ignore' });
 git('init', '-q');
 git('add', '.');

@@ -8,16 +8,23 @@
 .tree-canvas { position: relative; min-width: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 100%, var(--appling-canvas-glow) 0%, var(--appling-surface) 60%); cursor: grab; touch-action: none; user-select: none; }
 .tree-canvas:active { cursor: grabbing; }
 .tree { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* A still plant is its own layer, so a pan or zoom moves the painted picture and paints nothing; overflow shows what lies in reach beyond the box while it moves. */
+.tree.still { overflow: visible; transform-origin: 0 0; will-change: transform; }
 .tree .band { fill: none; stroke: var(--appling-line); stroke-width: 1; stroke-opacity: 0.5; pointer-events: none; }
 .tree .band.entry { fill: color-mix(in srgb, var(--appling-leaf) 5%, transparent); }
 /* The plant. A stem and the node on its tip grow out of the parent's bud together and settle with the same spring,
    so the node never leaves its stem; --settle moves what is already there when the plant makes room. */
 .tree { --spring: cubic-bezier(0.3, 1.4, 0.5, 1); --settle: 450ms cubic-bezier(0.3, 1.15, 0.5, 1); }
-.tree .branch { fill: none; stroke: color-mix(in srgb, var(--layer, var(--appling-leaf)) 62%, var(--appling-surface)); stroke-linecap: square; stroke-linejoin: miter; transition: d var(--settle), stroke-width 300ms ease, stroke 300ms ease, opacity 220ms ease; animation: stem-grow 620ms var(--spring) both; }
+.tree .branch { fill: none; stroke: color-mix(in srgb, var(--layer, var(--appling-leaf)) 62%, var(--appling-surface)); stroke-linecap: square; stroke-linejoin: miter; transition: d var(--settle); animation: stem-grow 620ms var(--spring) both; }
 .tree .branch.lit { stroke: var(--layer, var(--appling-leaf)); }
 .tree .branch.join { animation: none; }
 .tree .branch.dim { opacity: 0.18; }
-.tree-item.dim { opacity: 0.3; }
+/* A chip fades on its shapes, never as a group: an opacity on a group is painted apart first, which a canvas of thousands of chips cannot afford. */
+.tree-item.dim .grow :is(path, rect, text, line, circle) { opacity: 0.3; }
+/* A large pyramid stands still (STILL in ModelCanvas.tsx). */
+.tree.still .tree-item, .tree.still .tree-item .grow, .tree.still .branch { transition: none; animation: none; }
+/* A chip or trace drawn before stands at once when it comes into reach again; only new ones sprout. */
+.tree .branch.grown, .tree-item.grown .grow { animation: none; }
 @keyframes stem-grow { from { d: var(--seedling); stroke-width: 0.5px; } }
 /* a wave around a node that opened, folded, was added or changed */
 .tree .ripple { --wave: var(--layer, var(--appling-leaf)); pointer-events: none; }
@@ -34,7 +41,7 @@
     .tree .ripple { display: none; }
 }
 
-.tree-item { cursor: pointer; outline: none; transition: transform var(--settle), opacity 220ms ease; }
+.tree-item { cursor: pointer; outline: none; transition: transform var(--settle); }
 .tree-item .grow { animation: sprout 620ms var(--spring) both; transform-origin: 0 0; }
 @keyframes sprout { from { opacity: 0; transform: translate(var(--from-x), var(--from-y)) scale(0.1); } 45% { opacity: 1; } }
 .tree-item .ring { fill: var(--appling-surface-raised); stroke: var(--layer, var(--appling-branch)); stroke-width: 1.5; transition: stroke-width 120ms; }
@@ -43,8 +50,8 @@
 .tree-item .cell { fill: color-mix(in srgb, var(--layer, var(--appling-branch)) 38%, transparent); pointer-events: none; }
 .tree-item.core .cell { fill: color-mix(in srgb, var(--layer, var(--appling-branch)) 62%, transparent); }
 .tree-item.core .ring { stroke-width: 2.5; }
-.tree-item.peripheral { opacity: 0.6; }
-.tree-item.peripheral:hover, .tree-item.peripheral:focus-visible, .tree-item.peripheral.current, .tree-item.peripheral.chosen, .tree-item.peripheral.added, .tree-item.peripheral.changed { opacity: 1; }
+.tree-item.peripheral .grow :is(path, rect, text, line, circle) { opacity: 0.6; }
+.tree-item.peripheral:is(:hover, :focus-visible, .current, .chosen, .added, .changed) .grow :is(path, rect, text, line, circle) { opacity: 1; }
 .tree-item:hover .ring, .tree-item:focus-visible .ring { stroke-width: 3; }
 .tree-item.element .ring { fill: color-mix(in srgb, var(--layer) 14%, var(--appling-surface-elevated)); }
 .tree-item.seed .ring { fill: var(--appling-seed); stroke: var(--appling-leaf); stroke-width: 2; stroke-linecap: square; }
@@ -93,7 +100,7 @@
 @media (prefers-reduced-motion: reduce) { .tree-item.leaving, .tree-item.leaving .grow, .tree .branch.leaving { transition: none; } }
 .tree-item .session-ring { fill: none; stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: none; }
 .tree-item .session-ring.jump { stroke-width: 4; pointer-events: stroke; cursor: pointer; }
-.tree-item.removed { opacity: 0.7; }
+.tree-item.removed .grow :is(path, rect, text, line, circle) { opacity: 0.7; }
 .tree-item.removed .ring { stroke: var(--change); stroke-width: 2; stroke-dasharray: 4 3; fill: transparent; }
 .tree-item.removed .name { text-decoration: line-through; }
 .tree-legend, .tree-filter, .tree-settings { transform-origin: var(--transform-origin); transition: opacity 140ms, transform 140ms; outline: none; }

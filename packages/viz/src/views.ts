@@ -17,9 +17,10 @@ export const LENSES: Record<Lens, { label: string, question: string, kinds: stri
 
 /** The level of a kind, 1 to 5; none for kinds outside the pyramid, such as scenarios and migrations. */
 export function levelOf(kind: string): number | undefined {
-    const at = Object.values(LENSES).findIndex(lens => lens.kinds.includes(kind));
-    return at < 0 ? undefined : at + 1;
+    return LEVELS.get(kind);
 }
+
+const LEVELS = new Map(Object.values(LENSES).flatMap((lens, i) => lens.kinds.map(kind => [kind, i + 1] as const)));
 
 /** What the canvas shows, kept in `.appling/view.json` outside the model. */
 export interface ViewSettings {
@@ -122,13 +123,19 @@ function links(index: GraphIndex): Map<string, Set<string>> {
         for (const [from, to] of [[a, b], [b, a]]) found.set(from, (found.get(from) ?? new Set()).add(to));
     };
     for (const edge of index.graph.edges) if (edge.kind !== 'contains') link(index.declaration(edge.from), index.declaration(edge.to));
-    const of = (qn: string) => [...found.get(qn) ?? []];
-    const exposures = [...found.keys()].filter(qn => level(qn) === 4);
+    const kind = (qn: string) => index.nodes.get(qn)!.kind;
+    /** The links of these declarations that pass the test, each once. */
+    const around = (qns: Iterable<string>, test: (qn: string) => boolean) => {
+        const near = new Set<string>();
+        for (const qn of qns) for (const to of found.get(qn) ?? []) if (test(to)) near.add(to);
+        return near;
+    };
     for (const who of [...found.keys()].filter(qn => level(qn) === 5)) {
         // an actor may what its roles may; a query asks for what its entity allows
-        const named = [who, ...of(who).filter(qn => index.nodes.get(qn)!.kind === 'Role')].flatMap(of).filter(qn => level(qn)! < 4);
-        const granted = new Set([...named, ...named.flatMap(of).filter(qn => index.nodes.get(qn)!.kind === 'Query')]);
-        for (const exposure of exposures) if (of(exposure).some(qn => granted.has(qn))) link(who, exposure);
+        const named = around([who, ...around([who], qn => kind(qn) === 'Role')], qn => level(qn)! < 4);
+        const granted = new Set([...named, ...around(named, qn => kind(qn) === 'Query')]);
+        // the links go both ways, so the exposures of what it is granted are among the links of that
+        for (const exposure of around(granted, qn => level(qn) === 4)) link(who, exposure);
     }
     pyramids.set(index, found);
     return found;
@@ -155,7 +162,7 @@ export function offered(index: GraphIndex, actor: string): GraphNode[] {
     if (known.has(actor)) return known.get(actor)!;
     const all = links(index);
     const kind = (qn: string) => index.nodes.get(qn)!.kind;
-    const refused = new Set(new Simulator(index.graph).access(actor).filter(a => a.verdict === 'no').map(a => a.target));
+    const refused = new Set(index.simulator.access(actor).filter(a => a.verdict === 'no').map(a => a.target));
     const pages = [...all.get(actor) ?? []].filter(qn => kind(qn) === 'Page');
     const actions = [...new Set(pages.flatMap(page => [...all.get(page)!]))].filter(qn => kind(qn) === 'Action' && !refused.has(qn));
     known.set(actor, actions.map(qn => index.nodes.get(qn)!));
@@ -186,11 +193,10 @@ export function peers(index: GraphIndex, qn: string): string[] {
 export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Set<string>, name = 'model', trail = new Set<string>()): TreeNode {
     // what an agent shows on a trail is drawn whatever its relevance
     const shown = (n: GraphNode) => trail.size > 0 || relevantFor(index, n.qn, settings.relevance) && !settings.hidden?.includes(n.kind);
-    const roots = index.graph.nodes.filter(n => LENSES[settings.lens].kinds.includes(n.kind) && index.declaration(n.qn) === n.qn && shown(n));
-    // an empty module shows on every level, such as right after an agent wrote it
-    const filled = new Set(index.graph.nodes.filter(n => n.kind !== 'Module').map(n => n.module));
-    const empty = index.graph.nodes.filter(n => n.kind === 'Module' && !filled.has(n.qn)).map(n => n.qn);
+    const { declarations, empty } = topsOf(index);
+    const roots = declarations.filter(n => LENSES[settings.lens].kinds.includes(n.kind) && shown(n));
     const modules = [...new Set([...roots.map(n => n.module), ...empty])];
+    const byModule = Map.groupBy(roots, n => n.module);
     // the nearest level first, then by kind, the most relevant first, by name among equals
     const order = (nodes: GraphNode[], side?: Side) => [...nodes].sort((a, b) => (levelOf(a.kind)! - levelOf(b.kind)!) * (side === 'down' ? -1 : 1) || rank(a.kind) - rank(b.kind) || index.relevanceOf(b.qn) - index.relevanceOf(a.qn) || a.qn.localeCompare(b.qn));
     const open = (id: string) => unfolded.has(id) || trail.has(id);
@@ -227,9 +233,9 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
     };
     const seed: TreeNode = { id: '~', type: 'seed', label: name, fact: `${modules.length} module${modules.length === 1 ? '' : 's'}`, count: modules.length, relevance: 1 };
     if (open(seed.id)) seed.children = kept(seed.id, modules.sort((a, b) => index.relevanceOf(b) - index.relevanceOf(a) || a.localeCompare(b)), module => `~/${module}`).map(module => {
-        const members = order(roots.filter(n => n.module === module));
+        const members = order(byModule.get(module) ?? []);
         const id = `~/${module}`;
-        const tree: TreeNode = { id, type: 'module', qn: module, label: titleOf(index.nodes.get(module)) ?? module, fact: members.length ? `${members.length} declaration${members.length === 1 ? '' : 's'}` : filled.has(module) ? '' : 'empty', count: members.length, relevance: index.relevanceOf(module) };
+        const tree: TreeNode = { id, type: 'module', qn: module, label: titleOf(index.nodes.get(module)) ?? module, fact: members.length ? `${members.length} declaration${members.length === 1 ? '' : 's'}` : empty.includes(module) ? 'empty' : '', count: members.length, relevance: index.relevanceOf(module) };
         const inside = open(id) ? elements(kept(id, members, n => `${id}/${n.qn}`), id, module) : [];
         if (inside.length) tree.children = inside;
         return tree;
@@ -238,6 +244,20 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
 }
 
 const SIDES: Side[] = ['up', 'down'];
+
+const tops = new WeakMap<GraphIndex, { declarations: GraphNode[], empty: string[] }>();
+
+/** The top level declarations of a model, and its empty modules: an empty module shows on every level, such as right after an agent wrote it. */
+function topsOf(index: GraphIndex): { declarations: GraphNode[], empty: string[] } {
+    if (!tops.has(index)) {
+        const filled = new Set(index.graph.nodes.filter(n => n.kind !== 'Module').map(n => n.module));
+        tops.set(index, {
+            declarations: index.graph.nodes.filter(n => n.kind !== 'Module' && index.declaration(n.qn) === n.qn),
+            empty: index.graph.nodes.filter(n => n.kind === 'Module' && !filled.has(n.qn)).map(n => n.qn)
+        });
+    }
+    return tops.get(index)!;
+}
 
 /**
  * The pyramid that draws these elements one after another and nothing else: each unfolds where the pyramid already
@@ -403,14 +423,21 @@ export class GraphIndex {
     private readonly relevance: Map<string, number>;
     private readonly childrenOf = new Map<string, GraphNode[]>();
     private readonly parentOf = new Map<string, string>();
+    private readonly declarations = new Map<string, string>();
+    private simulated?: Simulator;
 
     constructor(readonly graph: Graph) {
         this.nodes = new Map(graph.nodes.map(n => [n.qn, n]));
         this.relevance = relevance(graph);
         for (const edge of graph.edges.filter(e => e.kind === 'contains')) {
-            this.childrenOf.set(edge.from, [...(this.childrenOf.get(edge.from) ?? []), this.nodes.get(edge.to)!]);
+            this.childrenOf.set(edge.from, this.childrenOf.get(edge.from) ?? []).get(edge.from)!.push(this.nodes.get(edge.to)!);
             this.parentOf.set(edge.to, edge.from);
         }
+    }
+
+    /** The simulator of the model, one for all its views. */
+    get simulator(): Simulator {
+        return this.simulated ??= new Simulator(this.graph);
     }
 
     /** The relevance of the declaration an element belongs to, or of a module. */
@@ -435,7 +462,8 @@ export class GraphIndex {
 
     /** The top level declaration an element belongs to; a module stands for itself. */
     declaration(qn: string): string {
-        return this.lineage(qn).find(q => this.nodes.get(this.parent(q) ?? '')?.kind === 'Module') ?? qn;
+        if (!this.declarations.has(qn)) this.declarations.set(qn, this.lineage(qn).find(q => this.nodes.get(this.parent(q) ?? '')?.kind === 'Module') ?? qn);
+        return this.declarations.get(qn)!;
     }
 }
 
@@ -733,7 +761,7 @@ interface ComponentData {
  * the flows of the use cases it starts.
  */
 export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLevel): ScreenFlow {
-    const access = new Map(new Simulator(index.graph).access(actor).filter(a => !a.operation).map(a => [a.target, a.verdict]));
+    const access = new Map(index.simulator.access(actor).filter(a => !a.operation).map(a => [a.target, a.verdict]));
     const may = (qn: string) => (access.get(qn) ?? 'no') !== 'no';
     const parts = (page: GraphNode) => ((page.data.components ?? []) as ComponentData[]).map((c): ScreenPart => ({
         kind: c.$type === 'ListView' ? 'list' : c.$type === 'DetailView' ? 'detail' : 'form',
@@ -828,7 +856,7 @@ function actionCards(index: GraphIndex, qn: string): Card[] {
     const effects = [...index.children(qn), ...transitions.flatMap(t => index.children(t.qn))].filter(m => m.kind.endsWith('Effect'));
     const sections: CardSection[] = [
         { title: 'States', rows: transitions.map(t => ({ text: `${(t.props.from as string[]).join(', ')} → ${t.props.to}`, qn: index.parent(t.qn), note: t.props.guard ? `when ${t.props.guard}` : undefined })) },
-        { title: 'Who', rows: new Simulator(index.graph).actors(qn).map(a => ({ text: `${shortName(a.actor, index)}: ${a.verdict}`, qn: a.actor })) },
+        { title: 'Who', rows: index.simulator.actors(qn).map(a => ({ text: `${shortName(a.actor, index)}: ${a.verdict}`, qn: a.actor })) },
         { title: 'Inputs', rows: summary.inputs.map(text => ({ text })) },
         { title: 'Requires', rows: summary.requires.map(text => ({ text })) },
         { title: 'Changes', rows: effects.map(e => ({ text: effectText(e), qn: e.kind === 'EmitEffect' ? String(e.data.event) : undefined })) },

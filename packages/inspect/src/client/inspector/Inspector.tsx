@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { annotationOf } from '@appling/lang/layers';
-import { Simulator, type Access, type Verdict } from '@appling/model/simulator';
+import type { Access, Verdict } from '@appling/model/simulator';
 import type { ElementChange } from '@appling/model/diff';
 import { abilities, actionSummary, entityActions, kindLabel, LAYER_LABELS, memberParts, policyText, relations, titleOf, type Ability, type GraphIndex } from '@appling/viz/views';
 
-interface InspectorProps {
+export interface InspectorProps {
     index: GraphIndex;
     qn: string;
     onSelect(qn: string): void;
@@ -23,6 +23,7 @@ interface InspectorProps {
 /** The selected element over the canvas: what it is, what it does and its relations, read only. */
 export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, change, anchor }: InspectorProps) {
     const node = index.nodes.get(qn);
+    const actions = useMemo(() => node?.kind === 'Entity' ? entityActions(index, qn) : [], [index, qn]);
     if (!node) return null;
 
     const link = (target: string, text: React.ReactNode = target) => <button className={target === linked ? 'link linked' : 'link'} aria-current={target === linked || undefined} onClick={() => onSelect(target)}>{text}</button>;
@@ -57,7 +58,7 @@ export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, 
             {note && <Note title={note.keyword} text={note.text} hint="for the code: the model does not state it" />}
             {node.kind === 'Action' && <WhatItDoes index={index} qn={node.qn} link={link} />}
             {node.kind === 'Actor' && <WhatTheyCanDo index={index} qn={node.qn} link={link} />}
-            {node.kind === 'Entity' && <Section title="Actions" items={entityActions(index, node.qn).map(a => (
+            {node.kind === 'Entity' && <Section title="Actions" items={actions.map(a => (
                 <li key={a.qn}>{link(a.qn)} <span className="muted">{[a.creates ? 'creates' : '', ...a.transitions].filter(Boolean).join(', ')}</span></li>
             ))} />}
             <Behavior index={index} qn={node.qn} kind={node.kind} link={link} />
@@ -70,7 +71,7 @@ export function Inspector({ index, qn, onSelect, onClose, linked, onOpenSource, 
 
 /** What the simulator says about an action or a machine. */
 function Behavior({ index, qn, kind, link }: { index: GraphIndex, qn: string, kind: string, link(qn: string): React.ReactNode }) {
-    const simulator = useMemo(() => new Simulator(index.graph), [index]);
+    const simulator = index.simulator;
     if (kind === 'Action') {
         return (
             <>
@@ -96,7 +97,7 @@ const VERDICTS: Record<Verdict, string> = { yes: 'may', no: 'may not', depends: 
 
 /** What an actor may do and under which policies, by the simulator: allowed first, then data dependent; refused is left out. */
 function WhatTheyCanDo({ index, qn, link }: { index: GraphIndex, qn: string, link(qn: string, text?: string): React.ReactNode }) {
-    const groups = useMemo(() => abilities(index, new Simulator(index.graph).access(qn)), [index, qn]);
+    const groups = useMemo(() => abilities(index, index.simulator.access(qn)), [index, qn]);
     const verdict = (entry: Access) => <span className={`verdict verdict-${entry.verdict}`}>{VERDICTS[entry.verdict]}</span>;
     const item = (entry: Ability) => (
         <li key={`${entry.target} ${entry.operation ?? ''} ${entry.fields ?? ''}`}>
@@ -127,7 +128,7 @@ function WhatTheyCanDo({ index, qn, link }: { index: GraphIndex, qn: string, lin
 
 /** An action in the words of the model: what it works on, takes, requires and changes. */
 function WhatItDoes({ index, qn, link }: { index: GraphIndex, qn: string, link(qn: string): React.ReactNode }) {
-    const summary = actionSummary(index, qn);
+    const summary = useMemo(() => actionSummary(index, qn), [index, qn]);
     const rows: [string, React.ReactNode][] = [
         ['On', summary.on && link(summary.on)],
         ['Input', summary.inputs.join('\n')],
@@ -146,7 +147,7 @@ function WhatItDoes({ index, qn, link }: { index: GraphIndex, qn: string, link(q
 
 /** The declarations around an element, by layer, so its behavior, use and exposure read at a glance. */
 function Relations({ title, index, qn, direction, link }: { title: string, index: GraphIndex, qn: string, direction: 'uses' | 'usedBy', link(qn: string): React.ReactNode }) {
-    const byLayer = relations(index, qn, direction);
+    const byLayer = useMemo(() => relations(index, qn, direction), [index, qn, direction]);
     if (!byLayer.size) return null;
     return (
         <section>

@@ -1,4 +1,6 @@
 .inspector { --ease: cubic-bezier(0.2, 0.9, 0.3, 1); position: relative; width: var(--inspector); min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
+/* An inspector lays out and paints on its own, and one scrolled out of the stack is not rendered: a stack of many stays as quick as one. */
+.inspector { contain: content; content-visibility: auto; contain-intrinsic-size: auto 400px auto 800px; }
 .inspector-head { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 10px 8px; align-items: center; padding: 16px 16px 14px; border-bottom: 1px solid var(--appling-line); animation: inspector-rise 360ms var(--ease) both; }
 .inspector-kind { display: flex; align-items: center; gap: 8px; font: 600 11px/18px var(--appling-font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--layer, var(--appling-ink-soft)); }
 .inspector-kind i { width: 8px; height: 8px; border-radius: 50%; background: var(--layer, var(--appling-ink-muted)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--layer, var(--appling-ink-muted)) 22%, transparent); }
@@ -50,13 +52,11 @@
 .inspector-space { grid-area: 1 / 2; width: var(--inspector); }
 /* the stack of drawers: the inspectors and the diagrams between them, the newest at the right end */
 .drawer-stack { position: absolute; z-index: 5; top: 0; bottom: 0; right: var(--tab); max-width: calc(100% - var(--tab) - 72px); display: flex; overflow: auto hidden; --drawer-motion: 380ms cubic-bezier(0.22, 1, 0.36, 1); interpolate-size: allow-keywords; scrollbar-width: thin; scrollbar-color: var(--appling-line) transparent; }
-/* the relation that opened the next drawer: its row flows in green up to the edge of that drawer */
-.inspector li:has(> .link.linked), .inspector dd:has(> .link.linked) { margin-right: -16px; border-radius: 8px 0 0 8px; background: linear-gradient(90deg, color-mix(in srgb, var(--appling-leaf) 14%, transparent) 0%, color-mix(in srgb, var(--appling-leaf) 42%, transparent) 50%, color-mix(in srgb, var(--appling-leaf) 14%, transparent) 100%) 0 0 / 200% 100%; animation: relation-flow 1.6s linear infinite; }
+/* the relation that opened the next drawer: its row runs in green up to the edge of that drawer, still, so an open stack never repaints */
+.inspector li:has(> .link.linked), .inspector dd:has(> .link.linked) { margin-right: -16px; border-radius: 8px 0 0 8px; background: linear-gradient(90deg, color-mix(in srgb, var(--appling-leaf) 14%, transparent), color-mix(in srgb, var(--appling-leaf) 42%, transparent)); }
 .inspector .link.linked { color: var(--appling-ink); font-weight: 600; }
-@keyframes relation-flow { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .inspector li:has(> .link.linked), .inspector dd:has(> .link.linked) { animation: none; } }
 /* the backdrop of the carousel: the stack always leaves a strip of it free at the left */
-.drawer-backdrop { position: absolute; z-index: 4; inset: 0; background: color-mix(in srgb, var(--appling-surface) 72%, transparent); backdrop-filter: blur(3px); opacity: 0; pointer-events: none; transition: opacity 260ms ease; cursor: pointer; }
+.drawer-backdrop { position: absolute; z-index: 4; inset: 0; background: color-mix(in srgb, var(--appling-surface) 80%, transparent); opacity: 0; pointer-events: none; transition: opacity 260ms ease; cursor: pointer; }
 .drawer-backdrop[data-on] { opacity: 1; pointer-events: auto; }
 /* a drawer grows out of nothing at its left edge and shrinks back into it, so the drawers beside it glide aside */
 .inspector-drawer { flex: none; outline: none; display: flex; overflow: hidden; transition: width var(--drawer-motion), min-width var(--drawer-motion), opacity 260ms ease, transform var(--drawer-motion); transform: translateX(var(--drawer-swipe-movement-x, 0px)); }

@@ -27,11 +27,16 @@ export function DiagramDrawer({ index, qn, stack, at, open, selected, onOpenChan
     const process = useMemo(() => kind === 'UseCase' ? processView(index, qn) : undefined, [index, qn, kind]);
     const flow = useMemo(() => kind === 'Machine' ? flowView(index, 'machine', [qn]) : undefined, [index, qn, kind]);
     const popup = useRef<HTMLDivElement>(null);
-    // an opened diagram comes into view once it has grown, without moving the stack further than it has to
+    // an opened diagram comes into view once it has grown, without moving the stack further than it has to. The stack
+    // itself scrolls: scrollIntoView would also scroll a page that embeds the inspector in a frame
     useEffect(() => {
-        const timer = setTimeout(() => popup.current?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }), 400);
+        const timer = setTimeout(() => {
+            if (!popup.current || !stack) return;
+            const [own, within] = [popup.current.getBoundingClientRect(), stack.getBoundingClientRect()];
+            stack.scrollBy({ left: own.left < within.left ? own.left - within.left : Math.max(0, own.right - within.right), behavior: 'smooth' });
+        }, 400);
         return () => clearTimeout(timer);
-    }, []);
+    }, [stack]);
     const diagram = DIAGRAMS[kind];
     if (!diagram) return null;
     return (

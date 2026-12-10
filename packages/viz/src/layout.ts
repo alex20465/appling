@@ -121,6 +121,14 @@ type Side = NonNullable<TreeNode['side']>;
 const SIDES: Side[] = ['up', 'down'];
 
 interface Edge { from: Placed, to: Placed, join: boolean }
+/** The stretches of the other nets, by channel, and where they pass each row. */
+interface Others { channels: Map<number, Stretch[]>, risers: Map<number, number[]> }
+
+function indexed(stretches: Stretch[]): Others {
+    const risers = new Map<number, number[]>();
+    for (const s of stretches) if (s.riser !== undefined) risers.set(s.row, [...risers.get(s.row) ?? [], s.riser]);
+    return { channels: Map.groupBy(stretches, s => s.channel), risers };
+}
 /** One net in one channel: where it comes in on the side of its start (`near`), where it leaves on the other side, to chips and through their row (`riser`). */
 interface Stretch { row: number, channel: number, near: number, riser?: number, lo: number, hi: number, tops: number[], bottoms: number[], y: number }
 
@@ -140,6 +148,7 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
         for (let i = 0; i < depth; i++) lines.push({ level, chips: own.filter(p => rowIn(p) === (level > entry ? depth - 1 - i : i)).sort((a, b) => a.x - b.x) });
     }
     const at = new Map(lines.flatMap((line, row) => line.chips.map(chip => [chip, row] as const)));
+    const spans = lines.map(line => gaps(line.chips));
     const drawn = new Map(chips.map(p => [p.node.qn!, p]));
     const edges: Edge[] = [
         ...chips.filter(p => p.parent?.node.type === 'element').map(p => ({ from: p.parent!, to: p, join: false })),
@@ -152,7 +161,7 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
         into.sort((a, b) => a.from.x - b.from.x).forEach((e, i) => pins.set(e, e.to.x + (i - (into.length - 1) / 2) * pitch));
     }
     /** One net through its channels, past each row where it is nearest to `want`, or else on the shortest way. Channel `i` lies above row `i`. */
-    const run = (net: Edge[], others: Stretch[], want?: number): Stretch[] => {
+    const run = (net: Edge[], others: Others, want?: number): Stretch[] => {
         const d = towards(net[0]);
         const ends = net.map(e => at.get(e.to)!);
         const last = d < 0 ? Math.min(...ends) : Math.max(...ends);
@@ -161,24 +170,42 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
         for (let row = at.get(net[0].from)! + d; row !== last + d; row += d) {
             const here = net.filter(e => at.get(e.to) === row).map(e => pins.get(e)!);
             const further = net.filter(e => (at.get(e.to)! - row) * d > 0).map(e => pins.get(e)!);
-            const taken = others.flatMap(s => s.row === row && s.riser !== undefined ? [s.riser] : []);
-            const riser = further.length ? gap(lines[row].chips, taken, want ?? x, want ?? Math.max(Math.min(...further), Math.min(x, Math.max(...further)))) : undefined;
+            const taken = others.risers.get(row) ?? [];
+            const riser = further.length ? gap(spans[row], taken, want ?? x, want ?? Math.max(Math.min(...further), Math.min(x, Math.max(...further)))) : undefined;
             const far = riser === undefined ? here : [...here, riser];
             stretches.push({ row, channel: Math.max(row, row - d), near: x, riser, lo: Math.min(x, ...far), hi: Math.max(x, ...far), tops: d < 0 ? far : [x], bottoms: d < 0 ? [x] : far, y: 0 });
             x = riser ?? x;
         }
         return stretches;
     };
-    /** What a net costs beside the others: the crossings no order of the tracks avoids, then its length. */
-    const weigh = (stretches: Stretch[], others: Stretch[]) => stretches.reduce((all, s) => all + s.hi - s.lo
-        + others.filter(o => o.channel === s.channel).reduce((sum, o) => sum + CROSSING * Math.min(cost(s, o), cost(o, s)), 0), 0);
+    /** What a net costs beside the others: the crossings no order of the tracks avoids, then its length; once past `most` it is out of the race and not weighed further. */
+    const weigh = (stretches: Stretch[], others: Others, most: number) => {
+        let all = 0;
+        for (const s of stretches) {
+            all += s.hi - s.lo;
+            for (const o of others.channels.get(s.channel) ?? []) {
+                if (all >= most) return all;
+                all += CROSSING * Math.min(cost(s, o), cost(o, s));
+            }
+        }
+        return all;
+    };
     const nets = [...Map.groupBy(edges, e => `${e.from.node.id} ${towards(e)}`).values()].sort((a, b) => b.length - a.length).map(net => ({ net, d: towards(net[0]), stretches: [] as Stretch[] }));
     // every net in turn on the way that costs the least beside the others, twice over so the first ones meet the last
     for (let turn = 0; turn < 3; turn++) for (const one of nets) {
-        const others = nets.flatMap(n => n === one ? [] : n.stretches);
+        const others = indexed(nets.flatMap(n => n === one ? [] : n.stretches));
         const passed = new Set(run(one.net, others).map(s => s.row));
-        const wants = new Set([undefined, one.net[0].from.x, ...one.net.map(e => pins.get(e)!), ...lines.flatMap((line, row) => passed.has(row) ? line.chips.flatMap(c => [c.x - WIDE - TRACK, c.x + WIDE + TRACK]) : [])]);
-        one.stretches = [...wants].map(want => run(one.net, others, want)).reduce((a, b) => weigh(b, others) < weigh(a, others) ? b : a);
+        // the gaps beside the chips of the rows it passes near its ends, as far out as one crossing less is worth
+        const xs = [one.net[0].from.x, ...one.net.map(e => pins.get(e)!)];
+        const near = (x: number) => xs.some(end => Math.abs(x - end) <= CROSSING + WIDE);
+        const beside = lines.flatMap((line, row) => passed.has(row) ? line.chips.flatMap(c => [c.x - WIDE - TRACK, c.x + WIDE + TRACK]) : []).filter(near);
+        let [best, least] = [one.stretches, Infinity];
+        for (const want of new Set([undefined, ...xs, ...beside])) {
+            const way = run(one.net, others, want);
+            const weight = weigh(way, others, least);
+            if (weight < least) [best, least] = [way, weight];
+        }
+        one.stretches = best;
     }
     const channels: Stretch[][] = lines.map((_, i) => nets.flatMap(n => n.stretches.filter(s => s.channel === i)));
 
@@ -218,27 +245,48 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
     });
 }
 
+/** The free spans of a row, left to right: before, between and after its chips, a track away from them. */
+function gaps(chips: Placed[]): Span[] {
+    const edges = [-Infinity, ...chips.flatMap(c => [c.x - WIDE - TRACK, c.x + WIDE + TRACK]), Infinity];
+    return Array.from({ length: edges.length / 2 }, (_, i) => ({ lo: edges[2 * i], hi: edges[2 * i + 1] }));
+}
+
+interface Span { lo: number, hi: number }
+
 /**
  * Where a net passes a row: in a gap between two of its chips or beside them, at the free place that takes it the
- * least out of its way from `x` towards `goal`, apart from the nets that pass there already.
+ * least out of its way from `x` towards `goal`, apart from the nets that pass there already. The gaps between `x`
+ * and `goal` are searched first, then outwards until a gap lies farther away than the best place found.
  */
-function gap(chips: Placed[], taken: number[], x: number, goal: number): number {
-    const edges = [-Infinity, ...chips.flatMap(c => [c.x - WIDE - TRACK, c.x + WIDE + TRACK]), Infinity];
+function gap(spans: Span[], taken: number[], x: number, goal: number): number {
     const free = (at: number) => taken.every(t => Math.abs(t - at) >= TRACK);
-    const found: number[] = [];
-    for (let i = 0; i < edges.length; i += 2) {
-        const [lo, hi] = [edges[i], edges[i + 1]];
+    const away = (at: number) => Math.abs(at - x) + Math.abs(at - goal);
+    const outside = (want: number, { lo, hi }: Span) => Math.max(0, lo - want, want - hi);
+    const far = (span: Span) => outside(x, span) + outside(goal, span) > away(best);
+    let best = NaN;
+    const search = ({ lo, hi }: Span) => {
         for (const want of [x, goal, lo, hi].filter(Number.isFinite)) {
             const start = Math.max(lo, Math.min(hi, want));
             for (let k = 0; start + k * TRACK <= hi || start - k * TRACK >= lo; k++) {
                 const at = [start + k * TRACK, start - k * TRACK].find(c => c >= lo && c <= hi && free(c));
                 if (at === undefined) continue;
-                found.push(at);
+                if (!(away(at) >= away(best))) best = at;
                 break;
             }
         }
+    };
+    const [a, b] = [Math.min(x, goal), Math.max(x, goal)];
+    let [first, last] = [0, spans.length];
+    while (first < last) {
+        const middle = (first + last) >> 1;
+        if (spans[middle].hi < a) first = middle + 1;
+        else last = middle;
     }
-    return found.sort((a, b) => Math.abs(a - x) + Math.abs(a - goal) - Math.abs(b - x) - Math.abs(b - goal))[0];
+    let next = first;
+    for (; next < spans.length && spans[next].lo <= b; next++) search(spans[next]);
+    for (let i = first - 1; i >= 0 && !far(spans[i]); i--) search(spans[i]);
+    for (let i = next; i < spans.length && !far(spans[i]); i++) search(spans[i]);
+    return best;
 }
 
 /**
@@ -246,23 +294,34 @@ function gap(chips: Placed[], taken: number[], x: number, goal: number): number 
  * the other has above within its own cross, and far more when such two ends would run into each other.
  */
 function cost(above: Stretch, below: Stretch): number {
-    const within = (xs: number[], s: Stretch) => xs.filter(x => x > s.lo && x < s.hi).length;
-    return within(above.bottoms, below) + within(below.tops, above) + (above.bottoms.some(a => below.tops.some(b => Math.abs(a - b) < TRACK - 2)) ? 1000 : 0);
+    // stretches apart have no ends within the other's reach
+    if (above.hi + TRACK < below.lo || below.hi + TRACK < above.lo) return 0;
+    let [sum, clash] = [0, false];
+    for (const x of above.bottoms) {
+        if (x > below.lo && x < below.hi) sum++;
+        for (const y of below.tops) clash ||= Math.abs(x - y) < TRACK - 2;
+    }
+    for (const x of below.tops) if (x > above.lo && x < above.hi) sum++;
+    return clash ? sum + 1000 : sum;
 }
 
 /** The stretches of one channel on their tracks from top to bottom, ordered so that as few as possible cross. Stretches that stay apart share a track. */
 function ordered(stretches: Stretch[]): Stretch[][] {
-    const total = (order: Stretch[]) => order.reduce((all, above, i) => all + order.slice(i + 1).reduce((sum, below) => sum + cost(above, below), 0), 0);
     let order = [...stretches].sort((a, b) => a.lo - b.lo || a.hi - b.hi);
-    // each one moved to where it costs the least, until none moves
+    // each one moved to where it costs the least beside the rest, until none moves
     for (let turn = 0, moved = true; moved && turn < 8; turn++) {
         moved = false;
         for (const s of [...order]) {
+            const now = order.indexOf(s);
             const rest = order.filter(o => o !== s);
-            const tries = rest.map((_, i) => [...rest.slice(0, i), s, ...rest.slice(i)]).concat([[...rest, s]]);
-            const best = tries.reduce((a, b) => total(b) < total(a) ? b : a, order);
-            moved ||= best !== order;
-            order = best;
+            // what s costs at place i: with the rest before it above, the rest from i on below
+            const costs = [rest.reduce((sum, o) => sum + cost(s, o), 0)];
+            rest.forEach((o, i) => costs.push(costs[i] + cost(o, s) - cost(s, o)));
+            const least = Math.min(...costs);
+            if (least >= costs[now]) continue;
+            const best = costs.indexOf(least);
+            moved = true;
+            order = [...rest.slice(0, best), s, ...rest.slice(best)];
         }
     }
     const tracks: Stretch[][] = [];

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { Glyph } from '@appling/viz/canvas';
 import { AgentCanvas, AgentStrip } from '../agents/AgentView.js';
 import { DiagramDrawer, diagramOf } from '../diagrams/DiagramDrawer.js';
-import { Inspector } from '../inspector/Inspector.js';
+import { Inspector, type InspectorProps } from '../inspector/Inspector.js';
 import { StackDrawer } from './StackDrawer.js';
 import { useWorkspace } from './workspace.js';
 
@@ -32,6 +32,18 @@ function useLingering<T extends { key: string }>(items: T[]): (T & { leaving?: b
     return [...items, ...[...gone, ...left].filter(was => !here(was)).map(item => ({ ...item, leaving: true }))];
 }
 
+/** What the inspectors of the stack do, the same functions for every render: they read the workspace of the latest one. */
+interface StackActions {
+    open(at: number, qn: string): void;
+    close(at: number): void;
+    openSource?(qn: string): void;
+}
+
+/** The inspector at a place of the stack, drawn again only when what it shows changes, so a new drawer leaves the others as they are. */
+const StackInspector = memo(function StackInspector({ at, actions, ...props }: Omit<InspectorProps, 'onSelect' | 'onClose' | 'onOpenSource'> & { at: number, actions: StackActions }) {
+    return <Inspector {...props} onSelect={picked => actions.open(at, picked)} onClose={() => actions.close(at)} onOpenSource={actions.openSource} />;
+});
+
 /**
  * The area of every view: the view itself, or the view of an agent session while the user watches one, with the
  * stack of drawers at its right over it. The stack starts with the inspector of the selected element. A link in an
@@ -41,6 +53,14 @@ function useLingering<T extends { key: string }>(items: T[]): (T & { leaving?: b
  */
 export function Workbench({ children }: { children: ReactNode }) {
     const w = useWorkspace();
+    const latest = useRef(w);
+    latest.current = w;
+    const sources = !!w.openSource;
+    const actions = useMemo((): StackActions => ({
+        open: (at, qn) => latest.current.open(at, qn),
+        close: at => latest.current.close(at, false),
+        openSource: sources ? qn => latest.current.openSource?.(qn) : undefined
+    }), [sources]);
     /** The canvas area and in it the stack, in which the drawers lie. */
     const [area, setArea] = useState<HTMLElement | null>(null);
     const [stack, setStack] = useState<HTMLElement | null>(null);
@@ -100,7 +120,7 @@ export function Workbench({ children }: { children: ReactNode }) {
                 : (
                     <StackDrawer key={key} open={!leaving} stack={stack} onOpenChange={closing(() => w.close(at, false), end && !drawn)}>
                             <Drawer.Popup className="inspector-drawer" aria-label="Inspector" data-at={at} style={{ order: 2 * at }}>
-                                {w.inspecting && <Inspector index={w.index} qn={qn} anchor={anchor} linked={next?.raw} change={end ? w.selectedChange : undefined} onSelect={picked => w.open(at, picked)} onOpenSource={w.openSource} onClose={() => w.close(at, false)} />}
+                                {w.inspecting && <StackInspector index={w.index} qn={qn} anchor={anchor} linked={next?.raw} change={end ? w.selectedChange : undefined} at={at} actions={actions} />}
                                 {tab && (
                                     <button className="diagram-tab" aria-expanded={drawn} onClick={() => w.toggleDiagram(at)}>
                                         <Glyph name={drawn ? 'chevrons-left' : 'chevrons-right'} size={18} />

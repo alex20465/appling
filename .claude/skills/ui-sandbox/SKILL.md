@@ -5,7 +5,7 @@ description: See, use and judge the Appling inspector the way a person does, in 
 
 # UI sandbox
 
-`scripts/sandbox/start.mjs <target>` (`pnpm sandbox <target>`) starts one target in the foreground on a fresh copy of `examples/` in `.sandbox/workspace` (a git repo with one base commit, so Review has something to compare against). Every target listens for Chrome DevTools on `127.0.0.1:9222`, and the `sandbox` server of `.mcp.json` (`@playwright/mcp` with `--cdp-endpoint`) connects to it on its first tool call. Only one target runs at a time.
+`scripts/sandbox/start.mjs <target>` (`pnpm sandbox <target>`) starts one target in the foreground on a fresh copy of `examples/` in `.sandbox/workspace` (a git repo with one base commit, so Review has something to compare against). Every target listens for Chrome DevTools on `127.0.0.1:9222`, and the `sandbox` server of `.mcp.json` (`@playwright/mcp` with `--cdp-endpoint`) connects to it on its first tool call. Only one target runs at a time. With `--copies N` the workspace holds N numbered copies of the example modules instead (`scripts/bench/copies.mjs`, 100 copies are about 400 modules and 11800 graph nodes), for judging the inspector on a large model.
 
 | Target | What starts | Pages in `browser_tabs` |
 |---|---|---|

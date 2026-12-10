@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, createElement } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, createElement } from 'react';
 import { FRAME, ROW, bandsOf, layoutTree, type Placed } from '../layout.js';
 import { relevanceLevel } from '@appling/model/relevance';
 import type { Bubble } from '../protocol.js';
@@ -74,6 +74,33 @@ function radius(node: TreeNode): number {
 const BUBBLE = 520;
 const GLIDE = 500;
 
+/** Below this zoom the texts of a chip are too small to read: chips are drawn without them, their icon and level buttons. */
+const FAR = 0.4;
+
+/** The part of the plane the scene draws, in its coordinates, and whether it is drawn from far. */
+interface Reach { left: number, right: number, top: number, bottom: number, far: boolean }
+
+/**
+ * The reach for this camera on a canvas of this size: the view and half a view on every side. It stays while the
+ * view is inside it and it is not far more than the view, so a pan redraws the scene only now and then.
+ */
+function reaching(reach: Reach | undefined, c: Camera, width: number, height: number): Reach | undefined {
+    if (!width || !height) return reach;
+    const [left, top, right, bottom] = [-c.x / c.k, -c.y / c.k, (width - c.x) / c.k, (height - c.y) / c.k];
+    const far = c.k < FAR;
+    const [w, h] = [right - left, bottom - top];
+    if (reach && reach.far === far && left >= reach.left && right <= reach.right && top >= reach.top && bottom <= reach.bottom && reach.right - reach.left < 4 * w) return reach;
+    return { left: left - w / 2, right: right + w / 2, top: top - h / 2, bottom: bottom + h / 2, far };
+}
+
+/**
+ * From so many nodes on, the plant stands still: no sprouting, settling or shrinking. Chrome lays out the whole SVG on
+ * every frame of a moving chip, which a large pyramid cannot afford.
+ */
+const STILL = 150;
+/** How long the camera rests before the drawing follows it; until then the compositor moves the drawn picture. */
+const SETTLE = 150;
+
 /** How long a folded node takes to shrink back into the node it hangs from (`.leaving` in canvas.css). */
 const FOLD = 380;
 
@@ -142,6 +169,13 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 });
     const seen = useRef(camera);
     seen.current = camera;
+    const [size, setSize] = useState({ width: 0, height: 0 });
+    useEffect(() => {
+        const element = box.current!;
+        const measure = new ResizeObserver(() => setSize({ width: element.clientWidth, height: element.clientHeight }));
+        measure.observe(element);
+        return () => measure.disconnect();
+    }, []);
     const glide = useRef<number>(undefined);
     const [current, setCurrent] = useState('~');
     const [start] = useState(() => initial(index, settings, focus, folded));
@@ -157,6 +191,21 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const tree = useMemo(() => growTree(index, settings, unfolded, name, trail), [index, settings, unfolded, name, trail]);
     const entry = LEVELS.find(l => l.lens === settings.lens)!.level;
     const placed = useMemo(() => layoutTree(tree, entry), [tree, entry]);
+    const still = placed.length > STILL;
+    /** The camera a still plant was painted for: it is too much to paint per step of the camera, so while the camera moves the svg is moved as a picture (`moving`), and Chrome paints it anew only once the camera rests. */
+    const [rested, setRested] = useState(camera);
+    useEffect(() => {
+        if (!still || camera === rested) return;
+        const rest = setTimeout(() => setRested(camera), SETTLE);
+        return () => clearTimeout(rest);
+    }, [still, camera, rested]);
+    const painted = still ? rested : camera;
+    const ratio = camera.k / painted.k;
+    const moving = camera === painted ? undefined : { transform: `translate(${camera.x - painted.x * ratio}px, ${camera.y - painted.y * ratio}px) scale(${ratio})` };
+    const [reach, setReach] = useState<Reach>();
+    // a zoom keeps what is drawn until the camera rests, a pan draws what comes into reach as it goes
+    const next = camera.k === painted.k ? reaching(reach, camera, size.width, size.height) : reach;
+    if (next !== reach) setReach(next);
     const byId = useMemo(() => new Map(placed.map(p => [p.node.id, p])), [placed]);
     const bands = useMemo(() => new Map(bandsOf(placed).map(band => [band.level, band])), [placed, entry]);
     // folded nodes shrink back into the nearest node that stays, then go (same keys, so the transition runs)
@@ -189,8 +238,6 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         wave(placed.flatMap(p => pulse.has(p.node.qn!) ? [{ id: p.node.id, kind: pulse.get(p.node.qn!)! }] : []));
         play([...pulse.values()].includes('added') ? 'added' : 'changed');
     }, [index]);
-    const here = byId.get(current) ?? byId.get('~')!;
-    const lit = new Set(lineage(here).map(p => p.node.id));
     const chosen = selected && index.declaration(selected);
     const related = useMemo(() => new Set(chosen && index.nodes.has(chosen) ? peers(index, chosen) : []), [index, chosen]);
     const counts = useMemo(() => Map.groupBy(index.graph.nodes.filter(n => index.declaration(n.qn) === n.qn), n => n.kind), [index]);
@@ -221,11 +268,11 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         const path = revealPath(index, settings, selected);
         if (!path.length) return;
         const next = new Set([...unfolded, ...path]);
-        const found = layoutTree(growTree(index, settings, next, name), entry).find(p => p.node.type !== 'seed' && p.node.qn === chosen);
+        const found = find(growTree(index, settings, next, name), node => node.type !== 'seed' && node.qn === chosen);
         setUnfolded(next);
         if (found) {
-            setCurrent(found.node.id);
-            setFollow({ id: found.node.id });
+            setCurrent(found.id);
+            setFollow({ id: found.id });
         }
     }, [selected, settings.lens, settings.relevance, settings.hidden]);
 
@@ -339,8 +386,17 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         play(kind, { count: choice.count, depth: node.id.split('/').length - 1, gesture: true });
     };
 
-    const drawn = new Map(placed.filter(p => p.node.type !== 'seed').reverse().map(p => [p.node.qn!, p]));
-    const anchored = bubbles.map(bubble => ({ bubble, anchor: index.nodes.has(bubble.target) ? anchorOf(index, bubble.target, new Set(drawn.keys())) : undefined }));
+    // the scene is drawn once per change of the tree or the marks, never per frame of the camera: its handlers read the latest state through a ref
+    const handlers = useRef({ press, grow });
+    handlers.current = { press, grow };
+    const onPress = useCallback((node: TreeNode) => handlers.current.press(node), []);
+    const onGrow = useCallback((node: TreeNode, side: Side, level: number) => handlers.current.grow(node, side, level), []);
+
+    const drawn = useMemo(() => new Map(placed.filter(p => p.node.type !== 'seed').reverse().map(p => [p.node.qn!, p])), [placed]);
+    const anchored = useMemo(() => {
+        const qns = new Set(drawn.keys());
+        return bubbles.map(bubble => ({ bubble, anchor: index.nodes.has(bubble.target) ? anchorOf(index, bubble.target, qns) : undefined }));
+    }, [bubbles, drawn, index]);
 
     /** The shown bubble makes the node it points at the current one; the camera glides only when the node or the room for its bubble below is out of view. */
     useEffect(() => {
@@ -360,17 +416,47 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const block = Math.max(28, Math.min(72, ROW * camera.k));
     const routed = useMemo(() => traces(drawing, radius), [drawing]);
     const joined = useMemo(() => joins(placed), [placed]);
-    /** With a drawn declaration selected, what it is connected to stands out and the rest fades: the nodes its traces and joins lead to and those of its own level it belongs together with. */
-    const picked = placed.find(p => p.node.type === 'element' && p.node.qn === chosen);
-    const touches = (a: string, b: string) => !!picked && (a === picked.node.id || b === picked.node.id);
-    const near = new Set(picked ? [
-        picked.node.id,
-        ...placed.filter(p => p.node.type === 'element' && p.parent?.node.type === 'element' && touches(p.node.id, p.parent.node.id)).flatMap(p => [p.node.id, p.parent!.node.id]),
-        ...joined.filter(join => touches(join.from, join.to)).flatMap(join => [join.from, join.to]),
-        ...placed.filter(p => related.has(p.node.qn!)).map(p => p.node.id)
-    ] : []);
-    const shade = (on: boolean) => picked ? on ? 'lit' : 'dim' : '';
-    const stems = drawing.filter(p => routed.has(p.node.id)).map(p => ({ p, curve: routed.get(p.node.id)!, state: p.leaving ? 'leaving' : picked ? shade(touches(p.node.id, p.parent!.node.id)) : lit.has(p.node.id) ? 'lit' : '' }));
+    /** The nodes new in this layout: only they sprout, so a node that comes into reach again stands there at once. */
+    const fresh = useMemo(() => new Set(placed.filter(p => !sprouted.current.has(p.node.id)).map(p => p.node.id)), [placed]);
+    const extent = useMemo(() => placed.reduce(([lo, hi], p) => [Math.min(lo, p.x - p.width), Math.max(hi, p.x + p.width)], [0, 0]), [placed]);
+    const scene = useMemo(() => {
+        const within = (xs: number[], ys: number[]) => !reach || (Math.max(...xs) >= reach.left && Math.min(...xs) <= reach.right && Math.max(...ys) >= reach.top && Math.min(...ys) <= reach.bottom);
+        const shown = (p: Drawn) => p.leaving || p.node.id === current || within([p.x - p.width / 2, p.x + p.width / 2], [p.y - FRAME_HALF, p.y + FRAME_HALF]);
+        const seen = (points: [number, number][]) => within(points.map(([x]) => x), points.map(([, y]) => y));
+        const here = byId.get(current) ?? byId.get('~')!;
+        const lit = new Set(lineage(here).map(p => p.node.id));
+        /** With a drawn declaration selected, what it is connected to stands out and the rest fades: the nodes its traces and joins lead to and those of its own level it belongs together with. */
+        const picked = placed.find(p => p.node.type === 'element' && p.node.qn === chosen);
+        const touches = (a: string, b: string) => !!picked && (a === picked.node.id || b === picked.node.id);
+        const near = new Set(picked ? [
+            picked.node.id,
+            ...placed.filter(p => p.node.type === 'element' && p.parent?.node.type === 'element' && touches(p.node.id, p.parent.node.id)).flatMap(p => [p.node.id, p.parent!.node.id]),
+            ...joined.filter(join => touches(join.from, join.to)).flatMap(join => [join.from, join.to]),
+            ...placed.filter(p => related.has(p.node.qn!)).map(p => p.node.id)
+        ] : []);
+        const shade = (on: boolean) => picked ? on ? 'lit' : 'dim' : '';
+        const stems = drawing.filter(p => routed.has(p.node.id)).map(p => ({ p, curve: routed.get(p.node.id)!, state: p.leaving ? 'leaving' : picked ? shade(touches(p.node.id, p.parent!.node.id)) : lit.has(p.node.id) ? 'lit' : '' }));
+        return (
+            <>
+                {LEVELS.map(({ lens, level }) => <rect key={lens} className={`band${level === entry ? ' entry' : ''}`} x={extent[0] - 20000} width={extent[1] - extent[0] + 40000} y={bands.get(level)!.top} height={bands.get(level)!.bottom - bands.get(level)!.top} />)}
+                {joined.filter(join => seen(join.points)).map(join => <path key={join.id} className={`branch join layer-${byId.get(join.from)?.node.layer} ${picked ? shade(touches(join.from, join.to)) : join.from === current || join.to === current ? 'lit' : ''}`} style={{ d: `path("${pathOf(join.points)}")`, strokeWidth: picked && touches(join.from, join.to) ? 2.4 : 1.4 } as React.CSSProperties} />)}
+                {stems.filter(({ p, curve }) => p.leaving || seen(curve)).map(({ p, curve, state }) => (
+                    <path key={`branch ${p.node.id}`} className={`branch layer-${p.parent!.node.layer} ${state}${fresh.has(p.node.id) ? '' : ' grown'}`} style={{ d: `path("${pathOf(curve)}")`, '--seedling': `path("${pathOf(curve.map(() => curve[0]))}")`, strokeWidth: state === 'lit' ? 2.4 : 1.4, animationDelay: `${delays.get(p.node.id) ?? 0}ms` } as React.CSSProperties} />
+                ))}
+                {ripples.map(ripple => {
+                    const at = byId.get(ripple.id);
+                    return at && (
+                        <g key={ripple.key} className={`ripple ${ripple.kind}${at.node.layer ? ` layer-${at.node.layer}` : ''}`} style={{ transform: `translate(${at.x}px, ${at.y}px)` }}>
+                            {[0, 1].map(i => <rect key={i} x={-WIDE[at.node.type] - 3} y={-radius(at.node) - 3} width={2 * WIDE[at.node.type] + 6} height={2 * radius(at.node) + 6} rx={CORNER + 3} onAnimationEnd={i ? () => setRipples(now => now.filter(r => r.key !== ripple.key)) : undefined} />)}
+                        </g>
+                    );
+                })}
+                {drawing.filter(p => p.node.type !== 'seed' && shown(p)).map(p => p.leaving ? <TreeItem key={p.node.id} placed={p} current={false} chosen={false} leaving onPress={ignore} onGrow={ignore} /> : (
+                    <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} grown={!fresh.has(p.node.id)} far={!!reach?.far} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p.node.qn!)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} icon={iconFor(settings.icons, p.node.qn, p.node.kind)} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} onSession={onSession} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={onPress} onGrow={onGrow} />
+                ))}
+            </>
+        );
+    }, [placed, drawing, routed, joined, fresh, extent, reach, byId, bands, entry, delays, ripples, current, chosen, related, settings.icons, marks, claimed, implemented, onSession, onPress, onGrow]);
 
     return (
         <div
@@ -406,24 +492,9 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
             onPointerUp={lift}
             onPointerCancel={lift}
         >
-            <svg className="tree" role="tree" aria-label={`Pyramid from ${LENSES[settings.lens].label}`}>
-                <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.k})`}>
-                    {LEVELS.map(({ lens, level }) => <rect key={lens} className={`band${level === entry ? ' entry' : ''}`} x={-20000} width={40000} y={bands.get(level)!.top} height={bands.get(level)!.bottom - bands.get(level)!.top} />)}
-                    {joined.map(join => <path key={join.id} className={`branch join layer-${byId.get(join.from)?.node.layer} ${picked ? shade(touches(join.from, join.to)) : join.from === current || join.to === current ? 'lit' : ''}`} style={{ d: `path("${pathOf(join.points)}")`, strokeWidth: picked && touches(join.from, join.to) ? 2.4 : 1.4 } as React.CSSProperties} />)}
-                    {stems.map(({ p, curve, state }) => (
-                        <path key={`branch ${p.node.id}`} className={`branch layer-${p.parent!.node.layer} ${state}`} style={{ d: `path("${pathOf(curve)}")`, '--seedling': `path("${pathOf(curve.map(() => curve[0]))}")`, strokeWidth: state === 'lit' ? 2.4 : 1.4, animationDelay: `${delays.get(p.node.id) ?? 0}ms` } as React.CSSProperties} />
-                    ))}
-                    {ripples.map(ripple => {
-                        const at = byId.get(ripple.id);
-                        return at && (
-                            <g key={ripple.key} className={`ripple ${ripple.kind}${at.node.layer ? ` layer-${at.node.layer}` : ''}`} style={{ transform: `translate(${at.x}px, ${at.y}px)` }}>
-                                {[0, 1].map(i => <rect key={i} x={-WIDE[at.node.type] - 3} y={-radius(at.node) - 3} width={2 * WIDE[at.node.type] + 6} height={2 * radius(at.node) + 6} rx={CORNER + 3} onAnimationEnd={i ? () => setRipples(now => now.filter(r => r.key !== ripple.key)) : undefined} />)}
-                            </g>
-                        );
-                    })}
-                    {drawing.filter(p => p.node.type !== 'seed').map(p => p.leaving ? <TreeItem key={p.node.id} placed={p} current={false} chosen={false} leaving onPress={() => {}} onGrow={() => {}} /> : (
-                        <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p.node.qn!)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} icon={iconFor(settings.icons, p.node.qn, p.node.kind)} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} onSession={onSession} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={press} onGrow={grow} />
-                    ))}
+            <svg className={`tree${still ? ' still' : ''}`} role="tree" aria-label={`Pyramid from ${LENSES[settings.lens].label}`} style={moving}>
+                <g transform={`translate(${painted.x} ${painted.y}) scale(${painted.k})`}>
+                    {scene}
                 </g>
             </svg>
             {anchored.filter(a => a.anchor).map(({ bubble, anchor }, i) => {
@@ -482,17 +553,21 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     );
 }
 
-function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark, session, onSession, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, icon?: Icon, mark?: string, session?: SessionMark, onSession?(session: string): void, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side, level: number): void }) {
+const ignore = () => {};
+
+const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current, chosen, related, dim, icon, mark, session, onSession, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, grown?: boolean, far?: boolean, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, icon?: Icon, mark?: string, session?: SessionMark, onSession?(session: string): void, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side, level: number): void }) {
     const { node, x, y, parent } = placed;
     const r = radius(node);
     // a new node comes out of the bud of the node it unfolds from
     const from = parent?.node.type === 'element' ? parent.y + (node.side === 'down' ? r : -r) - y : 0;
     const sprout = { animationDelay: `${delay}ms`, '--from-x': `${parent ? parent.x - x : 0}px`, '--from-y': `${from}px` } as React.CSSProperties;
     const framed = node.type === 'module' && !!node.children;
-    const classes = ['tree-item', node.type, relevanceLevel(node.relevance), node.layer && `layer-${node.layer}`, current && 'current', chosen && 'chosen', related && 'related', dim && 'dim', framed && 'open', implementation && `code-${implementation}`, leaving && 'leaving', mark];
+    const classes = ['tree-item', node.type, relevanceLevel(node.relevance), node.layer && `layer-${node.layer}`, current && 'current', chosen && 'chosen', related && 'related', dim && 'dim', framed && 'open', implementation && `code-${implementation}`, leaving && 'leaving', grown && 'grown', mark];
+    /** From far an element is its outline and its cell: texts, icon and buttons would be too small to read. */
+    const bare = far && node.type === 'element';
     const change = mark?.split(' ').find(c => c in CHANGE_LETTERS);
     const glyph = icon;
-    const choices = node.type === 'element' && !leaving ? SIDES.flatMap(side => (node.choices?.[side] ?? []).map(choice => ({ side, choice }))) : [];
+    const choices = node.type === 'element' && !leaving && !bare ? SIDES.flatMap(side => (node.choices?.[side] ?? []).map(choice => ({ side, choice }))) : [];
     /** An element that leads nowhere has no lower part: its head fills the chip. */
     const plain = node.type !== 'element' || !choices.length;
     // the level buttons fill the lower part: one or two side by side, from three on in two rows, an odd last one over the full width
@@ -537,7 +612,7 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
                             <text y={3.5}>{CHANGE_LETTERS[change]}</text>
                         </g>
                     )}
-                    {plain && node.type !== 'element'
+                    {bare ? null : plain && node.type !== 'element'
                         ? <>
                             <text className="name" x={text} y={-3}>{clip(node.label, 20)}</text>
                             <text className="fact" x={text} y={12}>{clip(node.fact, 25)}</text>
@@ -547,14 +622,14 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
                             <text className="kind" x={text} y={2}>{kindLabel(node.kind!)}</text>
                             {node.fact && <text className="fact" x={text} y={15}>{clip(node.fact, 25)}</text>}
                         </g>}
-                    {node.note && (
+                    {node.note && !bare && (
                         <g className="note-badge" transform={`translate(${w} ${-r})`}>
                             <title>{`${node.note.keyword}: ${node.note.text}`}</title>
                             <circle r={8} />
                             <g transform="translate(-5 -5) scale(0.42)">{NOTE.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>
                         </g>
                     )}
-                    {glyph && <g className="icon" transform={`translate(${cell - 9} ${(plain ? 0 : HEAD - r) - 9}) scale(0.75)`}>{glyph.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>}
+                    {glyph && !bare && <g className="icon" transform={`translate(${cell - 9} ${(plain ? 0 : HEAD - r) - 9}) scale(0.75)`}>{glyph.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>}
                     {choices.map(({ side, choice }, i) => (
                         <g key={choice.level} className={`level-button${choice.open ? ' open' : ''}`} transform={`translate(${i % 2 ? 2 : INSET - w} ${2 * HEAD - r + INSET + Math.floor(i / 2) * (high + 4)})`} role="button" tabIndex={0} aria-pressed={!!choice.open}
                             aria-label={`${choice.open ? 'Fold' : 'Unfold'} the ${choice.count} on L${choice.level} ${side === 'up' ? 'above' : 'below'} ${node.label}: ${choice.label}`}
@@ -571,7 +646,7 @@ function TreeItem({ placed, delay = 0, current, chosen, related, dim, icon, mark
             )}
         </g>
     );
-}
+});
 
 
 const NOTE = iconOf('sticky-note')!;
@@ -638,6 +713,15 @@ function initial(index: GraphIndex, settings: ViewSettings, focus?: string[], fo
 
 function bubbleWidth(canvas: HTMLElement): number {
     return Math.min(BUBBLE, canvas.clientWidth - 16);
+}
+
+/** The first node of the tree, depth first, that passes the test. */
+function find(node: TreeNode, test: (node: TreeNode) => boolean): TreeNode | undefined {
+    if (test(node)) return node;
+    for (const child of node.children ?? []) {
+        const found = find(child, test);
+        if (found) return found;
+    }
 }
 
 function lineage(placed: Placed): Placed[] {
