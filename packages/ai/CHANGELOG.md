@@ -1,5 +1,21 @@
 # @appling/ai
 
+## 0.2.5
+
+### Patch Changes
+
+- The reverse engineering skill judges core from the whole application instead of its landing page or SPEC, marks actors core unless they reflect nothing of the business, and declares a level on every module, entity and actor.
+
+- The MCP server reads the model from the project root of appling.config.json and write_model_file writes only inside it.
+
+- The design and reverse engineering skills give modules, pages, navigations, use cases, entities and actors a title, and the reverse engineering skill asks about unclear readings and gaps before writing the module they affect.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.4
+  - @appling/lang@0.5.1
+  - @appling/model@0.1.8
+  - @appling/viz@0.5.0
+
 ## 0.2.4
 
 ### Patch Changes

@@ -20,6 +20,12 @@
   dir: packages/ai
   intents:
     - tidy-pandas-hide
+"@appling/ai@0.2.5":
+  dir: packages/ai
+  intents:
+    - neat-planes-promise
+    - tall-pens-repeat
+    - tiny-cups-wait
 "@appling/cli@0.2.0":
   dir: packages/cli
   intents:
@@ -37,6 +43,10 @@
   dir: packages/cli
   intents:
     - tough-wombats-reply
+"@appling/cli@0.3.5":
+  dir: packages/cli
+  intents:
+    - wet-icons-march
 "@appling/codegen-ash@0.1.2":
   dir: packages/codegen-ash
   intents:
@@ -126,6 +136,11 @@
   intents:
     - great-mangos-think
     - thin-cups-stand
+"@appling/codegen@0.2.4":
+  dir: packages/codegen
+  intents:
+    - slow-insects-fetch
+    - sour-wombats-kiss
 "@appling/ide@0.1.2":
   dir: packages/ide
   intents:
@@ -158,6 +173,13 @@
     - spicy-frogs-study
     - warm-buses-kiss
     - wide-poets-mix
+"@appling/inspect@0.2.0":
+  dir: packages/inspect
+  intents:
+    - curvy-beans-melt
+    - kind-insects-rescue
+    - real-cups-bow
+    - sour-wombats-kiss
 "@appling/lang@0.2.0":
   dir: packages/lang
   intents:
@@ -200,6 +222,10 @@
   intents:
     - angry-mails-melt
     - sweet-rice-buy
+"@appling/lang@0.5.1":
+  dir: packages/lang
+  intents:
+    - sour-wombats-kiss
 "@appling/model@0.1.1":
   dir: packages/model
   intents:
@@ -260,3 +286,26 @@
     - real-bats-add
     - tame-lamps-repeat
     - wild-ants-live
+"@appling/viz@0.5.0":
+  dir: packages/viz
+  intents:
+    - lazy-pens-love
+    - slow-eagles-dress
+    - soft-ravens-sin
+    - sour-wombats-kiss
+appling-vscode@0.2.0:
+  dir: packages/vscode
+  intents:
+    - curvy-beans-melt
+    - kind-insects-rescue
+    - lazy-pens-love
+    - neat-planes-promise
+    - real-cups-bow
+    - slow-eagles-dress
+    - slow-insects-fetch
+    - soft-ravens-sin
+    - sour-wombats-kiss
+    - strong-buses-nail
+    - tall-pens-repeat
+    - tiny-cups-wait
+    - wet-icons-march

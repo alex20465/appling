@@ -1,5 +1,26 @@
 # @appling/ide
 
+## 0.2.0
+
+### Minor Changes
+
+- A host with the panels hook no longer replaces the inspector's drawer; PanelState drops playbooks, PanelAction drops step, and the frame host no longer sends focusSession.
+
+- The inspector lists an element's members first, with name, type and modifiers highlighted; Ctrl+F focuses the search; PanelState carries the view settings and the view on screen, PanelAction gains reveal, show, filter and search, and a host with the panels hook gets no view rail.
+
+### Patch Changes
+
+- The inspector reads the model, its baseline and the model at a commit from the project root of appling.config.json.
+
+- Every named element takes a title clause, its name for people, which the canvas and the inspector show instead of the qualified name and generated code writes into its documentation.
+
+- Updated dependencies:
+  - @appling/ai@0.2.5
+  - @appling/codegen@0.2.4
+  - @appling/lang@0.5.1
+  - @appling/model@0.1.8
+  - @appling/viz@0.5.0
+
 ## 0.1.7
 
 ### Patch Changes

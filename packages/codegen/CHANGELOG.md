@@ -1,5 +1,17 @@
 # @appling/codegen
 
+## 0.2.4
+
+### Patch Changes
+
+- appling.config.json takes "codegen": { "enabled": false } to disable code generation and "root" to name the folder of the model files and the code; code references are searched in that root.
+
+- Every named element takes a title clause, its name for people, which the canvas and the inspector show instead of the qualified name and generated code writes into its documentation.
+
+- Updated dependencies:
+  - @appling/lang@0.5.1
+  - @appling/model@0.1.8
+
 ## 0.2.3
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @appling/cli
 
+## 0.3.5
+
+### Patch Changes
+
+- appling init asks whether to generate code and takes --no-codegen; generate refuses while code generation is disabled; commands without paths read the model from the configured project root.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.4
+  - @appling/inspect@0.2.0
+  - @appling/lang@0.5.1
+  - @appling/model@0.1.8
+
 ## 0.3.4
 
 ### Patch Changes

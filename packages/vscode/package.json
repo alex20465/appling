@@ -2,7 +2,7 @@
   "name": "appling-vscode",
   "displayName": "Appling",
   "description": "Appling for VS Code: language support, the read only model inspector in a tab per project and implementation marks",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "Appling",
   "private": true,
   "license": "MIT",

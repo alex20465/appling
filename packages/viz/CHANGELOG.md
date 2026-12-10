@@ -1,5 +1,22 @@
 # @appling/viz
 
+## 0.5.0
+
+### Minor Changes
+
+- ViewSettings drops linkEntities (link entities are drawn like every other entity) and the canvas loses its Link entities switch and Replant button; search returns Found entries and also finds declaring lines such as use case steps and messages by their sub-anchor address.
+
+### Patch Changes
+
+- The chips of the level canvas show one short fact such as 'on Order' or none, and a module only the number of its declarations.
+
+- The use case diagram moves with a drag or the wheel, and memberParts gives a member's name, type and modifiers.
+
+- Every named element takes a title clause, its name for people, which the canvas and the inspector show instead of the qualified name and generated code writes into its documentation.
+
+- Updated dependencies:
+  - @appling/model@0.1.8
+
 ## 0.4.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @appling/model
 
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/lang@0.5.1
+
 ## 0.1.7
 
 ### Patch Changes

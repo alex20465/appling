@@ -1,5 +1,11 @@
 # @appling/lang
 
+## 0.5.1
+
+### Patch Changes
+
+- Every named element takes a title clause, its name for people, which the canvas and the inspector show instead of the qualified name and generated code writes into its documentation.
+
 ## 0.5.0
 
 ### Minor Changes
