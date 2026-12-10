@@ -33,29 +33,30 @@ row(0);
 
 const command = "npx @appling/cli init todo";
 
-const TITLE = "your business application before you build it.";
-const TEXT = "Appling is a declarative language for business applications: data, rules, behavior, APIs and pages in one validated model that people and AI share. Write it from scratch, or let an AI agent derive it from the project you already have. Generators then write about 80% of the code from it, without an LLM.";
+const TITLE = "Know what you have.";
+const EMPHASIS = "Feel in control.";
+const TEXT = "AI agents ship features. You lose the overview. Appling gives you the map back: one validated model of your app that you and your agents share.";
 // One span per word, each with the millisecond its dither starts at
 const words = (text: string, from: number, step: number) => text.split(" ").map((word, i) => `<span class="dither" style="--i: ${from + i * step}">${word}</span>`).join(" ");
 ---
 
-<section id="top" class="relative flex min-h-[calc(100svh-69px)] md:min-h-[calc(100svh-75px)] flex-col justify-center overflow-hidden border-b border-line">
+<section id="top" class="relative flex min-h-[calc(100svh-75px)] flex-col justify-center overflow-hidden border-b border-line">
   <div data-shader aria-hidden="true" class="hero-shader pointer-events-none absolute inset-0"></div>
   <div aria-hidden="true" class="hero-art pointer-events-none absolute top-1/2 right-[max(20px,calc((100%-1200px)/2))] -translate-y-1/2 font-mono text-sm leading-[21px] font-medium select-none max-[1220px]:hidden">
     {rows.map((segments, i) => (
       <div class="appear whitespace-pre" style={`animation-delay: ${400 + (rows.length - i) * 70}ms`}>{segments.map(([text, color]) => <span style={`color: ${color}`}>{text}</span>)}</div>
     ))}
   </div>
-  <div class="relative mx-auto flex min-h-[640px] w-full max-w-[1200px] flex-col justify-center px-[clamp(20px,4vw,40px)] pt-24 pb-[88px]">
-    <div class="flex max-w-[600px] flex-col items-start gap-6">
+  <div class="relative mx-auto flex w-full max-w-[1200px] flex-col justify-center px-[clamp(20px,4vw,40px)] pt-10 pb-12 md:min-h-[640px] md:pt-24 md:pb-[88px]">
+    <div class="flex max-w-[600px] flex-col items-start gap-5 md:gap-6">
       <span class="intro inline-flex items-center gap-2 rounded-full border border-line bg-surface-raised px-3.5 py-1.5 text-[13px] leading-[18px] font-medium text-ink-soft" style="animation-delay: 300ms">
         <span aria-hidden="true" class="ping size-[7px] rounded-full bg-leaf"></span>Open source · MIT licensed
       </span>
       <h1 class="text-[clamp(40px,4.6vw,66px)] leading-[1.06] font-semibold tracking-[-0.03em] text-balance">
-        <em class="font-serif font-normal tracking-[-0.01em] text-leaf"><span class="dither" style="--i: 350">Understand</span></em>{" "}<Fragment set:html={words(TITLE, 430, 80)} />
+        <Fragment set:html={words(TITLE, 350, 80)} />{" "}<em class="block font-serif font-normal tracking-[-0.01em] text-leaf" set:html={words(EMPHASIS, 670, 80)}></em>
       </h1>
-      <p class="max-w-[560px] text-lg leading-[1.6] text-ink-soft" set:html={words(TEXT, 1000, 12)}></p>
-      <div class="intro flex flex-wrap items-stretch gap-3 pt-2" style="animation-delay: 1500ms">
+      <p class="max-w-[560px] text-base leading-[1.6] text-ink-soft md:text-lg" set:html={words(TEXT, 1000, 12)}></p>
+      <div class="intro flex flex-wrap items-stretch gap-3 md:pt-2" style="animation-delay: 1500ms">
         <a href="#start" class="group inline-flex min-h-12 items-center gap-2 rounded-sm bg-leaf px-[22px] text-[15.5px] font-semibold text-on-leaf no-underline hover:bg-leaf-hover hover:text-on-leaf">
           Get started
           <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[18px] transition-transform group-hover:translate-x-1"><path class="sr" d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2"></path></svg>
