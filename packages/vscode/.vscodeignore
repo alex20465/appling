@@ -1,0 +1,15 @@
+**
+!out/extension/**
+!out/skills/**
+!out/language/**
+!out/server.js
+!out/appling-icon.svg
+!out/appling.tmLanguage.json
+!out/inspect/**
+!out/cli/**
+!package.json
+!language-configuration.json
+!icon.png
+!README.md
+!CHANGELOG.md
+!LICENSE

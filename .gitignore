@@ -1,0 +1,11 @@
+node_modules/
+out/
+**/src/generated/
+**/src/syntaxes/
+dist/
+.astro/
+**/.appling/layout.json
+packages/ai/language/
+.e2e/
+.claude/worktrees/
+.sandbox/

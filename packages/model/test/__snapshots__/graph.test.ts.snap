@@ -1,0 +1,4689 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`graph of examples 1`] = `
+{
+  "anchors": [
+    {
+      "address": "crm.FollowUp#step[1]",
+      "kind": "step",
+      "owner": "crm.FollowUp",
+    },
+    {
+      "address": "crm.FollowUp#step[2]",
+      "kind": "step",
+      "owner": "crm.FollowUp",
+    },
+    {
+      "address": "crm.Convert#step[1]",
+      "kind": "step",
+      "owner": "crm.Convert",
+    },
+    {
+      "address": "crm.Convert#step[2]",
+      "kind": "step",
+      "owner": "crm.Convert",
+    },
+    {
+      "address": "crm.Leads#component[1]",
+      "kind": "component",
+      "owner": "crm.Leads",
+    },
+    {
+      "address": "crm.LeadDetail#component[1]",
+      "kind": "component",
+      "owner": "crm.LeadDetail",
+    },
+    {
+      "address": "crm.Office#item[Leads]",
+      "kind": "item",
+      "owner": "crm.Office",
+    },
+    {
+      "address": "sales.PlaceOrder#requires[1]",
+      "kind": "requires",
+      "owner": "sales.PlaceOrder",
+    },
+    {
+      "address": "sales.Checkout#step[1]",
+      "kind": "step",
+      "owner": "sales.Checkout",
+    },
+    {
+      "address": "sales.Checkout#step[2]",
+      "kind": "step",
+      "owner": "sales.Checkout",
+    },
+    {
+      "address": "sales.Checkout#step[2].on[Declined]",
+      "kind": "on",
+      "owner": "sales.Checkout",
+    },
+    {
+      "address": "sales.Checkout#step[3]",
+      "kind": "step",
+      "owner": "sales.Checkout",
+    },
+    {
+      "address": "sales.CancelOrder#step[1]",
+      "kind": "step",
+      "owner": "sales.CancelOrder",
+    },
+    {
+      "address": "sales.Orders#component[1]",
+      "kind": "component",
+      "owner": "sales.Orders",
+    },
+    {
+      "address": "sales.OrderDetail#component[1]",
+      "kind": "component",
+      "owner": "sales.OrderDetail",
+    },
+    {
+      "address": "sales.OrderDetail#component[2]",
+      "kind": "component",
+      "owner": "sales.OrderDetail",
+    },
+    {
+      "address": "sales.Main#item[Orders]",
+      "kind": "item",
+      "owner": "sales.Main",
+    },
+    {
+      "address": "sales.en#message[OrderSummary.total]",
+      "kind": "message",
+      "owner": "sales.en",
+    },
+  ],
+  "edges": [
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Employee",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Account",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Company",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.LeadStatus",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Contact",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Win",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Lose",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.LeadFlow",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.OpenLeads",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.LeadRow",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.FollowUp",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Convert",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Leads",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.LeadDetail",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.Office",
+    },
+    {
+      "from": "crm",
+      "kind": "contains",
+      "to": "crm.ConvertFlow",
+    },
+    {
+      "from": "crm.Employee",
+      "kind": "roles",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Account",
+      "kind": "contains",
+      "to": "crm.Account.name",
+    },
+    {
+      "from": "crm.Account",
+      "kind": "contains",
+      "to": "crm.Account.email",
+    },
+    {
+      "from": "crm.Account",
+      "kind": "contains",
+      "to": "crm.Account.policy[read]",
+    },
+    {
+      "from": "crm.Company",
+      "kind": "entity",
+      "to": "crm.Account",
+    },
+    {
+      "from": "crm.LeadStatus",
+      "kind": "contains",
+      "to": "crm.LeadStatus.prospect",
+    },
+    {
+      "from": "crm.LeadStatus",
+      "kind": "contains",
+      "to": "crm.LeadStatus.contacted",
+    },
+    {
+      "from": "crm.LeadStatus",
+      "kind": "contains",
+      "to": "crm.LeadStatus.won",
+    },
+    {
+      "from": "crm.LeadStatus",
+      "kind": "contains",
+      "to": "crm.LeadStatus.lost",
+    },
+    {
+      "from": "crm.Lead",
+      "kind": "contains",
+      "to": "crm.Lead.name",
+    },
+    {
+      "from": "crm.Lead",
+      "kind": "contains",
+      "to": "crm.Lead.account",
+    },
+    {
+      "from": "crm.Lead",
+      "kind": "contains",
+      "to": "crm.Lead.status",
+    },
+    {
+      "from": "crm.Lead",
+      "kind": "contains",
+      "to": "crm.Lead.policy[read,create,update]",
+    },
+    {
+      "from": "crm.Lead.account",
+      "kind": "type",
+      "to": "crm.Account",
+    },
+    {
+      "from": "crm.Lead.status",
+      "kind": "type",
+      "to": "crm.LeadStatus",
+    },
+    {
+      "from": "crm.Contact",
+      "kind": "contains",
+      "to": "crm.Contact.policy[]",
+    },
+    {
+      "from": "crm.Contact",
+      "kind": "entity",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm.Win",
+      "kind": "contains",
+      "to": "crm.Win.policy[]",
+    },
+    {
+      "from": "crm.Win",
+      "kind": "entity",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm.Lose",
+      "kind": "contains",
+      "to": "crm.Lose.policy[]",
+    },
+    {
+      "from": "crm.Lose",
+      "kind": "entity",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm.LeadFlow",
+      "kind": "contains",
+      "to": "crm.LeadFlow.transition[prospect->contacted]",
+    },
+    {
+      "from": "crm.LeadFlow",
+      "kind": "contains",
+      "to": "crm.LeadFlow.transition[contacted->won]",
+    },
+    {
+      "from": "crm.LeadFlow",
+      "kind": "contains",
+      "to": "crm.LeadFlow.transition[prospect,contacted->lost]",
+    },
+    {
+      "from": "crm.LeadFlow",
+      "kind": "field",
+      "to": "crm.Lead.status",
+    },
+    {
+      "from": "crm.LeadFlow.transition[prospect->contacted]",
+      "kind": "action",
+      "to": "crm.Contact",
+    },
+    {
+      "from": "crm.LeadFlow.transition[contacted->won]",
+      "kind": "action",
+      "to": "crm.Win",
+    },
+    {
+      "from": "crm.LeadFlow.transition[prospect,contacted->lost]",
+      "kind": "action",
+      "to": "crm.Lose",
+    },
+    {
+      "from": "crm.OpenLeads",
+      "kind": "entity",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm.LeadRow",
+      "kind": "contains",
+      "to": "crm.LeadRow.name",
+    },
+    {
+      "from": "crm.LeadRow",
+      "kind": "contains",
+      "to": "crm.LeadRow.status",
+    },
+    {
+      "from": "crm.LeadRow",
+      "kind": "source",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm.FollowUp",
+      "kind": "contains",
+      "to": "crm.FollowUp.lead",
+    },
+    {
+      "from": "crm.FollowUp",
+      "kind": "by",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.FollowUp",
+      "kind": "target",
+      "to": "crm.Contact",
+    },
+    {
+      "from": "crm.FollowUp.lead",
+      "kind": "type",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm.Convert",
+      "kind": "contains",
+      "to": "crm.Convert.lead",
+    },
+    {
+      "from": "crm.Convert",
+      "kind": "by",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Convert",
+      "kind": "target",
+      "to": "crm.FollowUp",
+    },
+    {
+      "from": "crm.Convert",
+      "kind": "target",
+      "to": "crm.Win",
+    },
+    {
+      "from": "crm.Convert.lead",
+      "kind": "type",
+      "to": "crm.Lead",
+    },
+    {
+      "from": "crm.Leads",
+      "kind": "query",
+      "to": "crm.OpenLeads",
+    },
+    {
+      "from": "crm.Leads",
+      "kind": "projection",
+      "to": "crm.LeadRow",
+    },
+    {
+      "from": "crm.Leads",
+      "kind": "picks",
+      "to": "crm.LeadRow.name",
+    },
+    {
+      "from": "crm.Leads",
+      "kind": "picks",
+      "to": "crm.LeadRow.status",
+    },
+    {
+      "from": "crm.Leads",
+      "kind": "actions",
+      "to": "crm.Contact",
+    },
+    {
+      "from": "crm.Leads",
+      "kind": "actions",
+      "to": "crm.Lose",
+    },
+    {
+      "from": "crm.LeadDetail",
+      "kind": "projection",
+      "to": "crm.LeadRow",
+    },
+    {
+      "from": "crm.LeadDetail",
+      "kind": "actions",
+      "to": "crm.Win",
+    },
+    {
+      "from": "crm.LeadDetail",
+      "kind": "actions",
+      "to": "crm.Lose",
+    },
+    {
+      "from": "crm.Office",
+      "kind": "page",
+      "to": "crm.Leads",
+    },
+    {
+      "from": "crm.ConvertFlow",
+      "kind": "usecase",
+      "to": "crm.Convert",
+    },
+    {
+      "from": "crm.ConvertFlow",
+      "kind": "pages",
+      "to": "crm.Leads",
+    },
+    {
+      "from": "crm.ConvertFlow",
+      "kind": "pages",
+      "to": "crm.LeadDetail",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Shopper",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OrderStatus",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Line",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OrderPlaced",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.PaymentReceived",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.PlaceOrder",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OrderFlow",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.ExpireDrafts",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OpenOrders",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OrdersOf",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OrderSummary",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Payments",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Checkout",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.CancelOrder",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.PublicApi",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Orders",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OrderDetail",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.Main",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.CheckoutFlow",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.en",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.ClerkCancelsDraft",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.EmptyOrderIsRefused",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.OnlyOwnOrders",
+    },
+    {
+      "from": "sales.Shopper",
+      "kind": "contains",
+      "to": "sales.Shopper.account",
+    },
+    {
+      "from": "sales.Shopper",
+      "kind": "roles",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales.Shopper.account",
+      "kind": "type",
+      "to": "crm.Account",
+    },
+    {
+      "from": "sales.OrderStatus",
+      "kind": "contains",
+      "to": "sales.OrderStatus.draft",
+    },
+    {
+      "from": "sales.OrderStatus",
+      "kind": "contains",
+      "to": "sales.OrderStatus.placed",
+    },
+    {
+      "from": "sales.OrderStatus",
+      "kind": "contains",
+      "to": "sales.OrderStatus.paid",
+    },
+    {
+      "from": "sales.OrderStatus",
+      "kind": "contains",
+      "to": "sales.OrderStatus.cancelled",
+    },
+    {
+      "from": "sales.Line",
+      "kind": "contains",
+      "to": "sales.Line.product",
+    },
+    {
+      "from": "sales.Line",
+      "kind": "contains",
+      "to": "sales.Line.quantity",
+    },
+    {
+      "from": "sales.Line",
+      "kind": "contains",
+      "to": "sales.Line.amount",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.reference",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.lines",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.status",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.created_at",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.placed_at",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.paid_at",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.total",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.invariant["total never negative"]",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.policy[read]",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.policy[create,delete]",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.policy[update]",
+    },
+    {
+      "from": "sales.Order",
+      "kind": "contains",
+      "to": "sales.Order.policy[read fields total]",
+    },
+    {
+      "from": "sales.Order.customer",
+      "kind": "type",
+      "to": "crm.Account",
+    },
+    {
+      "from": "sales.Order.lines",
+      "kind": "type",
+      "to": "sales.Line",
+    },
+    {
+      "from": "sales.Order.status",
+      "kind": "type",
+      "to": "sales.OrderStatus",
+    },
+    {
+      "from": "sales.Order.policy[read fields total]",
+      "kind": "fields",
+      "to": "sales.Order.total",
+    },
+    {
+      "from": "sales.OrderPlaced",
+      "kind": "contains",
+      "to": "sales.OrderPlaced.order",
+    },
+    {
+      "from": "sales.OrderPlaced.order",
+      "kind": "type",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.PaymentReceived",
+      "kind": "contains",
+      "to": "sales.PaymentReceived.order",
+    },
+    {
+      "from": "sales.PaymentReceived.order",
+      "kind": "type",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.PlaceOrder",
+      "kind": "contains",
+      "to": "sales.PlaceOrder.effect[set placed_at]",
+    },
+    {
+      "from": "sales.PlaceOrder",
+      "kind": "contains",
+      "to": "sales.PlaceOrder.EmptyOrder",
+    },
+    {
+      "from": "sales.PlaceOrder",
+      "kind": "contains",
+      "to": "sales.PlaceOrder.policy[]",
+    },
+    {
+      "from": "sales.PlaceOrder",
+      "kind": "entity",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.PlaceOrder",
+      "kind": "error",
+      "to": "sales.PlaceOrder.EmptyOrder",
+    },
+    {
+      "from": "sales.PlaceOrder.effect[set placed_at]",
+      "kind": "field",
+      "to": "sales.Order.placed_at",
+    },
+    {
+      "from": "sales.Cancel",
+      "kind": "contains",
+      "to": "sales.Cancel.reason",
+    },
+    {
+      "from": "sales.Cancel",
+      "kind": "contains",
+      "to": "sales.Cancel.policy[]",
+    },
+    {
+      "from": "sales.Cancel",
+      "kind": "entity",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.OrderFlow",
+      "kind": "contains",
+      "to": "sales.OrderFlow.transition[draft->placed]",
+    },
+    {
+      "from": "sales.OrderFlow",
+      "kind": "contains",
+      "to": "sales.OrderFlow.transition[placed->paid]",
+    },
+    {
+      "from": "sales.OrderFlow",
+      "kind": "contains",
+      "to": "sales.OrderFlow.transition[draft,placed->cancelled]",
+    },
+    {
+      "from": "sales.OrderFlow",
+      "kind": "field",
+      "to": "sales.Order.status",
+    },
+    {
+      "from": "sales.OrderFlow.transition[draft->placed]",
+      "kind": "contains",
+      "to": "sales.OrderFlow.transition[draft->placed].effect[emit OrderPlaced]",
+    },
+    {
+      "from": "sales.OrderFlow.transition[draft->placed]",
+      "kind": "action",
+      "to": "sales.PlaceOrder",
+    },
+    {
+      "from": "sales.OrderFlow.transition[draft->placed].effect[emit OrderPlaced]",
+      "kind": "event",
+      "to": "sales.OrderPlaced",
+    },
+    {
+      "from": "sales.OrderFlow.transition[placed->paid]",
+      "kind": "event",
+      "to": "sales.PaymentReceived",
+    },
+    {
+      "from": "sales.OrderFlow.transition[draft,placed->cancelled]",
+      "kind": "action",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.ExpireDrafts",
+      "kind": "action",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.OpenOrders",
+      "kind": "entity",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.OpenOrders",
+      "kind": "field",
+      "to": "sales.Order.placed_at",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "contains",
+      "to": "sales.OrdersOf.of",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "contains",
+      "to": "sales.OrdersOf.since",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "entity",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "field",
+      "to": "sales.Order.placed_at",
+    },
+    {
+      "from": "sales.OrdersOf.of",
+      "kind": "type",
+      "to": "crm.Account",
+    },
+    {
+      "from": "sales.OrderSummary",
+      "kind": "contains",
+      "to": "sales.OrderSummary.reference",
+    },
+    {
+      "from": "sales.OrderSummary",
+      "kind": "contains",
+      "to": "sales.OrderSummary.status",
+    },
+    {
+      "from": "sales.OrderSummary",
+      "kind": "contains",
+      "to": "sales.OrderSummary.total",
+    },
+    {
+      "from": "sales.OrderSummary",
+      "kind": "contains",
+      "to": "sales.OrderSummary.customer_name",
+    },
+    {
+      "from": "sales.OrderSummary",
+      "kind": "source",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.Payments",
+      "kind": "contains",
+      "to": "sales.Payments.Charge",
+    },
+    {
+      "from": "sales.Payments.Charge",
+      "kind": "contains",
+      "to": "sales.Payments.Charge.amount",
+    },
+    {
+      "from": "sales.Payments.Charge",
+      "kind": "contains",
+      "to": "sales.Payments.Charge.Declined",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "contains",
+      "to": "sales.Checkout.order",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "by",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "target",
+      "to": "sales.PlaceOrder",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "target",
+      "to": "sales.Payments.Charge",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "error",
+      "to": "sales.Payments.Charge.Declined",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "target",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "event",
+      "to": "sales.PaymentReceived",
+    },
+    {
+      "from": "sales.Checkout.order",
+      "kind": "type",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.CancelOrder",
+      "kind": "contains",
+      "to": "sales.CancelOrder.order",
+    },
+    {
+      "from": "sales.CancelOrder",
+      "kind": "contains",
+      "to": "sales.CancelOrder.reason",
+    },
+    {
+      "from": "sales.CancelOrder",
+      "kind": "by",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.CancelOrder",
+      "kind": "target",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.CancelOrder.order",
+      "kind": "type",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.PublicApi",
+      "kind": "contains",
+      "to": "sales.PublicApi.endpoint[GET /orders]",
+    },
+    {
+      "from": "sales.PublicApi",
+      "kind": "contains",
+      "to": "sales.PublicApi.endpoint[GET /accounts/{of}/orders]",
+    },
+    {
+      "from": "sales.PublicApi",
+      "kind": "contains",
+      "to": "sales.PublicApi.endpoint[POST /orders/{id}/place]",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /orders]",
+      "kind": "target",
+      "to": "sales.OpenOrders",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /orders]",
+      "kind": "projection",
+      "to": "sales.OrderSummary",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /orders]",
+      "kind": "picks",
+      "to": "sales.OrderSummary.reference",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /orders]",
+      "kind": "picks",
+      "to": "sales.OrderSummary.status",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /orders]",
+      "kind": "picks",
+      "to": "sales.OrderSummary.total",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /accounts/{of}/orders]",
+      "kind": "target",
+      "to": "sales.OrdersOf",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /accounts/{of}/orders]",
+      "kind": "projection",
+      "to": "sales.OrderSummary",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /accounts/{of}/orders]",
+      "kind": "picks",
+      "to": "sales.OrderSummary.reference",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /accounts/{of}/orders]",
+      "kind": "picks",
+      "to": "sales.OrderSummary.status",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[GET /accounts/{of}/orders]",
+      "kind": "picks",
+      "to": "sales.OrderSummary.total",
+    },
+    {
+      "from": "sales.PublicApi.endpoint[POST /orders/{id}/place]",
+      "kind": "target",
+      "to": "sales.PlaceOrder",
+    },
+    {
+      "from": "sales.Orders",
+      "kind": "query",
+      "to": "sales.OpenOrders",
+    },
+    {
+      "from": "sales.Orders",
+      "kind": "projection",
+      "to": "sales.OrderSummary",
+    },
+    {
+      "from": "sales.Orders",
+      "kind": "picks",
+      "to": "sales.OrderSummary.reference",
+    },
+    {
+      "from": "sales.Orders",
+      "kind": "picks",
+      "to": "sales.OrderSummary.status",
+    },
+    {
+      "from": "sales.Orders",
+      "kind": "picks",
+      "to": "sales.OrderSummary.total",
+    },
+    {
+      "from": "sales.Orders",
+      "kind": "actions",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.OrderDetail",
+      "kind": "projection",
+      "to": "sales.OrderSummary",
+    },
+    {
+      "from": "sales.OrderDetail",
+      "kind": "actions",
+      "to": "sales.PlaceOrder",
+    },
+    {
+      "from": "sales.OrderDetail",
+      "kind": "actions",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.OrderDetail",
+      "kind": "submits",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.Main",
+      "kind": "page",
+      "to": "sales.Orders",
+    },
+    {
+      "from": "sales.CheckoutFlow",
+      "kind": "usecase",
+      "to": "sales.Checkout",
+    },
+    {
+      "from": "sales.CheckoutFlow",
+      "kind": "pages",
+      "to": "sales.Orders",
+    },
+    {
+      "from": "sales.CheckoutFlow",
+      "kind": "pages",
+      "to": "sales.OrderDetail",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "entity",
+      "to": "crm.Account",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "entity",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "persona",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "target",
+      "to": "sales.Cancel",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "error",
+      "to": "sales.PlaceOrder.EmptyOrder",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "entity",
+      "to": "crm.Account",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "entity",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "persona",
+      "to": "sales.Shopper",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "target",
+      "to": "sales.PlaceOrder",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "entity",
+      "to": "crm.Account",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "entity",
+      "to": "sales.Order",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "persona",
+      "to": "sales.Shopper",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "target",
+      "to": "sales.PlaceOrder",
+    },
+    {
+      "from": "crm.FollowUp",
+      "kind": "contains",
+      "to": "crm.FollowUp.policy[by]",
+    },
+    {
+      "from": "crm.FollowUp.policy[by]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Convert",
+      "kind": "contains",
+      "to": "crm.Convert.policy[by]",
+    },
+    {
+      "from": "crm.Convert.policy[by]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "contains",
+      "to": "sales.Checkout.policy[by]",
+    },
+    {
+      "from": "sales.Checkout.policy[by]",
+      "kind": "uses",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales.CancelOrder",
+      "kind": "contains",
+      "to": "sales.CancelOrder.policy[by]",
+    },
+    {
+      "from": "sales.CancelOrder.policy[by]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Account.policy[read]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Account.policy[read]",
+      "kind": "uses",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "crm.Account.policy[read]",
+      "kind": "uses",
+      "to": "sales.Shopper.account",
+    },
+    {
+      "from": "crm.Lead.status",
+      "kind": "uses",
+      "to": "crm.LeadStatus.prospect",
+    },
+    {
+      "from": "crm.Lead.policy[read,create,update]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Contact.policy[]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Win.policy[]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.Lose.policy[]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "crm.OpenLeads",
+      "kind": "uses",
+      "to": "crm.Lead.status",
+    },
+    {
+      "from": "crm.OpenLeads",
+      "kind": "uses",
+      "to": "crm.LeadStatus.prospect",
+    },
+    {
+      "from": "crm.OpenLeads",
+      "kind": "uses",
+      "to": "crm.LeadStatus.contacted",
+    },
+    {
+      "from": "crm.FollowUp",
+      "kind": "uses",
+      "to": "crm.FollowUp.lead",
+    },
+    {
+      "from": "crm.Convert",
+      "kind": "uses",
+      "to": "crm.Convert.lead",
+    },
+    {
+      "from": "sales.Order.status",
+      "kind": "uses",
+      "to": "sales.OrderStatus.draft",
+    },
+    {
+      "from": "sales.Order.total",
+      "kind": "uses",
+      "to": "sales.Order.lines",
+    },
+    {
+      "from": "sales.Order.total",
+      "kind": "uses",
+      "to": "sales.Line.amount",
+    },
+    {
+      "from": "sales.Order.invariant["total never negative"]",
+      "kind": "uses",
+      "to": "sales.Order.total",
+    },
+    {
+      "from": "sales.Order.policy[read]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.Order.policy[read]",
+      "kind": "uses",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales.Order.policy[read]",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.Order.policy[read]",
+      "kind": "uses",
+      "to": "sales.Shopper.account",
+    },
+    {
+      "from": "sales.Order.policy[create,delete]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.Order.policy[update]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.Order.policy[update]",
+      "kind": "uses",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales.Order.policy[update]",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.Order.policy[update]",
+      "kind": "uses",
+      "to": "sales.Shopper.account",
+    },
+    {
+      "from": "sales.Order.policy[update]",
+      "kind": "uses",
+      "to": "sales.Order.status",
+    },
+    {
+      "from": "sales.Order.policy[update]",
+      "kind": "uses",
+      "to": "sales.OrderStatus.draft",
+    },
+    {
+      "from": "sales.Order.policy[read fields total]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.Order.policy[read fields total]",
+      "kind": "uses",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales.Order.policy[read fields total]",
+      "kind": "uses",
+      "to": "sales.Order.status",
+    },
+    {
+      "from": "sales.Order.policy[read fields total]",
+      "kind": "uses",
+      "to": "sales.OrderStatus.draft",
+    },
+    {
+      "from": "sales.PlaceOrder",
+      "kind": "uses",
+      "to": "sales.Order.lines",
+    },
+    {
+      "from": "sales.PlaceOrder.policy[]",
+      "kind": "uses",
+      "to": "sales.Customer",
+    },
+    {
+      "from": "sales.PlaceOrder.policy[]",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.PlaceOrder.policy[]",
+      "kind": "uses",
+      "to": "sales.Shopper.account",
+    },
+    {
+      "from": "sales.Cancel.policy[]",
+      "kind": "uses",
+      "to": "crm.Clerk",
+    },
+    {
+      "from": "sales.OrderFlow.transition[draft->placed].effect[emit OrderPlaced]",
+      "kind": "uses",
+      "to": "sales.OrderPlaced.order",
+    },
+    {
+      "from": "sales.OrderFlow.transition[draft,placed->cancelled]",
+      "kind": "uses",
+      "to": "sales.Order.paid_at",
+    },
+    {
+      "from": "sales.ExpireDrafts",
+      "kind": "uses",
+      "to": "sales.Order.status",
+    },
+    {
+      "from": "sales.ExpireDrafts",
+      "kind": "uses",
+      "to": "sales.OrderStatus.draft",
+    },
+    {
+      "from": "sales.ExpireDrafts",
+      "kind": "uses",
+      "to": "sales.Order.created_at",
+    },
+    {
+      "from": "sales.OpenOrders",
+      "kind": "uses",
+      "to": "sales.Order.status",
+    },
+    {
+      "from": "sales.OpenOrders",
+      "kind": "uses",
+      "to": "sales.OrderStatus.placed",
+    },
+    {
+      "from": "sales.OpenOrders",
+      "kind": "uses",
+      "to": "sales.OrderStatus.paid",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "uses",
+      "to": "sales.OrdersOf.of",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "uses",
+      "to": "sales.OrdersOf.since",
+    },
+    {
+      "from": "sales.OrdersOf",
+      "kind": "uses",
+      "to": "sales.Order.placed_at",
+    },
+    {
+      "from": "sales.OrderSummary.customer_name",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.OrderSummary.customer_name",
+      "kind": "uses",
+      "to": "crm.Account.name",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "uses",
+      "to": "sales.Checkout.order",
+    },
+    {
+      "from": "sales.Checkout",
+      "kind": "uses",
+      "to": "sales.Order.total",
+    },
+    {
+      "from": "sales.CancelOrder",
+      "kind": "uses",
+      "to": "sales.CancelOrder.order",
+    },
+    {
+      "from": "sales.CancelOrder",
+      "kind": "uses",
+      "to": "sales.CancelOrder.reason",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "uses",
+      "to": "crm.Account.name",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "uses",
+      "to": "sales.Order.reference",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "uses",
+      "to": "sales.Order.status",
+    },
+    {
+      "from": "sales.ClerkCancelsDraft",
+      "kind": "uses",
+      "to": "sales.OrderStatus.cancelled",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "uses",
+      "to": "crm.Account.name",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "uses",
+      "to": "sales.Order.reference",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.EmptyOrderIsRefused",
+      "kind": "uses",
+      "to": "sales.Shopper.account",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "uses",
+      "to": "crm.Account.name",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "uses",
+      "to": "sales.Order.reference",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "uses",
+      "to": "sales.Order.customer",
+    },
+    {
+      "from": "sales.OnlyOwnOrders",
+      "kind": "uses",
+      "to": "sales.Shopper.account",
+    },
+  ],
+  "nodes": [
+    {
+      "data": {
+        "exports": [
+          {
+            "$type": "Export",
+            "names": [
+              "crm.Account",
+              "crm.Clerk",
+            ],
+          },
+        ],
+      },
+      "kind": "Module",
+      "layer": "cross",
+      "level": "out",
+      "module": "",
+      "props": {
+        "exports": [
+          "export Account, Clerk",
+        ],
+      },
+      "qn": "crm",
+    },
+    {
+      "data": {},
+      "kind": "Role",
+      "layer": "cross",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.Clerk",
+    },
+    {
+      "data": {
+        "kind": "human",
+        "roles": [
+          "crm.Clerk",
+        ],
+      },
+      "kind": "Actor",
+      "layer": "cross",
+      "level": "medium",
+      "module": "crm",
+      "props": {
+        "kind": "human",
+      },
+      "qn": "crm.Employee",
+    },
+    {
+      "data": {},
+      "kind": "Entity",
+      "layer": "domain",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.Account",
+    },
+    {
+      "data": {
+        "modifiers": [
+          "unique",
+        ],
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "String",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "modifiers": [
+          "unique",
+        ],
+        "type": "String",
+      },
+      "qn": "crm.Account.name",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "String",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "type": "String",
+      },
+      "qn": "crm.Account.email",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "MemberExpr",
+            "args": [
+              {
+                "$type": "NameExpr",
+                "name": "Clerk",
+                "target": "crm.Clerk",
+                "type": "unknown",
+              },
+            ],
+            "call": true,
+            "member": "is",
+            "receiver": {
+              "$type": "NameExpr",
+              "name": "actor",
+              "type": "actor",
+            },
+            "type": "Bool",
+          },
+          "op": "||",
+          "right": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "MemberExpr",
+              "args": [
+                {
+                  "$type": "MemberExpr",
+                  "member": "Customer",
+                  "receiver": {
+                    "$type": "NameExpr",
+                    "name": "sales",
+                    "type": "unknown",
+                  },
+                  "target": "sales.Customer",
+                  "type": "unknown",
+                },
+              ],
+              "call": true,
+              "member": "is",
+              "receiver": {
+                "$type": "NameExpr",
+                "name": "actor",
+                "type": "actor",
+              },
+              "type": "Bool",
+            },
+            "op": "&&",
+            "right": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "MemberExpr",
+                "member": "account",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "actor",
+                  "type": "actor",
+                },
+                "target": "sales.Shopper.account",
+                "type": "Account?",
+              },
+              "op": "==",
+              "right": {
+                "$type": "NameExpr",
+                "name": "this",
+                "type": "Account",
+              },
+              "type": "Bool",
+            },
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+        "operations": [
+          "read",
+        ],
+      },
+      "kind": "Policy",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "condition": "actor.is(Clerk) || (actor.is(sales.Customer) && actor.account == this)",
+        "operations": [
+          "read",
+        ],
+      },
+      "qn": "crm.Account.policy[read]",
+    },
+    {
+      "data": {
+        "entity": "crm.Account",
+      },
+      "kind": "Tenant",
+      "layer": "cross",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.Company",
+    },
+    {
+      "data": {},
+      "kind": "Enum",
+      "layer": "domain",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadStatus",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadStatus.prospect",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadStatus.contacted",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadStatus.won",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadStatus.lost",
+    },
+    {
+      "data": {},
+      "kind": "Entity",
+      "layer": "domain",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.Lead",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "String",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "type": "String",
+      },
+      "qn": "crm.Lead.name",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "crm.Account",
+          "optional": true,
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "type": "Account?",
+      },
+      "qn": "crm.Lead.account",
+    },
+    {
+      "data": {
+        "default": {
+          "$type": "NameExpr",
+          "name": "prospect",
+          "target": "crm.LeadStatus.prospect",
+          "type": "LeadStatus",
+        },
+        "modifiers": [
+          "state",
+        ],
+        "type": {
+          "$type": "TypeRef",
+          "decl": "crm.LeadStatus",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "default": "prospect",
+        "modifiers": [
+          "state",
+        ],
+        "type": "LeadStatus",
+      },
+      "qn": "crm.Lead.status",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Clerk",
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+        "operations": [
+          "read",
+          "create",
+          "update",
+        ],
+      },
+      "kind": "Policy",
+      "layer": "domain",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "condition": "actor.is(Clerk)",
+        "operations": [
+          "read",
+          "create",
+          "update",
+        ],
+      },
+      "qn": "crm.Lead.policy[read,create,update]",
+    },
+    {
+      "data": {
+        "entity": "crm.Lead",
+      },
+      "kind": "Action",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.Contact",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Clerk",
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "behavior",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "condition": "actor.is(Clerk)",
+      },
+      "qn": "crm.Contact.policy[]",
+    },
+    {
+      "data": {
+        "entity": "crm.Lead",
+      },
+      "kind": "Action",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.Win",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Clerk",
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "behavior",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "condition": "actor.is(Clerk)",
+      },
+      "qn": "crm.Win.policy[]",
+    },
+    {
+      "data": {
+        "entity": "crm.Lead",
+      },
+      "kind": "Action",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.Lose",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Clerk",
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "behavior",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "condition": "actor.is(Clerk)",
+      },
+      "qn": "crm.Lose.policy[]",
+    },
+    {
+      "data": {
+        "field": "crm.Lead.status",
+      },
+      "kind": "Machine",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadFlow",
+    },
+    {
+      "data": {
+        "action": "crm.Contact",
+        "from": [
+          "prospect",
+        ],
+        "to": "contacted",
+      },
+      "kind": "Transition",
+      "layer": "behavior",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "from": [
+          "prospect",
+        ],
+        "to": "contacted",
+      },
+      "qn": "crm.LeadFlow.transition[prospect->contacted]",
+    },
+    {
+      "data": {
+        "action": "crm.Win",
+        "from": [
+          "contacted",
+        ],
+        "to": "won",
+      },
+      "kind": "Transition",
+      "layer": "behavior",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "from": [
+          "contacted",
+        ],
+        "to": "won",
+      },
+      "qn": "crm.LeadFlow.transition[contacted->won]",
+    },
+    {
+      "data": {
+        "action": "crm.Lose",
+        "from": [
+          "prospect",
+          "contacted",
+        ],
+        "to": "lost",
+      },
+      "kind": "Transition",
+      "layer": "behavior",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "from": [
+          "prospect",
+          "contacted",
+        ],
+        "to": "lost",
+      },
+      "qn": "crm.LeadFlow.transition[prospect,contacted->lost]",
+    },
+    {
+      "data": {
+        "entity": "crm.Lead",
+        "filter": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "NameExpr",
+            "name": "status",
+            "target": "crm.Lead.status",
+            "type": "LeadStatus",
+          },
+          "op": "in",
+          "right": {
+            "$type": "ListExpr",
+            "items": [
+              {
+                "$type": "NameExpr",
+                "name": "prospect",
+                "target": "crm.LeadStatus.prospect",
+                "type": "LeadStatus",
+              },
+              {
+                "$type": "NameExpr",
+                "name": "contacted",
+                "target": "crm.LeadStatus.contacted",
+                "type": "LeadStatus",
+              },
+            ],
+            "type": "LeadStatus[]",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Query",
+      "layer": "application",
+      "level": "medium",
+      "module": "crm",
+      "props": {
+        "filter": "status in [prospect, contacted]",
+      },
+      "qn": "crm.OpenLeads",
+    },
+    {
+      "data": {
+        "source": "crm.Lead",
+      },
+      "kind": "Projection",
+      "layer": "application",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadRow",
+    },
+    {
+      "data": {},
+      "kind": "ProjectionField",
+      "layer": "application",
+      "level": "in",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadRow.name",
+    },
+    {
+      "data": {},
+      "kind": "ProjectionField",
+      "layer": "application",
+      "level": "in",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.LeadRow.status",
+    },
+    {
+      "data": {
+        "by": [
+          "crm.Clerk",
+        ],
+        "steps": [
+          {
+            "$type": "TextStep",
+            "text": "call or mail the lead",
+          },
+          {
+            "$type": "CallStep",
+            "call": {
+              "$type": "Call",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "lead",
+                  "target": "crm.FollowUp.lead",
+                  "type": "Lead",
+                },
+              ],
+              "target": "crm.Contact",
+            },
+          },
+        ],
+      },
+      "kind": "UseCase",
+      "layer": "application",
+      "level": "out",
+      "module": "crm",
+      "props": {
+        "steps": [
+          "step "call or mail the lead"",
+          "step Contact(lead)",
+        ],
+      },
+      "qn": "crm.FollowUp",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "crm.Lead",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "type": "Lead",
+      },
+      "qn": "crm.FollowUp.lead",
+    },
+    {
+      "data": {
+        "by": [
+          "crm.Clerk",
+        ],
+        "steps": [
+          {
+            "$type": "CallStep",
+            "call": {
+              "$type": "Call",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "lead",
+                  "target": "crm.Convert.lead",
+                  "type": "Lead",
+                },
+              ],
+              "target": "crm.FollowUp",
+            },
+          },
+          {
+            "$type": "CallStep",
+            "call": {
+              "$type": "Call",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "lead",
+                  "target": "crm.Convert.lead",
+                  "type": "Lead",
+                },
+              ],
+              "target": "crm.Win",
+            },
+          },
+        ],
+      },
+      "kind": "UseCase",
+      "layer": "application",
+      "level": "out",
+      "module": "crm",
+      "props": {
+        "steps": [
+          "step FollowUp(lead)",
+          "step Win(lead)",
+        ],
+      },
+      "qn": "crm.Convert",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "crm.Lead",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "type": "Lead",
+      },
+      "qn": "crm.Convert.lead",
+    },
+    {
+      "data": {
+        "components": [
+          {
+            "$type": "ListView",
+            "actions": [
+              "crm.Contact",
+              "crm.Lose",
+            ],
+            "picks": [
+              "crm.LeadRow.name",
+              "crm.LeadRow.status",
+            ],
+            "projection": "crm.LeadRow",
+            "query": "crm.OpenLeads",
+          },
+        ],
+        "route": "/leads",
+      },
+      "kind": "Page",
+      "layer": "experience",
+      "level": "medium",
+      "module": "crm",
+      "props": {
+        "components": [
+          "list OpenLeads as LeadRow { name, status } actions Contact, Lose",
+        ],
+        "route": "/leads",
+      },
+      "qn": "crm.Leads",
+    },
+    {
+      "data": {
+        "components": [
+          {
+            "$type": "DetailView",
+            "actions": [
+              "crm.Win",
+              "crm.Lose",
+            ],
+            "projection": "crm.LeadRow",
+          },
+        ],
+        "route": "/leads/{id}",
+      },
+      "kind": "Page",
+      "layer": "experience",
+      "level": "medium",
+      "module": "crm",
+      "props": {
+        "components": [
+          "detail LeadRow actions Win, Lose",
+        ],
+        "route": "/leads/{id}",
+      },
+      "qn": "crm.LeadDetail",
+    },
+    {
+      "data": {
+        "items": [
+          {
+            "$type": "NavItem",
+            "label": "Leads",
+            "page": "crm.Leads",
+          },
+        ],
+      },
+      "kind": "Navigation",
+      "layer": "experience",
+      "level": "medium",
+      "module": "crm",
+      "props": {
+        "items": [
+          ""Leads" -> Leads",
+        ],
+      },
+      "qn": "crm.Office",
+    },
+    {
+      "data": {
+        "pages": [
+          "crm.Leads",
+          "crm.LeadDetail",
+        ],
+        "usecase": "crm.Convert",
+      },
+      "kind": "Flow",
+      "layer": "experience",
+      "level": "medium",
+      "module": "crm",
+      "props": {},
+      "qn": "crm.ConvertFlow",
+    },
+    {
+      "data": {
+        "exports": [
+          {
+            "$type": "Export",
+            "names": [
+              "sales.Order",
+              "sales.OrderSummary",
+              "sales.OpenOrders",
+              "sales.PlaceOrder",
+              "sales.Customer",
+            ],
+          },
+        ],
+      },
+      "kind": "Module",
+      "layer": "cross",
+      "level": "out",
+      "module": "",
+      "props": {
+        "exports": [
+          "export Order, OrderSummary, OpenOrders, PlaceOrder, Customer",
+        ],
+      },
+      "qn": "sales",
+    },
+    {
+      "data": {},
+      "kind": "Role",
+      "layer": "cross",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.Customer",
+    },
+    {
+      "data": {
+        "kind": "human",
+        "roles": [
+          "sales.Customer",
+        ],
+      },
+      "kind": "Actor",
+      "layer": "cross",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "kind": "human",
+      },
+      "qn": "sales.Shopper",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "crm.Account",
+        },
+      },
+      "kind": "Field",
+      "layer": "cross",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "crm.Account",
+      },
+      "qn": "sales.Shopper.account",
+    },
+    {
+      "data": {},
+      "kind": "Enum",
+      "layer": "domain",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderStatus",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderStatus.draft",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderStatus.placed",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderStatus.paid",
+    },
+    {
+      "data": {},
+      "kind": "EnumLiteral",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderStatus.cancelled",
+    },
+    {
+      "data": {},
+      "kind": "ValueType",
+      "layer": "domain",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.Line",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "String",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "String",
+      },
+      "qn": "sales.Line.product",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "Int",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "Int",
+      },
+      "qn": "sales.Line.quantity",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "Money",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "Money",
+      },
+      "qn": "sales.Line.amount",
+    },
+    {
+      "data": {
+        "holds": "The reference is ORD, the year and a running number, assigned when the order is created",
+      },
+      "kind": "Entity",
+      "layer": "domain",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "holds": "The reference is ORD, the year and a running number, assigned when the order is created",
+      },
+      "qn": "sales.Order",
+    },
+    {
+      "data": {
+        "modifiers": [
+          "unique",
+        ],
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "String",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "modifiers": [
+          "unique",
+        ],
+        "type": "String",
+      },
+      "qn": "sales.Order.reference",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "crm.Account",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "crm.Account",
+      },
+      "qn": "sales.Order.customer",
+    },
+    {
+      "data": {
+        "modifiers": [
+          "owned",
+        ],
+        "type": {
+          "$type": "TypeRef",
+          "decl": "sales.Line",
+          "many": true,
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "modifiers": [
+          "owned",
+        ],
+        "type": "Line[]",
+      },
+      "qn": "sales.Order.lines",
+    },
+    {
+      "data": {
+        "default": {
+          "$type": "NameExpr",
+          "name": "draft",
+          "target": "sales.OrderStatus.draft",
+          "type": "OrderStatus",
+        },
+        "modifiers": [
+          "state",
+        ],
+        "type": {
+          "$type": "TypeRef",
+          "decl": "sales.OrderStatus",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "default": "draft",
+        "modifiers": [
+          "state",
+        ],
+        "type": "OrderStatus",
+      },
+      "qn": "sales.Order.status",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "DateTime",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "DateTime",
+      },
+      "qn": "sales.Order.created_at",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "optional": true,
+          "primitive": "DateTime",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "DateTime?",
+      },
+      "qn": "sales.Order.placed_at",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "optional": true,
+          "primitive": "DateTime",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "DateTime?",
+      },
+      "qn": "sales.Order.paid_at",
+    },
+    {
+      "data": {
+        "derived": {
+          "$type": "NameExpr",
+          "args": [
+            {
+              "$type": "MemberExpr",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "l",
+                  "type": "unknown",
+                },
+                {
+                  "$type": "MemberExpr",
+                  "member": "amount",
+                  "receiver": {
+                    "$type": "NameExpr",
+                    "name": "l",
+                    "type": "Line",
+                  },
+                  "target": "sales.Line.amount",
+                  "type": "Money",
+                },
+              ],
+              "call": true,
+              "member": "map",
+              "receiver": {
+                "$type": "NameExpr",
+                "name": "lines",
+                "target": "sales.Order.lines",
+                "type": "Line[]",
+              },
+              "type": "Money[]",
+            },
+          ],
+          "call": true,
+          "name": "sum",
+          "type": "Money",
+        },
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "Money",
+        },
+      },
+      "kind": "Field",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "derived": "sum(lines.map(l, l.amount))",
+        "type": "Money",
+      },
+      "qn": "sales.Order.total",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "NameExpr",
+            "name": "total",
+            "target": "sales.Order.total",
+            "type": "Money",
+          },
+          "op": ">=",
+          "right": {
+            "$type": "NumberExpr",
+            "type": "Int",
+            "value": 0,
+          },
+          "type": "Bool",
+        },
+        "label": "total never negative",
+      },
+      "kind": "Invariant",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "total >= 0",
+        "label": "total never negative",
+      },
+      "qn": "sales.Order.invariant["total never negative"]",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "MemberExpr",
+            "args": [
+              {
+                "$type": "MemberExpr",
+                "member": "Clerk",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "crm",
+                  "type": "unknown",
+                },
+                "target": "crm.Clerk",
+                "type": "unknown",
+              },
+            ],
+            "call": true,
+            "member": "is",
+            "receiver": {
+              "$type": "NameExpr",
+              "name": "actor",
+              "type": "actor",
+            },
+            "type": "Bool",
+          },
+          "op": "||",
+          "right": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "MemberExpr",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "Customer",
+                  "target": "sales.Customer",
+                  "type": "unknown",
+                },
+              ],
+              "call": true,
+              "member": "is",
+              "receiver": {
+                "$type": "NameExpr",
+                "name": "actor",
+                "type": "actor",
+              },
+              "type": "Bool",
+            },
+            "op": "&&",
+            "right": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "NameExpr",
+                "name": "customer",
+                "target": "sales.Order.customer",
+                "type": "Account",
+              },
+              "op": "==",
+              "right": {
+                "$type": "MemberExpr",
+                "member": "account",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "actor",
+                  "type": "actor",
+                },
+                "target": "sales.Shopper.account",
+                "type": "Account?",
+              },
+              "type": "Bool",
+            },
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+        "operations": [
+          "read",
+        ],
+      },
+      "kind": "Policy",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(crm.Clerk) || (actor.is(Customer) && customer == actor.account)",
+        "operations": [
+          "read",
+        ],
+      },
+      "qn": "sales.Order.policy[read]",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "MemberExpr",
+              "member": "Clerk",
+              "receiver": {
+                "$type": "NameExpr",
+                "name": "crm",
+                "type": "unknown",
+              },
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+        "operations": [
+          "create",
+          "delete",
+        ],
+      },
+      "kind": "Policy",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(crm.Clerk)",
+        "operations": [
+          "create",
+          "delete",
+        ],
+      },
+      "qn": "sales.Order.policy[create,delete]",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "MemberExpr",
+            "args": [
+              {
+                "$type": "MemberExpr",
+                "member": "Clerk",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "crm",
+                  "type": "unknown",
+                },
+                "target": "crm.Clerk",
+                "type": "unknown",
+              },
+            ],
+            "call": true,
+            "member": "is",
+            "receiver": {
+              "$type": "NameExpr",
+              "name": "actor",
+              "type": "actor",
+            },
+            "type": "Bool",
+          },
+          "op": "||",
+          "right": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "MemberExpr",
+                "args": [
+                  {
+                    "$type": "NameExpr",
+                    "name": "Customer",
+                    "target": "sales.Customer",
+                    "type": "unknown",
+                  },
+                ],
+                "call": true,
+                "member": "is",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "actor",
+                  "type": "actor",
+                },
+                "type": "Bool",
+              },
+              "op": "&&",
+              "right": {
+                "$type": "BinaryExpr",
+                "left": {
+                  "$type": "NameExpr",
+                  "name": "customer",
+                  "target": "sales.Order.customer",
+                  "type": "Account",
+                },
+                "op": "==",
+                "right": {
+                  "$type": "MemberExpr",
+                  "member": "account",
+                  "receiver": {
+                    "$type": "NameExpr",
+                    "name": "actor",
+                    "type": "actor",
+                  },
+                  "target": "sales.Shopper.account",
+                  "type": "Account?",
+                },
+                "type": "Bool",
+              },
+              "type": "Bool",
+            },
+            "op": "&&",
+            "right": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "NameExpr",
+                "name": "status",
+                "target": "sales.Order.status",
+                "type": "OrderStatus",
+              },
+              "op": "==",
+              "right": {
+                "$type": "NameExpr",
+                "name": "draft",
+                "target": "sales.OrderStatus.draft",
+                "type": "OrderStatus",
+              },
+              "type": "Bool",
+            },
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+        "operations": [
+          "update",
+        ],
+      },
+      "kind": "Policy",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(crm.Clerk) || (actor.is(Customer) && customer == actor.account && status == draft)",
+        "operations": [
+          "update",
+        ],
+      },
+      "qn": "sales.Order.policy[update]",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "MemberExpr",
+            "args": [
+              {
+                "$type": "MemberExpr",
+                "member": "Clerk",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "crm",
+                  "type": "unknown",
+                },
+                "target": "crm.Clerk",
+                "type": "unknown",
+              },
+            ],
+            "call": true,
+            "member": "is",
+            "receiver": {
+              "$type": "NameExpr",
+              "name": "actor",
+              "type": "actor",
+            },
+            "type": "Bool",
+          },
+          "op": "||",
+          "right": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "MemberExpr",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "Customer",
+                  "target": "sales.Customer",
+                  "type": "unknown",
+                },
+              ],
+              "call": true,
+              "member": "is",
+              "receiver": {
+                "$type": "NameExpr",
+                "name": "actor",
+                "type": "actor",
+              },
+              "type": "Bool",
+            },
+            "op": "&&",
+            "right": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "NameExpr",
+                "name": "status",
+                "target": "sales.Order.status",
+                "type": "OrderStatus",
+              },
+              "op": "!=",
+              "right": {
+                "$type": "NameExpr",
+                "name": "draft",
+                "target": "sales.OrderStatus.draft",
+                "type": "OrderStatus",
+              },
+              "type": "Bool",
+            },
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+        "fields": [
+          "sales.Order.total",
+        ],
+        "operations": [
+          "read",
+        ],
+      },
+      "kind": "Policy",
+      "layer": "domain",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(crm.Clerk) || (actor.is(Customer) && status != draft)",
+        "operations": [
+          "read",
+        ],
+      },
+      "qn": "sales.Order.policy[read fields total]",
+    },
+    {
+      "data": {},
+      "kind": "Event",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderPlaced",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "sales.Order",
+        },
+      },
+      "kind": "Field",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "Order",
+      },
+      "qn": "sales.OrderPlaced.order",
+    },
+    {
+      "data": {},
+      "kind": "Event",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.PaymentReceived",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "sales.Order",
+        },
+      },
+      "kind": "Field",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "Order",
+      },
+      "qn": "sales.PaymentReceived.order",
+    },
+    {
+      "data": {
+        "entity": "sales.Order",
+        "preconditions": [
+          {
+            "$type": "Precondition",
+            "condition": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "MemberExpr",
+                "call": true,
+                "member": "size",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "lines",
+                  "target": "sales.Order.lines",
+                  "type": "Line[]",
+                },
+                "type": "Int",
+              },
+              "op": ">",
+              "right": {
+                "$type": "NumberExpr",
+                "type": "Int",
+                "value": 0,
+              },
+              "type": "Bool",
+            },
+            "error": "sales.PlaceOrder.EmptyOrder",
+          },
+        ],
+      },
+      "kind": "Action",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "preconditions": [
+          "requires { lines.size() > 0 } else EmptyOrder",
+        ],
+      },
+      "qn": "sales.PlaceOrder",
+    },
+    {
+      "data": {
+        "field": "sales.Order.placed_at",
+        "value": {
+          "$type": "NameExpr",
+          "name": "now",
+          "type": "DateTime",
+        },
+      },
+      "kind": "SetEffect",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "value": "now",
+      },
+      "qn": "sales.PlaceOrder.effect[set placed_at]",
+    },
+    {
+      "data": {},
+      "kind": "ErrorDecl",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.PlaceOrder.EmptyOrder",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "MemberExpr",
+            "args": [
+              {
+                "$type": "NameExpr",
+                "name": "Customer",
+                "target": "sales.Customer",
+                "type": "unknown",
+              },
+            ],
+            "call": true,
+            "member": "is",
+            "receiver": {
+              "$type": "NameExpr",
+              "name": "actor",
+              "type": "actor",
+            },
+            "type": "Bool",
+          },
+          "op": "&&",
+          "right": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "NameExpr",
+              "name": "customer",
+              "target": "sales.Order.customer",
+              "type": "Account",
+            },
+            "op": "==",
+            "right": {
+              "$type": "MemberExpr",
+              "member": "account",
+              "receiver": {
+                "$type": "NameExpr",
+                "name": "actor",
+                "type": "actor",
+              },
+              "target": "sales.Shopper.account",
+              "type": "Account?",
+            },
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(Customer) && customer == actor.account",
+      },
+      "qn": "sales.PlaceOrder.policy[]",
+    },
+    {
+      "data": {
+        "does": "Tells the customer by email why the order was cancelled",
+        "entity": "sales.Order",
+      },
+      "kind": "Action",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "does": "Tells the customer by email why the order was cancelled",
+      },
+      "qn": "sales.Cancel",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "optional": true,
+          "primitive": "String",
+        },
+      },
+      "kind": "Param",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "String?",
+      },
+      "qn": "sales.Cancel.reason",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "MemberExpr",
+              "member": "Clerk",
+              "receiver": {
+                "$type": "NameExpr",
+                "name": "crm",
+                "type": "unknown",
+              },
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(crm.Clerk)",
+      },
+      "qn": "sales.Cancel.policy[]",
+    },
+    {
+      "data": {
+        "field": "sales.Order.status",
+      },
+      "kind": "Machine",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderFlow",
+    },
+    {
+      "data": {
+        "action": "sales.PlaceOrder",
+        "from": [
+          "draft",
+        ],
+        "to": "placed",
+      },
+      "kind": "Transition",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "from": [
+          "draft",
+        ],
+        "to": "placed",
+      },
+      "qn": "sales.OrderFlow.transition[draft->placed]",
+    },
+    {
+      "data": {
+        "assignments": [
+          {
+            "$type": "Assignment",
+            "name": "order",
+            "value": {
+              "$type": "NameExpr",
+              "name": "this",
+              "type": "Order",
+            },
+          },
+        ],
+        "event": "sales.OrderPlaced",
+      },
+      "kind": "EmitEffect",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "assignments": [
+          "order = this",
+        ],
+      },
+      "qn": "sales.OrderFlow.transition[draft->placed].effect[emit OrderPlaced]",
+    },
+    {
+      "data": {
+        "event": "sales.PaymentReceived",
+        "from": [
+          "placed",
+        ],
+        "to": "paid",
+      },
+      "kind": "Transition",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "from": [
+          "placed",
+        ],
+        "to": "paid",
+      },
+      "qn": "sales.OrderFlow.transition[placed->paid]",
+    },
+    {
+      "data": {
+        "action": "sales.Cancel",
+        "from": [
+          "draft",
+          "placed",
+        ],
+        "guard": {
+          "$type": "UnaryExpr",
+          "op": "!",
+          "operand": {
+            "$type": "NameExpr",
+            "args": [
+              {
+                "$type": "NameExpr",
+                "name": "paid_at",
+                "target": "sales.Order.paid_at",
+                "type": "DateTime?",
+              },
+            ],
+            "call": true,
+            "name": "has",
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+        "to": "cancelled",
+      },
+      "kind": "Transition",
+      "layer": "behavior",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "from": [
+          "draft",
+          "placed",
+        ],
+        "guard": "!has(paid_at)",
+        "to": "cancelled",
+      },
+      "qn": "sales.OrderFlow.transition[draft,placed->cancelled]",
+    },
+    {
+      "data": {
+        "action": "sales.Cancel",
+        "filter": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "NameExpr",
+              "name": "status",
+              "target": "sales.Order.status",
+              "type": "OrderStatus",
+            },
+            "op": "==",
+            "right": {
+              "$type": "NameExpr",
+              "name": "draft",
+              "target": "sales.OrderStatus.draft",
+              "type": "OrderStatus",
+            },
+            "type": "Bool",
+          },
+          "op": "&&",
+          "right": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "NameExpr",
+              "name": "created_at",
+              "target": "sales.Order.created_at",
+              "type": "DateTime",
+            },
+            "op": "<",
+            "right": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "NameExpr",
+                "name": "now",
+                "type": "DateTime",
+              },
+              "op": "-",
+              "right": {
+                "$type": "NameExpr",
+                "args": [
+                  {
+                    "$type": "StringExpr",
+                    "type": "String",
+                    "value": "720h",
+                  },
+                ],
+                "call": true,
+                "name": "duration",
+                "type": "Duration",
+              },
+              "type": "DateTime",
+            },
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+        "schedule": "0 3 * * *",
+      },
+      "kind": "Job",
+      "layer": "behavior",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "filter": "status == draft && created_at < now - duration("720h")",
+        "schedule": "0 3 * * *",
+      },
+      "qn": "sales.ExpireDrafts",
+    },
+    {
+      "data": {
+        "entity": "sales.Order",
+        "filter": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "NameExpr",
+            "name": "status",
+            "target": "sales.Order.status",
+            "type": "OrderStatus",
+          },
+          "op": "in",
+          "right": {
+            "$type": "ListExpr",
+            "items": [
+              {
+                "$type": "NameExpr",
+                "name": "placed",
+                "target": "sales.OrderStatus.placed",
+                "type": "OrderStatus",
+              },
+              {
+                "$type": "NameExpr",
+                "name": "paid",
+                "target": "sales.OrderStatus.paid",
+                "type": "OrderStatus",
+              },
+            ],
+            "type": "OrderStatus[]",
+          },
+          "type": "Bool",
+        },
+        "pageSize": 50,
+        "sorts": [
+          {
+            "$type": "Sort",
+            "direction": "desc",
+            "field": "sales.Order.placed_at",
+          },
+        ],
+      },
+      "kind": "Query",
+      "layer": "application",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "filter": "status in [placed, paid]",
+        "pageSize": 50,
+        "sorts": [
+          "placed_at desc",
+        ],
+      },
+      "qn": "sales.OpenOrders",
+    },
+    {
+      "data": {
+        "entity": "sales.Order",
+        "filter": {
+          "$type": "BinaryExpr",
+          "left": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "NameExpr",
+              "name": "customer",
+              "target": "sales.Order.customer",
+              "type": "Account",
+            },
+            "op": "==",
+            "right": {
+              "$type": "NameExpr",
+              "name": "of",
+              "target": "sales.OrdersOf.of",
+              "type": "Account",
+            },
+            "type": "Bool",
+          },
+          "op": "&&",
+          "right": {
+            "$type": "BinaryExpr",
+            "left": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "NameExpr",
+                "name": "since",
+                "target": "sales.OrdersOf.since",
+                "type": "DateTime?",
+              },
+              "op": "==",
+              "right": {
+                "$type": "NullExpr",
+                "type": "null",
+              },
+              "type": "Bool",
+            },
+            "op": "||",
+            "right": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "NameExpr",
+                "name": "placed_at",
+                "target": "sales.Order.placed_at",
+                "type": "DateTime?",
+              },
+              "op": ">=",
+              "right": {
+                "$type": "NameExpr",
+                "name": "since",
+                "target": "sales.OrdersOf.since",
+                "type": "DateTime?",
+              },
+              "type": "Bool",
+            },
+            "type": "Bool",
+          },
+          "type": "Bool",
+        },
+        "sorts": [
+          {
+            "$type": "Sort",
+            "direction": "desc",
+            "field": "sales.Order.placed_at",
+          },
+        ],
+      },
+      "kind": "Query",
+      "layer": "application",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "filter": "customer == of && (since == null || placed_at >= since)",
+        "sorts": [
+          "placed_at desc",
+        ],
+      },
+      "qn": "sales.OrdersOf",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "crm.Account",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "crm.Account",
+      },
+      "qn": "sales.OrdersOf.of",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "optional": true,
+          "primitive": "DateTime",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "DateTime?",
+      },
+      "qn": "sales.OrdersOf.since",
+    },
+    {
+      "data": {
+        "source": "sales.Order",
+      },
+      "kind": "Projection",
+      "layer": "application",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderSummary",
+    },
+    {
+      "data": {},
+      "kind": "ProjectionField",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderSummary.reference",
+    },
+    {
+      "data": {},
+      "kind": "ProjectionField",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderSummary.status",
+    },
+    {
+      "data": {},
+      "kind": "ProjectionField",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.OrderSummary.total",
+    },
+    {
+      "data": {
+        "value": {
+          "$type": "MemberExpr",
+          "member": "name",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "customer",
+            "target": "sales.Order.customer",
+            "type": "Account",
+          },
+          "target": "crm.Account.name",
+          "type": "String",
+        },
+      },
+      "kind": "ProjectionField",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "value": "customer.name",
+      },
+      "qn": "sales.OrderSummary.customer_name",
+    },
+    {
+      "data": {
+        "handles": "Charges through the payment vendor and maps each of its decline codes to Declined",
+      },
+      "kind": "External",
+      "layer": "application",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "handles": "Charges through the payment vendor and maps each of its decline codes to Declined",
+      },
+      "qn": "sales.Payments",
+    },
+    {
+      "data": {
+        "returns": {
+          "$type": "TypeRef",
+          "primitive": "String",
+        },
+      },
+      "kind": "ExternalOperation",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "returns": "String",
+      },
+      "qn": "sales.Payments.Charge",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "primitive": "Money",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "Money",
+      },
+      "qn": "sales.Payments.Charge.amount",
+    },
+    {
+      "data": {},
+      "kind": "ErrorDecl",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.Payments.Charge.Declined",
+    },
+    {
+      "data": {
+        "by": [
+          "sales.Customer",
+        ],
+        "steps": [
+          {
+            "$type": "CallStep",
+            "call": {
+              "$type": "Call",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "order",
+                  "target": "sales.Checkout.order",
+                  "type": "Order",
+                },
+              ],
+              "target": "sales.PlaceOrder",
+            },
+          },
+          {
+            "$type": "CallStep",
+            "call": {
+              "$type": "Call",
+              "args": [
+                {
+                  "$type": "MemberExpr",
+                  "member": "total",
+                  "receiver": {
+                    "$type": "NameExpr",
+                    "name": "order",
+                    "target": "sales.Checkout.order",
+                    "type": "Order",
+                  },
+                  "target": "sales.Order.total",
+                  "type": "Money",
+                },
+              ],
+              "target": "sales.Payments.Charge",
+            },
+            "handlers": [
+              {
+                "$type": "Handler",
+                "call": {
+                  "$type": "Call",
+                  "args": [
+                    {
+                      "$type": "NameExpr",
+                      "name": "order",
+                      "target": "sales.Checkout.order",
+                      "type": "Order",
+                    },
+                  ],
+                  "target": "sales.Cancel",
+                },
+                "error": "sales.Payments.Charge.Declined",
+              },
+            ],
+          },
+          {
+            "$type": "AwaitStep",
+            "call": {
+              "$type": "Call",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "order",
+                  "target": "sales.Checkout.order",
+                  "type": "Order",
+                },
+              ],
+              "target": "sales.Cancel",
+            },
+            "event": "sales.PaymentReceived",
+            "timeout": "24h",
+          },
+        ],
+      },
+      "kind": "UseCase",
+      "layer": "application",
+      "level": "out",
+      "module": "sales",
+      "props": {
+        "steps": [
+          "step PlaceOrder(order)",
+          "step Payments.Charge(order.total) on Declined do Cancel(order)",
+          "await PaymentReceived timeout "24h" do Cancel(order)",
+        ],
+      },
+      "qn": "sales.Checkout",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "sales.Order",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "Order",
+      },
+      "qn": "sales.Checkout.order",
+    },
+    {
+      "data": {
+        "by": [
+          "crm.Clerk",
+        ],
+        "steps": [
+          {
+            "$type": "CallStep",
+            "call": {
+              "$type": "Call",
+              "args": [
+                {
+                  "$type": "NameExpr",
+                  "name": "order",
+                  "target": "sales.CancelOrder.order",
+                  "type": "Order",
+                },
+                {
+                  "$type": "NameExpr",
+                  "name": "reason",
+                  "target": "sales.CancelOrder.reason",
+                  "type": "String?",
+                },
+              ],
+              "target": "sales.Cancel",
+            },
+          },
+        ],
+      },
+      "kind": "UseCase",
+      "layer": "application",
+      "level": "out",
+      "module": "sales",
+      "props": {
+        "steps": [
+          "step Cancel(order, reason)",
+        ],
+      },
+      "qn": "sales.CancelOrder",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "decl": "sales.Order",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "Order",
+      },
+      "qn": "sales.CancelOrder.order",
+    },
+    {
+      "data": {
+        "type": {
+          "$type": "TypeRef",
+          "optional": true,
+          "primitive": "String",
+        },
+      },
+      "kind": "Param",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "type": "String?",
+      },
+      "qn": "sales.CancelOrder.reason",
+    },
+    {
+      "data": {
+        "auth": "bearer",
+        "protocol": "rest",
+        "rateLimit": 100,
+        "rateUnit": "minute",
+        "serves": "Answers GET /orders as CSV as well when the client accepts text/csv",
+      },
+      "kind": "Interface",
+      "layer": "interface",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "auth": "bearer",
+        "protocol": "rest",
+        "rateLimit": 100,
+        "rateUnit": "minute",
+        "serves": "Answers GET /orders as CSV as well when the client accepts text/csv",
+      },
+      "qn": "sales.PublicApi",
+    },
+    {
+      "data": {
+        "path": "/orders",
+        "picks": [
+          "sales.OrderSummary.reference",
+          "sales.OrderSummary.status",
+          "sales.OrderSummary.total",
+        ],
+        "projection": "sales.OrderSummary",
+        "target": "sales.OpenOrders",
+        "verb": "GET",
+      },
+      "kind": "Endpoint",
+      "layer": "interface",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "path": "/orders",
+        "verb": "GET",
+      },
+      "qn": "sales.PublicApi.endpoint[GET /orders]",
+    },
+    {
+      "data": {
+        "path": "/accounts/{of}/orders",
+        "picks": [
+          "sales.OrderSummary.reference",
+          "sales.OrderSummary.status",
+          "sales.OrderSummary.total",
+        ],
+        "projection": "sales.OrderSummary",
+        "target": "sales.OrdersOf",
+        "verb": "GET",
+      },
+      "kind": "Endpoint",
+      "layer": "interface",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "path": "/accounts/{of}/orders",
+        "verb": "GET",
+      },
+      "qn": "sales.PublicApi.endpoint[GET /accounts/{of}/orders]",
+    },
+    {
+      "data": {
+        "path": "/orders/{id}/place",
+        "target": "sales.PlaceOrder",
+        "verb": "POST",
+      },
+      "kind": "Endpoint",
+      "layer": "interface",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "path": "/orders/{id}/place",
+        "verb": "POST",
+      },
+      "qn": "sales.PublicApi.endpoint[POST /orders/{id}/place]",
+    },
+    {
+      "data": {
+        "components": [
+          {
+            "$type": "ListView",
+            "actions": [
+              "sales.Cancel",
+            ],
+            "picks": [
+              "sales.OrderSummary.reference",
+              "sales.OrderSummary.status",
+              "sales.OrderSummary.total",
+            ],
+            "projection": "sales.OrderSummary",
+            "query": "sales.OpenOrders",
+          },
+        ],
+        "route": "/orders",
+        "shows": "Marks orders placed more than two days ago as late",
+      },
+      "kind": "Page",
+      "layer": "experience",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "components": [
+          "list OpenOrders as OrderSummary { reference, status, total } actions Cancel",
+        ],
+        "route": "/orders",
+        "shows": "Marks orders placed more than two days ago as late",
+      },
+      "qn": "sales.Orders",
+    },
+    {
+      "data": {
+        "components": [
+          {
+            "$type": "DetailView",
+            "actions": [
+              "sales.PlaceOrder",
+              "sales.Cancel",
+            ],
+            "projection": "sales.OrderSummary",
+          },
+          {
+            "$type": "FormView",
+            "submits": "sales.Cancel",
+          },
+        ],
+        "route": "/orders/{id}",
+      },
+      "kind": "Page",
+      "layer": "experience",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "components": [
+          "detail OrderSummary actions PlaceOrder, Cancel",
+          "form Cancel",
+        ],
+        "route": "/orders/{id}",
+      },
+      "qn": "sales.OrderDetail",
+    },
+    {
+      "data": {
+        "items": [
+          {
+            "$type": "NavItem",
+            "label": "Orders",
+            "page": "sales.Orders",
+          },
+        ],
+      },
+      "kind": "Navigation",
+      "layer": "experience",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "items": [
+          ""Orders" -> Orders",
+        ],
+      },
+      "qn": "sales.Main",
+    },
+    {
+      "data": {
+        "pages": [
+          "sales.Orders",
+          "sales.OrderDetail",
+        ],
+        "usecase": "sales.Checkout",
+      },
+      "kind": "Flow",
+      "layer": "experience",
+      "level": "medium",
+      "module": "sales",
+      "props": {},
+      "qn": "sales.CheckoutFlow",
+    },
+    {
+      "data": {
+        "entries": [
+          {
+            "$type": "Message",
+            "key": "OrderSummary.total",
+            "text": "Total",
+          },
+        ],
+      },
+      "kind": "Messages",
+      "layer": "experience",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "entries": [
+          "OrderSummary.total = "Total"",
+        ],
+      },
+      "qn": "sales.en",
+    },
+    {
+      "data": {
+        "actor": {
+          "$type": "ScenarioActor",
+          "persona": "crm.Clerk",
+        },
+        "call": {
+          "$type": "Call",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "order",
+              "type": "Order",
+            },
+            {
+              "$type": "StringExpr",
+              "type": "String",
+              "value": "changed mind",
+            },
+          ],
+          "target": "sales.Cancel",
+        },
+        "checks": [
+          {
+            "$type": "Expectation",
+            "condition": {
+              "$type": "BinaryExpr",
+              "left": {
+                "$type": "MemberExpr",
+                "member": "status",
+                "receiver": {
+                  "$type": "NameExpr",
+                  "name": "order",
+                  "type": "Order",
+                },
+                "target": "sales.Order.status",
+                "type": "OrderStatus",
+              },
+              "op": "==",
+              "right": {
+                "$type": "NameExpr",
+                "name": "cancelled",
+                "target": "sales.OrderStatus.cancelled",
+                "type": "OrderStatus",
+              },
+              "type": "Bool",
+            },
+          },
+        ],
+        "describe": "A clerk cancels a draft order",
+        "fixtures": [
+          {
+            "$type": "Fixture",
+            "assignments": [
+              {
+                "$type": "Assignment",
+                "name": "name",
+                "value": {
+                  "$type": "StringExpr",
+                  "type": "String",
+                  "value": "Acme",
+                },
+              },
+            ],
+            "entity": "crm.Account",
+            "name": "acme",
+          },
+          {
+            "$type": "Fixture",
+            "assignments": [
+              {
+                "$type": "Assignment",
+                "name": "reference",
+                "value": {
+                  "$type": "StringExpr",
+                  "type": "String",
+                  "value": "A-1",
+                },
+              },
+              {
+                "$type": "Assignment",
+                "name": "customer",
+                "value": {
+                  "$type": "NameExpr",
+                  "name": "acme",
+                  "type": "Account",
+                },
+              },
+            ],
+            "entity": "sales.Order",
+            "name": "order",
+          },
+        ],
+      },
+      "kind": "Scenario",
+      "layer": "cross",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "actor": "as crm.Clerk",
+        "call": "Cancel(order, "changed mind")",
+        "checks": [
+          "order.status == cancelled",
+        ],
+        "describe": "A clerk cancels a draft order",
+        "fixtures": [
+          "acme = create crm.Account { name = "Acme" }",
+          "order = create Order { reference = "A-1", customer = acme }",
+        ],
+      },
+      "qn": "sales.ClerkCancelsDraft",
+    },
+    {
+      "data": {
+        "actor": {
+          "$type": "ScenarioActor",
+          "assignments": [
+            {
+              "$type": "Assignment",
+              "name": "account",
+              "value": {
+                "$type": "NameExpr",
+                "name": "acme",
+                "type": "Account",
+              },
+            },
+          ],
+          "persona": "sales.Shopper",
+        },
+        "call": {
+          "$type": "Call",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "order",
+              "type": "Order",
+            },
+          ],
+          "target": "sales.PlaceOrder",
+        },
+        "error": "sales.PlaceOrder.EmptyOrder",
+        "fails": true,
+        "fixtures": [
+          {
+            "$type": "Fixture",
+            "assignments": [
+              {
+                "$type": "Assignment",
+                "name": "name",
+                "value": {
+                  "$type": "StringExpr",
+                  "type": "String",
+                  "value": "Acme",
+                },
+              },
+            ],
+            "entity": "crm.Account",
+            "name": "acme",
+          },
+          {
+            "$type": "Fixture",
+            "assignments": [
+              {
+                "$type": "Assignment",
+                "name": "reference",
+                "value": {
+                  "$type": "StringExpr",
+                  "type": "String",
+                  "value": "A-2",
+                },
+              },
+              {
+                "$type": "Assignment",
+                "name": "customer",
+                "value": {
+                  "$type": "NameExpr",
+                  "name": "acme",
+                  "type": "Account",
+                },
+              },
+            ],
+            "entity": "sales.Order",
+            "name": "order",
+          },
+        ],
+      },
+      "kind": "Scenario",
+      "layer": "cross",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "actor": "as Shopper { account = acme }",
+        "call": "PlaceOrder(order)",
+        "fails": true,
+        "fixtures": [
+          "acme = create crm.Account { name = "Acme" }",
+          "order = create Order { reference = "A-2", customer = acme }",
+        ],
+      },
+      "qn": "sales.EmptyOrderIsRefused",
+    },
+    {
+      "data": {
+        "actor": {
+          "$type": "ScenarioActor",
+          "assignments": [
+            {
+              "$type": "Assignment",
+              "name": "account",
+              "value": {
+                "$type": "NameExpr",
+                "name": "globex",
+                "type": "Account",
+              },
+            },
+          ],
+          "persona": "sales.Shopper",
+        },
+        "call": {
+          "$type": "Call",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "order",
+              "type": "Order",
+            },
+          ],
+          "target": "sales.PlaceOrder",
+        },
+        "fixtures": [
+          {
+            "$type": "Fixture",
+            "assignments": [
+              {
+                "$type": "Assignment",
+                "name": "name",
+                "value": {
+                  "$type": "StringExpr",
+                  "type": "String",
+                  "value": "Acme",
+                },
+              },
+            ],
+            "entity": "crm.Account",
+            "name": "acme",
+          },
+          {
+            "$type": "Fixture",
+            "assignments": [
+              {
+                "$type": "Assignment",
+                "name": "name",
+                "value": {
+                  "$type": "StringExpr",
+                  "type": "String",
+                  "value": "Globex",
+                },
+              },
+            ],
+            "entity": "crm.Account",
+            "name": "globex",
+          },
+          {
+            "$type": "Fixture",
+            "assignments": [
+              {
+                "$type": "Assignment",
+                "name": "reference",
+                "value": {
+                  "$type": "StringExpr",
+                  "type": "String",
+                  "value": "A-3",
+                },
+              },
+              {
+                "$type": "Assignment",
+                "name": "customer",
+                "value": {
+                  "$type": "NameExpr",
+                  "name": "acme",
+                  "type": "Account",
+                },
+              },
+            ],
+            "entity": "sales.Order",
+            "name": "order",
+          },
+        ],
+        "refused": true,
+      },
+      "kind": "Scenario",
+      "layer": "cross",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "actor": "as Shopper { account = globex }",
+        "call": "PlaceOrder(order)",
+        "fixtures": [
+          "acme = create crm.Account { name = "Acme" }",
+          "globex = create crm.Account { name = "Globex" }",
+          "order = create Order { reference = "A-3", customer = acme }",
+        ],
+        "refused": true,
+      },
+      "qn": "sales.OnlyOwnOrders",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Clerk",
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "application",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "condition": "actor.is(Clerk)",
+      },
+      "qn": "crm.FollowUp.policy[by]",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Clerk",
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "application",
+      "level": "in",
+      "module": "crm",
+      "props": {
+        "condition": "actor.is(Clerk)",
+      },
+      "qn": "crm.Convert.policy[by]",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Customer",
+              "target": "sales.Customer",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(Customer)",
+      },
+      "qn": "sales.Checkout.policy[by]",
+    },
+    {
+      "data": {
+        "condition": {
+          "$type": "MemberExpr",
+          "args": [
+            {
+              "$type": "NameExpr",
+              "name": "Clerk",
+              "target": "crm.Clerk",
+              "type": "unknown",
+            },
+          ],
+          "call": true,
+          "member": "is",
+          "receiver": {
+            "$type": "NameExpr",
+            "name": "actor",
+            "type": "actor",
+          },
+          "type": "Bool",
+        },
+      },
+      "kind": "Policy",
+      "layer": "application",
+      "level": "in",
+      "module": "sales",
+      "props": {
+        "condition": "actor.is(crm.Clerk)",
+      },
+      "qn": "sales.CancelOrder.policy[by]",
+    },
+  ],
+}
+`;

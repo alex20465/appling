@@ -1,0 +1,334 @@
+"@appling/ai@0.1.1":
+  dir: packages/ai
+  intents:
+    - warm-waves-live
+"@appling/ai@0.1.2":
+  dir: packages/ai
+  intents:
+    - fluffy-elephants-wait
+    - new-donkeys-cheer
+    - pretty-seals-happen
+"@appling/ai@0.2.0":
+  dir: packages/ai
+  intents:
+    - chilly-peaches-repeat
+"@appling/ai@0.2.1":
+  dir: packages/ai
+  intents:
+    - light-worms-punch
+"@appling/ai@0.2.3":
+  dir: packages/ai
+  intents:
+    - tidy-pandas-hide
+"@appling/ai@0.2.5":
+  dir: packages/ai
+  intents:
+    - neat-planes-promise
+    - tall-pens-repeat
+    - tiny-cups-wait
+"@appling/ai@0.2.6":
+  dir: packages/ai
+  intents:
+    - wicked-falcons-tickle
+"@appling/cli@0.2.0":
+  dir: packages/cli
+  intents:
+    - cool-clocks-sell
+    - cool-cows-behave
+    - quiet-shirts-tan
+    - rare-forks-guess
+    - spicy-rabbits-roll
+"@appling/cli@0.2.1":
+  dir: packages/cli
+  intents:
+    - loud-frogs-tie
+    - purple-pears-mix
+"@appling/cli@0.3.0":
+  dir: packages/cli
+  intents:
+    - tough-wombats-reply
+"@appling/cli@0.3.5":
+  dir: packages/cli
+  intents:
+    - wet-icons-march
+"@appling/codegen-ash@0.1.2":
+  dir: packages/codegen-ash
+  intents:
+    - bright-kings-argue
+"@appling/codegen-ash@0.1.3":
+  dir: packages/codegen-ash
+  intents:
+    - hungry-poets-learn
+    - lazy-taxis-count
+    - smart-waves-taste
+    - tame-rivers-study
+    - tiny-tables-add
+"@appling/codegen-ash@0.1.4":
+  dir: packages/codegen-ash
+  intents:
+    - giant-horses-chew
+"@appling/codegen-ash@0.1.6":
+  dir: packages/codegen-ash
+  intents:
+    - cool-spoons-wave
+    - great-mangos-think
+"@appling/codegen-django@0.1.2":
+  dir: packages/codegen-django
+  intents:
+    - warm-houses-rest
+"@appling/codegen-django@0.1.3":
+  dir: packages/codegen-django
+  intents:
+    - hungry-poets-learn
+    - lazy-taxis-count
+    - smart-waves-taste
+    - tame-rivers-study
+    - tiny-tables-add
+"@appling/codegen-django@0.1.4":
+  dir: packages/codegen-django
+  intents:
+    - giant-horses-chew
+"@appling/codegen-django@0.1.6":
+  dir: packages/codegen-django
+  intents:
+    - cool-spoons-wave
+    - great-mangos-think
+    - shiny-pots-nail
+"@appling/codegen-go@0.1.3":
+  dir: packages/codegen-go
+  intents:
+    - lazy-taxis-count
+    - smart-waves-taste
+    - tame-rivers-study
+    - tiny-tables-add
+"@appling/codegen-go@0.1.4":
+  dir: packages/codegen-go
+  intents:
+    - giant-horses-chew
+"@appling/codegen-go@0.1.6":
+  dir: packages/codegen-go
+  intents:
+    - cool-spoons-wave
+    - great-mangos-think
+"@appling/codegen-rust@0.1.3":
+  dir: packages/codegen-rust
+  intents:
+    - lazy-taxis-count
+    - smart-waves-taste
+    - tame-rivers-study
+    - tiny-tables-add
+"@appling/codegen-rust@0.1.4":
+  dir: packages/codegen-rust
+  intents:
+    - giant-horses-chew
+"@appling/codegen-rust@0.1.6":
+  dir: packages/codegen-rust
+  intents:
+    - cool-spoons-wave
+    - great-mangos-think
+"@appling/codegen@0.1.3":
+  dir: packages/codegen
+  intents:
+    - fast-ants-fix
+    - smart-waves-taste
+"@appling/codegen@0.2.0":
+  dir: packages/codegen
+  intents:
+    - slow-shirts-perform
+"@appling/codegen@0.2.2":
+  dir: packages/codegen
+  intents:
+    - great-mangos-think
+    - thin-cups-stand
+"@appling/codegen@0.2.4":
+  dir: packages/codegen
+  intents:
+    - slow-insects-fetch
+    - sour-wombats-kiss
+"@appling/ide@0.1.2":
+  dir: packages/ide
+  intents:
+    - light-planes-carry
+    - mean-geckos-call
+    - polite-pears-begin
+"@appling/ide@0.1.3":
+  dir: packages/ide
+  intents:
+    - heavy-clocks-stand
+"@appling/inspect@0.1.4":
+  dir: packages/inspect
+  intents:
+    - soft-fireants-shine
+"@appling/inspect@0.1.6":
+  dir: packages/inspect
+  intents:
+    - breezy-forks-work
+    - breezy-pears-rush
+    - hungry-fishes-rhyme
+    - tiny-walls-drive
+    - warm-lizards-perform
+"@appling/inspect@0.1.7":
+  dir: packages/inspect
+  intents:
+    - breezy-kiwis-shake
+    - fresh-suns-shine
+    - fresh-wombats-whisper
+    - giant-hairs-hunt
+    - spicy-frogs-study
+    - warm-buses-kiss
+    - wide-poets-mix
+"@appling/inspect@0.2.0":
+  dir: packages/inspect
+  intents:
+    - curvy-beans-melt
+    - kind-insects-rescue
+    - real-cups-bow
+    - sour-wombats-kiss
+"@appling/inspect@0.2.1":
+  dir: packages/inspect
+  intents:
+    - little-lamps-begin
+    - lucky-flowers-speak
+"@appling/lang@0.2.0":
+  dir: packages/lang
+  intents:
+    - cool-cows-behave
+    - dry-apes-complain
+    - shiny-mugs-pretend
+    - strong-jokes-dream
+    - warm-falcons-wait
+"@appling/lang@0.2.1":
+  dir: packages/lang
+  intents:
+    - great-taxis-brush
+    - loud-cups-agree
+"@appling/lang@0.2.2":
+  dir: packages/lang
+  intents:
+    - brave-queens-serve
+    - calm-bottles-own
+    - large-bottles-march
+    - smart-rice-lie
+"@appling/lang@0.3.0":
+  dir: packages/lang
+  intents:
+    - curly-beds-pretend
+    - khaki-lemons-wash
+    - short-emus-promise
+    - smart-waves-taste
+    - tame-rivers-study
+    - tiny-tables-add
+"@appling/lang@0.4.0":
+  dir: packages/lang
+  intents:
+    - vast-insects-exist
+"@appling/lang@0.4.1":
+  dir: packages/lang
+  intents:
+    - olive-maps-invent
+"@appling/lang@0.5.0":
+  dir: packages/lang
+  intents:
+    - angry-mails-melt
+    - sweet-rice-buy
+"@appling/lang@0.5.1":
+  dir: packages/lang
+  intents:
+    - sour-wombats-kiss
+"@appling/model@0.1.1":
+  dir: packages/model
+  intents:
+    - big-pots-retire
+    - empty-ducks-flash
+    - good-hairs-doubt
+    - strong-dragons-do
+"@appling/model@0.1.2":
+  dir: packages/model
+  intents:
+    - fresh-cups-pull
+    - giant-donkeys-tap
+"@appling/model@0.1.3":
+  dir: packages/model
+  intents:
+    - fast-ants-fix
+    - khaki-lemons-wash
+    - smart-waves-taste
+    - tame-rivers-study
+    - tiny-tables-add
+"@appling/model@0.1.6":
+  dir: packages/model
+  intents:
+    - slow-poets-enjoy
+    - slow-rice-unite
+"@appling/model@0.1.7":
+  dir: packages/model
+  intents:
+    - kind-moose-try
+"@appling/model@0.1.9":
+  dir: packages/model
+  intents:
+    - little-lamps-begin
+"@appling/viz@0.1.1":
+  dir: packages/viz
+  intents:
+    - mighty-geese-yawn
+    - new-snakes-throw
+"@appling/viz@0.2.0":
+  dir: packages/viz
+  intents:
+    - curvy-mails-unite
+"@appling/viz@0.3.0":
+  dir: packages/viz
+  intents:
+    - loud-peaches-kneel
+"@appling/viz@0.3.2":
+  dir: packages/viz
+  intents:
+    - brave-buses-rhyme
+    - clean-clouds-beg
+    - itchy-roses-shine
+    - spicy-rivers-camp
+    - tame-ducks-design
+"@appling/viz@0.4.0":
+  dir: packages/viz
+  intents:
+    - brave-boxes-taste
+    - fresh-turkeys-sleep
+    - hungry-lamps-deny
+    - mighty-eels-beam
+    - real-bats-add
+    - tame-lamps-repeat
+    - wild-ants-live
+"@appling/viz@0.5.0":
+  dir: packages/viz
+  intents:
+    - lazy-pens-love
+    - slow-eagles-dress
+    - soft-ravens-sin
+    - sour-wombats-kiss
+"@appling/viz@0.5.1":
+  dir: packages/viz
+  intents:
+    - little-lamps-begin
+appling-vscode@0.2.0:
+  dir: packages/vscode
+  intents:
+    - curvy-beans-melt
+    - kind-insects-rescue
+    - lazy-pens-love
+    - neat-planes-promise
+    - real-cups-bow
+    - slow-eagles-dress
+    - slow-insects-fetch
+    - soft-ravens-sin
+    - sour-wombats-kiss
+    - strong-buses-nail
+    - tall-pens-repeat
+    - tiny-cups-wait
+    - wet-icons-march
+appling-vscode@0.2.1:
+  dir: packages/vscode
+  intents:
+    - little-lamps-begin
+    - lucky-flowers-speak
+    - wicked-falcons-tickle

@@ -1,0 +1,807 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`examples generate a Rust crate for the domain and behavior layers 1`] = `
+{
+  "src/access.rs": "//! The actors, roles and tenant of the model and the checks its policies call.
+
+/// A role of the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Role {
+    /// The role crm.Clerk.
+    #[serde(rename = "crm.Clerk")]
+    Clerk,
+    /// The role sales.Customer.
+    #[serde(rename = "sales.Customer")]
+    Customer,
+}
+
+/// A declared actor of the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ActorType {
+    /// The human actor crm.Employee.
+    #[serde(rename = "crm.Employee")]
+    Employee,
+    /// The human actor sales.Shopper.
+    #[serde(rename = "sales.Shopper")]
+    Shopper,
+}
+
+/// Who acts: a declared actor with the roles it carries, the tenant it acts in, and the fields the actors
+/// declare. A field is \`None\` for actors that do not declare it; fields that hold records hold their id.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Actor {
+    #[serde(rename = "type")]
+    pub actor_type: ActorType,
+    pub roles: Vec<Role>,
+    /// The record the actor is stored as, for actors declared with \`is\`.
+    pub id: Option<i64>,
+    /// The id of the crm.Account the actor acts in (the tenant crm.Company); \`None\` when it acts across tenants.
+    pub tenant: Option<i64>,
+    /// The field account of sales.Shopper, the id of a crm.Account.
+    pub account: Option<i64>,
+}
+
+impl Actor {
+    /// The actor crm.Employee with the roles it declares.
+    pub fn employee() -> Self {
+        Self {
+            actor_type: ActorType::Employee,
+            roles: vec![Role::Clerk],
+            id: None,
+            tenant: None,
+            account: None,
+        }
+    }
+
+    /// The actor sales.Shopper with the roles it declares.
+    pub fn shopper() -> Self {
+        Self {
+            actor_type: ActorType::Shopper,
+            roles: vec![Role::Customer],
+            id: None,
+            tenant: None,
+            account: None,
+        }
+    }
+
+    /// Whether the actor carries the role, without checking the role's condition.
+    pub fn has(&self, role: Role) -> bool {
+        self.roles.contains(&role)
+    }
+}
+
+/// Whether the actor is crm.Clerk: it carries the role.
+pub fn is_clerk(actor: &Actor) -> bool {
+    actor.has(Role::Clerk)
+}
+
+/// Whether the actor is sales.Customer: it carries the role.
+pub fn is_customer(actor: &Actor) -> bool {
+    actor.has(Role::Customer)
+}
+
+/// A record that belongs to a crm.Account, the entity of the tenant crm.Company.
+pub trait Tenanted {
+    /// The id of the crm.Account, \`None\` when the record does not reach one.
+    fn tenant_id(&self) -> Option<i64>;
+}
+
+/// Whether the record belongs to the tenant the actor acts in. An actor without a tenant acts across tenants.
+pub fn in_tenant(actor: &Actor, record: &impl Tenanted) -> bool {
+    actor.tenant.is_none() || record.tenant_id() == actor.tenant
+}
+",
+  "src/crm.rs": "//! The module crm of the model.
+
+/// The errors of this module's actions.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    InvalidTransition { action: &'static str, from: String },
+    Forbidden { action: &'static str },
+    /// A precondition without a declared error does not hold.
+    Precondition { action: &'static str, condition: &'static str },
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The events this module's actions emit.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+}
+
+/// The entity crm.Account.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Account {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+}
+
+impl Account {
+    /// A new Account with the defaults of the model; the arguments are the fields without one.
+    pub fn new(name: String, email: String) -> Self {
+        Self {
+            id: 0,
+            name,
+            email,
+        }
+    }
+
+    /// Checks the invariants of Account and returns the labels of those that do not hold.
+    pub fn validate(&self) -> Result<(), Vec<&'static str>> {
+        let errors = Vec::new();
+        if errors.is_empty() { Ok(()) } else { Err(errors) }
+    }
+}
+
+impl crate::access::Tenanted for Account {
+    /// The id of the crm.Account this Account belongs to, for the tenant crm.Company.
+    fn tenant_id(&self) -> Option<i64> {
+        Some(self.id)
+    }
+}
+
+/// Whether the policies of crm.Account let the actor read the record.
+pub fn can_read_account(actor: &crate::access::Actor, account: &Account) -> bool {
+    crate::access::in_tenant(actor, account) && account_policy_read(actor, account)
+}
+
+/// Whether the policies of crm.Account let the actor create the record; no policy grants create.
+pub fn can_create_account(_actor: &crate::access::Actor, _account: &Account) -> bool {
+    false
+}
+
+/// Whether the policies of crm.Account let the actor update the record; no policy grants update.
+pub fn can_update_account(_actor: &crate::access::Actor, _account: &Account) -> bool {
+    false
+}
+
+/// Whether the policies of crm.Account let the actor delete the record; no policy grants delete.
+pub fn can_delete_account(_actor: &crate::access::Actor, _account: &Account) -> bool {
+    false
+}
+
+/// The policy crm.Account.policy[read]: actor.is(Clerk) || (actor.is(sales.Customer) && actor.account == this)
+fn account_policy_read(actor: &crate::access::Actor, account: &Account) -> bool {
+    crate::access::is_clerk(actor) || (crate::access::is_customer(actor) && (actor.account == Some(account.id)))
+}
+
+/// The enum crm.LeadStatus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LeadStatus {
+    #[serde(rename = "prospect")]
+    Prospect,
+    #[serde(rename = "contacted")]
+    Contacted,
+    #[serde(rename = "won")]
+    Won,
+    #[serde(rename = "lost")]
+    Lost,
+}
+
+/// The entity crm.Lead.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Lead {
+    pub id: i64,
+    pub name: String,
+    pub account: Option<Box<Account>>,
+    pub status: LeadStatus,
+}
+
+impl Lead {
+    /// A new Lead with the defaults of the model; the arguments are the fields without one.
+    pub fn new(name: String) -> Self {
+        Self {
+            id: 0,
+            name,
+            account: None,
+            status: LeadStatus::Prospect,
+        }
+    }
+
+    /// Checks the invariants of Lead and returns the labels of those that do not hold.
+    pub fn validate(&self) -> Result<(), Vec<&'static str>> {
+        let errors = Vec::new();
+        if errors.is_empty() { Ok(()) } else { Err(errors) }
+    }
+}
+
+impl crate::access::Tenanted for Lead {
+    /// The id of the crm.Account this Lead belongs to, for the tenant crm.Company.
+    fn tenant_id(&self) -> Option<i64> {
+        Some(self.account.as_ref()?.id)
+    }
+}
+
+/// Whether the policies of crm.Lead let the actor read the record.
+pub fn can_read_lead(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    crate::access::in_tenant(actor, lead) && lead_policy_read_create_update(actor, lead)
+}
+
+/// Whether the policies of crm.Lead let the actor create the record.
+pub fn can_create_lead(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    crate::access::in_tenant(actor, lead) && lead_policy_read_create_update(actor, lead)
+}
+
+/// Whether the policies of crm.Lead let the actor update the record.
+pub fn can_update_lead(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    crate::access::in_tenant(actor, lead) && lead_policy_read_create_update(actor, lead)
+}
+
+/// Whether the policies of crm.Lead let the actor delete the record; no policy grants delete.
+pub fn can_delete_lead(_actor: &crate::access::Actor, _lead: &Lead) -> bool {
+    false
+}
+
+/// The policy crm.Lead.policy[read,create,update]: actor.is(Clerk)
+fn lead_policy_read_create_update(actor: &crate::access::Actor, _lead: &Lead) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+/// The action crm.Contact. It returns the events it emits.
+pub fn contact(actor: &crate::access::Actor, lead: &mut Lead) -> Result<Vec<Event>, Error> {
+    let events = Vec::new();
+    if !can_contact(actor, lead) {
+        return Err(Error::Forbidden { action: "Contact" });
+    }
+    match lead.status {
+        LeadStatus::Prospect => {
+            lead.status = LeadStatus::Contacted;
+        }
+        _ => return Err(Error::InvalidTransition { action: "Contact", from: format!("{:?}", lead.status) }),
+    }
+    Ok(events)
+}
+
+/// Whether the actor may run crm.Contact, including the update check of crm.Lead.
+pub fn can_contact(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    can_update_lead(actor, lead) && contact_policy(actor, lead)
+}
+
+/// The policy crm.Contact.policy[]: actor.is(Clerk)
+fn contact_policy(actor: &crate::access::Actor, _lead: &Lead) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+/// The action crm.Win. It returns the events it emits.
+pub fn win(actor: &crate::access::Actor, lead: &mut Lead) -> Result<Vec<Event>, Error> {
+    let events = Vec::new();
+    if !can_win(actor, lead) {
+        return Err(Error::Forbidden { action: "Win" });
+    }
+    match lead.status {
+        LeadStatus::Contacted => {
+            lead.status = LeadStatus::Won;
+        }
+        _ => return Err(Error::InvalidTransition { action: "Win", from: format!("{:?}", lead.status) }),
+    }
+    Ok(events)
+}
+
+/// Whether the actor may run crm.Win, including the update check of crm.Lead.
+pub fn can_win(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    can_update_lead(actor, lead) && win_policy(actor, lead)
+}
+
+/// The policy crm.Win.policy[]: actor.is(Clerk)
+fn win_policy(actor: &crate::access::Actor, _lead: &Lead) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+/// The action crm.Lose. It returns the events it emits.
+pub fn lose(actor: &crate::access::Actor, lead: &mut Lead) -> Result<Vec<Event>, Error> {
+    let events = Vec::new();
+    if !can_lose(actor, lead) {
+        return Err(Error::Forbidden { action: "Lose" });
+    }
+    match lead.status {
+        LeadStatus::Prospect | LeadStatus::Contacted => {
+            lead.status = LeadStatus::Lost;
+        }
+        _ => return Err(Error::InvalidTransition { action: "Lose", from: format!("{:?}", lead.status) }),
+    }
+    Ok(events)
+}
+
+/// Whether the actor may run crm.Lose, including the update check of crm.Lead.
+pub fn can_lose(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    can_update_lead(actor, lead) && lose_policy(actor, lead)
+}
+
+/// The policy crm.Lose.policy[]: actor.is(Clerk)
+fn lose_policy(actor: &crate::access::Actor, _lead: &Lead) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+/// Whether the actor may read a record through crm.OpenLeads, including the read check of crm.Lead.
+pub fn can_open_leads(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    can_read_lead(actor, lead)
+}
+
+/// Whether a record is among the results of the query crm.OpenLeads.
+pub fn in_open_leads(lead: &Lead) -> bool {
+    [LeadStatus::Prospect, LeadStatus::Contacted].contains(&lead.status)
+}
+
+/// Whether the actor may run crm.FollowUp.
+pub fn can_follow_up(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    follow_up_policy_by(actor, lead)
+}
+
+/// Whether the actor may run crm.Convert.
+pub fn can_convert(actor: &crate::access::Actor, lead: &Lead) -> bool {
+    convert_policy_by(actor, lead)
+}
+
+/// The policy crm.FollowUp.policy[by]: actor.is(Clerk)
+fn follow_up_policy_by(actor: &crate::access::Actor, _lead: &Lead) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+/// The policy crm.Convert.policy[by]: actor.is(Clerk)
+fn convert_policy_by(actor: &crate::access::Actor, _lead: &Lead) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "registry task: crm.Account.policy[read]"]
+    fn account_policy_read() {}
+    /// A Lead with the defaults of the model and a sample for every other required field.
+    fn valid_lead() -> Lead {
+        Lead::new("name-1".to_string())
+    }
+
+    #[test]
+    fn lead_policy_read_create_update_allows_permitted_actors() {
+        let actor = crate::access::Actor::employee();
+        let lead = valid_lead();
+        assert!(can_read_lead(&actor, &lead), "can_read_lead: want true for crm.Employee");
+        assert!(can_create_lead(&actor, &lead), "can_create_lead: want true for crm.Employee");
+        assert!(can_update_lead(&actor, &lead), "can_update_lead: want true for crm.Employee");
+    }
+
+    #[test]
+    fn lead_policy_read_create_update_denies_other_actors() {
+        let actor = crate::access::Actor::shopper();
+        let lead = valid_lead();
+        assert!(!can_read_lead(&actor, &lead), "can_read_lead: want false for sales.Shopper");
+        assert!(!can_create_lead(&actor, &lead), "can_create_lead: want false for sales.Shopper");
+        assert!(!can_update_lead(&actor, &lead), "can_update_lead: want false for sales.Shopper");
+    }
+    #[test]
+    #[ignore = "registry task: crm.Contact"]
+    fn crm_contact() {}
+    #[test]
+    #[ignore = "registry task: crm.Contact.policy[]"]
+    fn contact_policy() {}
+    #[test]
+    #[ignore = "registry task: crm.Win"]
+    fn crm_win() {}
+    #[test]
+    #[ignore = "registry task: crm.Win.policy[]"]
+    fn win_policy() {}
+    #[test]
+    #[ignore = "registry task: crm.Lose"]
+    fn crm_lose() {}
+    #[test]
+    #[ignore = "registry task: crm.Lose.policy[]"]
+    fn lose_policy() {}
+    #[test]
+    fn lead_flow_transition_prospect_contacted() {
+        let actor = crate::access::Actor::employee();
+        let mut x = valid_lead();
+        x.status = LeadStatus::Prospect;
+        contact(&actor, &mut x).expect("contact from prospect");
+        assert_eq!(x.status, LeadStatus::Contacted, "contact from prospect goes to contacted");
+        let mut x = valid_lead();
+        x.status = LeadStatus::Contacted;
+        assert!(matches!(contact(&actor, &mut x), Err(Error::InvalidTransition { .. })), "contact refuses contacted");
+    }
+    #[test]
+    fn lead_flow_transition_contacted_won() {
+        let actor = crate::access::Actor::employee();
+        let mut x = valid_lead();
+        x.status = LeadStatus::Contacted;
+        win(&actor, &mut x).expect("win from contacted");
+        assert_eq!(x.status, LeadStatus::Won, "win from contacted goes to won");
+        let mut x = valid_lead();
+        x.status = LeadStatus::Prospect;
+        assert!(matches!(win(&actor, &mut x), Err(Error::InvalidTransition { .. })), "win refuses prospect");
+    }
+    #[test]
+    fn lead_flow_transition_prospect_contacted_lost() {
+        let actor = crate::access::Actor::employee();
+        let mut x = valid_lead();
+        x.status = LeadStatus::Prospect;
+        lose(&actor, &mut x).expect("lose from prospect");
+        assert_eq!(x.status, LeadStatus::Lost, "lose from prospect goes to lost");
+        let mut x = valid_lead();
+        x.status = LeadStatus::Won;
+        assert!(matches!(lose(&actor, &mut x), Err(Error::InvalidTransition { .. })), "lose refuses won");
+    }
+    #[test]
+    #[ignore = "registry task: crm.FollowUp.policy[by]"]
+    fn follow_up_policy_by() {}
+    #[test]
+    #[ignore = "registry task: crm.Convert.policy[by]"]
+    fn convert_policy_by() {}
+}
+",
+  "src/lib.rs": "//! The shop model, generated by Appling.
+
+pub mod crm;
+pub mod sales;
+pub mod access;
+",
+  "src/sales.rs": "//! The module sales of the model.
+
+/// The errors of this module's actions.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    InvalidTransition { action: &'static str, from: String },
+    Forbidden { action: &'static str },
+    /// A precondition without a declared error does not hold.
+    Precondition { action: &'static str, condition: &'static str },
+    EmptyOrder,
+    Declined,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The events this module's actions emit.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    OrderPlaced(OrderPlaced),
+    PaymentReceived(PaymentReceived),
+}
+
+/// The enum sales.OrderStatus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum OrderStatus {
+    #[serde(rename = "draft")]
+    Draft,
+    #[serde(rename = "placed")]
+    Placed,
+    #[serde(rename = "paid")]
+    Paid,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+
+/// The value type sales.Line.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Line {
+    pub product: String,
+    pub quantity: i64,
+    pub amount: rust_decimal::Decimal,
+}
+
+/// The entity sales.Order.
+///
+/// The reference is ORD, the year and a running number, assigned when the order is created
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Order {
+    pub id: i64,
+    pub reference: String,
+    pub customer: Box<crate::crm::Account>,
+    pub lines: Vec<Line>,
+    pub status: OrderStatus,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub placed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub paid_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl Order {
+    /// A new Order with the defaults of the model; the arguments are the fields without one.
+    pub fn new(reference: String, customer: Box<crate::crm::Account>, created_at: chrono::DateTime<chrono::Utc>) -> Self {
+        Self {
+            id: 0,
+            reference,
+            customer,
+            lines: Vec::new(),
+            status: OrderStatus::Draft,
+            created_at,
+            placed_at: None,
+            paid_at: None,
+        }
+    }
+
+    /// The derived field sales.Order.total.
+    pub fn total(&self) -> rust_decimal::Decimal {
+        self.lines.iter().map(|l| l.amount).sum::<rust_decimal::Decimal>()
+    }
+
+    /// Checks the invariants of Order and returns the labels of those that do not hold.
+    pub fn validate(&self) -> Result<(), Vec<&'static str>> {
+        let mut errors = Vec::new();
+        if !(self.total() >= rust_decimal::Decimal::from(0)) {
+            errors.push("total never negative");
+        }
+        if errors.is_empty() { Ok(()) } else { Err(errors) }
+    }
+}
+
+impl crate::access::Tenanted for Order {
+    /// The id of the crm.Account this Order belongs to, for the tenant crm.Company.
+    fn tenant_id(&self) -> Option<i64> {
+        Some(self.customer.id)
+    }
+}
+
+/// Whether the policies of sales.Order let the actor read the record.
+pub fn can_read_order(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::in_tenant(actor, order) && order_policy_read(actor, order)
+}
+
+/// Whether the actor may read the field total of the record.
+pub fn can_read_order_total(actor: &crate::access::Actor, order: &Order) -> bool {
+    can_read_order(actor, order) && order_policy_read_fields_total(actor, order)
+}
+
+/// Whether the policies of sales.Order let the actor create the record.
+pub fn can_create_order(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::in_tenant(actor, order) && order_policy_create_delete(actor, order)
+}
+
+/// Whether the policies of sales.Order let the actor update the record.
+pub fn can_update_order(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::in_tenant(actor, order) && order_policy_update(actor, order)
+}
+
+/// Whether the policies of sales.Order let the actor delete the record.
+pub fn can_delete_order(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::in_tenant(actor, order) && order_policy_create_delete(actor, order)
+}
+
+/// The policy sales.Order.policy[read]: actor.is(crm.Clerk) || (actor.is(Customer) && customer == actor.account)
+fn order_policy_read(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::is_clerk(actor) || (crate::access::is_customer(actor) && (actor.account == Some(order.customer.id)))
+}
+
+/// The policy sales.Order.policy[create,delete]: actor.is(crm.Clerk)
+fn order_policy_create_delete(actor: &crate::access::Actor, _order: &Order) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+/// The policy sales.Order.policy[update]: actor.is(crm.Clerk) || (actor.is(Customer) && customer == actor.account && status == draft)
+fn order_policy_update(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::is_clerk(actor) || ((crate::access::is_customer(actor) && (actor.account == Some(order.customer.id))) && (order.status == OrderStatus::Draft))
+}
+
+/// The policy sales.Order.policy[read fields total]: actor.is(crm.Clerk) || (actor.is(Customer) && status != draft)
+fn order_policy_read_fields_total(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::is_clerk(actor) || (crate::access::is_customer(actor) && (order.status != OrderStatus::Draft))
+}
+
+/// The event sales.OrderPlaced.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OrderPlaced {
+    pub order: Box<Order>,
+}
+
+/// The event sales.PaymentReceived.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PaymentReceived {
+    pub order: Box<Order>,
+}
+
+/// The action sales.PlaceOrder. It returns the events it emits.
+pub fn place_order(actor: &crate::access::Actor, order: &mut Order) -> Result<Vec<Event>, Error> {
+    let mut events = Vec::new();
+    if !can_place_order(actor, order) {
+        return Err(Error::Forbidden { action: "PlaceOrder" });
+    }
+    if !((order.lines.len() as i64) > 0) {
+        return Err(Error::EmptyOrder);
+    }
+    match order.status {
+        OrderStatus::Draft => {
+            events.push(Event::OrderPlaced(OrderPlaced { order: Box::new((*order).clone()) }));
+            order.status = OrderStatus::Placed;
+        }
+        _ => return Err(Error::InvalidTransition { action: "PlaceOrder", from: format!("{:?}", order.status) }),
+    }
+    order.placed_at = Some(chrono::Utc::now());
+    Ok(events)
+}
+
+/// Whether the actor may run sales.PlaceOrder, including the update check of sales.Order.
+pub fn can_place_order(actor: &crate::access::Actor, order: &Order) -> bool {
+    can_update_order(actor, order) && place_order_policy(actor, order)
+}
+
+/// The policy sales.PlaceOrder.policy[]: actor.is(Customer) && customer == actor.account
+fn place_order_policy(actor: &crate::access::Actor, order: &Order) -> bool {
+    crate::access::is_customer(actor) && (actor.account == Some(order.customer.id))
+}
+
+/// The action sales.Cancel. It returns the events it emits.
+///
+/// Tells the customer by email why the order was cancelled
+pub fn cancel(actor: &crate::access::Actor, order: &mut Order, reason: Option<String>) -> Result<Vec<Event>, Error> {
+    let events = Vec::new();
+    if !can_cancel(actor, order, reason.clone()) {
+        return Err(Error::Forbidden { action: "Cancel" });
+    }
+    match order.status {
+        OrderStatus::Draft | OrderStatus::Placed if !order.paid_at.is_some() => {
+            order.status = OrderStatus::Cancelled;
+        }
+        _ => return Err(Error::InvalidTransition { action: "Cancel", from: format!("{:?}", order.status) }),
+    }
+    Ok(events)
+}
+
+/// Whether the actor may run sales.Cancel, including the update check of sales.Order.
+pub fn can_cancel(actor: &crate::access::Actor, order: &Order, reason: Option<String>) -> bool {
+    can_update_order(actor, order) && cancel_policy(actor, order, reason.clone())
+}
+
+/// The policy sales.Cancel.policy[]: actor.is(crm.Clerk)
+fn cancel_policy(actor: &crate::access::Actor, _order: &Order, _reason: Option<String>) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+/// Applies the transitions of sales.OrderFlow that PaymentReceived triggers.
+pub fn order_flow_on_payment_received(event: &mut PaymentReceived) -> Result<Vec<Event>, Error> {
+    let order = &mut event.order;
+    let events = Vec::new();
+    match order.status {
+        OrderStatus::Placed => {
+            order.status = OrderStatus::Paid;
+        }
+        _ => return Err(Error::InvalidTransition { action: "PaymentReceived", from: format!("{:?}", order.status) }),
+    }
+    Ok(events)
+}
+
+/// Whether the actor may read a record through sales.OpenOrders, including the read check of sales.Order.
+pub fn can_open_orders(actor: &crate::access::Actor, order: &Order) -> bool {
+    can_read_order(actor, order)
+}
+
+/// Whether a record is among the results of the query sales.OpenOrders.
+pub fn in_open_orders(order: &Order) -> bool {
+    [OrderStatus::Placed, OrderStatus::Paid].contains(&order.status)
+}
+
+/// Whether the actor may read a record through sales.OrdersOf, including the read check of sales.Order.
+pub fn can_orders_of(actor: &crate::access::Actor, order: &Order, _of: &crate::crm::Account, _since: Option<chrono::DateTime<chrono::Utc>>) -> bool {
+    can_read_order(actor, order)
+}
+
+/// Whether a record is among the results of the query sales.OrdersOf for the inputs.
+pub fn in_orders_of(order: &Order, of: &crate::crm::Account, since: Option<chrono::DateTime<chrono::Utc>>) -> bool {
+    (order.customer.id == of.id) && (since.is_none() || (order.placed_at.unwrap() >= since.unwrap()))
+}
+
+/// Whether the actor may run sales.Checkout.
+pub fn can_checkout(actor: &crate::access::Actor, order: &Order) -> bool {
+    checkout_policy_by(actor, order)
+}
+
+/// Whether the actor may run sales.CancelOrder.
+pub fn can_cancel_order(actor: &crate::access::Actor, order: &Order, reason: Option<String>) -> bool {
+    cancel_order_policy_by(actor, order, reason.clone())
+}
+
+/// The policy sales.Checkout.policy[by]: actor.is(Customer)
+fn checkout_policy_by(actor: &crate::access::Actor, _order: &Order) -> bool {
+    crate::access::is_customer(actor)
+}
+
+/// The policy sales.CancelOrder.policy[by]: actor.is(crm.Clerk)
+fn cancel_order_policy_by(actor: &crate::access::Actor, _order: &Order, _reason: Option<String>) -> bool {
+    crate::access::is_clerk(actor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An Order with the defaults of the model and a sample for every other required field.
+    fn valid_order() -> Order {
+        Order::new("reference-1".to_string(), Box::new(crate::crm::Account::new("name-1".to_string(), "email-1".to_string())), chrono::Utc::now())
+    }
+
+    #[test]
+    fn order_total_never_negative() {
+        assert_eq!(valid_order().validate(), Ok(()), "a valid Order");
+    }
+    #[test]
+    #[ignore = "registry task: sales.Order.policy[read]"]
+    fn order_policy_read() {}
+    #[test]
+    fn order_policy_create_delete_allows_permitted_actors() {
+        let actor = crate::access::Actor::employee();
+        let order = valid_order();
+        assert!(can_create_order(&actor, &order), "can_create_order: want true for crm.Employee");
+        assert!(can_delete_order(&actor, &order), "can_delete_order: want true for crm.Employee");
+    }
+
+    #[test]
+    fn order_policy_create_delete_denies_other_actors() {
+        let actor = crate::access::Actor::shopper();
+        let order = valid_order();
+        assert!(!can_create_order(&actor, &order), "can_create_order: want false for sales.Shopper");
+        assert!(!can_delete_order(&actor, &order), "can_delete_order: want false for sales.Shopper");
+    }
+    #[test]
+    #[ignore = "registry task: sales.Order.policy[update]"]
+    fn order_policy_update() {}
+    #[test]
+    #[ignore = "registry task: sales.Order.policy[read fields total]"]
+    fn order_policy_read_fields_total() {}
+    #[test]
+    #[ignore = "registry task: sales.PlaceOrder.policy[]"]
+    fn place_order_policy() {}
+    #[test]
+    #[ignore = "registry task: sales.Cancel.policy[]"]
+    fn cancel_policy() {}
+    #[test]
+    #[ignore = "registry task: sales.OrderFlow.transition[placed->paid]"]
+    fn order_flow_transition_placed_paid() {}
+    #[test]
+    #[ignore = "registry task: sales.Checkout.policy[by]"]
+    fn checkout_policy_by() {}
+    #[test]
+    #[ignore = "registry task: sales.CancelOrder.policy[by]"]
+    fn cancel_order_policy_by() {}
+    /// A clerk cancels a draft order
+    #[test]
+    fn scenario_clerk_cancels_draft() {
+        let mut acme = crate::crm::Account::new("Acme".to_string(), "email-1".to_string());
+        acme.id = 1;
+        let mut order = Order::new("A-1".to_string(), Box::new(acme.clone()), chrono::Utc::now());
+        order.id = 2;
+        let actor = crate::access::Actor::employee();
+        let outcome = cancel(&actor, &mut order, Some("changed mind".to_string()));
+        outcome.expect("cancel runs");
+        assert!(order.status == OrderStatus::Cancelled, "order.status == cancelled");
+    }
+    /// The scenario sales.EmptyOrderIsRefused.
+    #[test]
+    fn scenario_empty_order_is_refused() {
+        let mut acme = crate::crm::Account::new("Acme".to_string(), "email-1".to_string());
+        acme.id = 1;
+        let mut order = Order::new("A-2".to_string(), Box::new(acme.clone()), chrono::Utc::now());
+        order.id = 2;
+        let mut actor = crate::access::Actor::shopper();
+        actor.account = Some(acme.id);
+        let outcome = place_order(&actor, &mut order);
+        assert!(matches!(outcome, Err(Error::EmptyOrder)), "place_order fails with EmptyOrder: {outcome:?}");
+    }
+    /// The scenario sales.OnlyOwnOrders.
+    #[test]
+    fn scenario_only_own_orders() {
+        let mut acme = crate::crm::Account::new("Acme".to_string(), "email-1".to_string());
+        acme.id = 1;
+        let mut globex = crate::crm::Account::new("Globex".to_string(), "email-1".to_string());
+        globex.id = 2;
+        let mut order = Order::new("A-3".to_string(), Box::new(acme.clone()), chrono::Utc::now());
+        order.id = 3;
+        let mut actor = crate::access::Actor::shopper();
+        actor.account = Some(globex.id);
+        let outcome = place_order(&actor, &mut order);
+        assert!(matches!(outcome, Err(Error::Forbidden { .. })), "place_order refuses the actor: {outcome:?}");
+    }
+}
+",
+}
+`;

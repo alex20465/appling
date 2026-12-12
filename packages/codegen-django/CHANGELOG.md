@@ -1,0 +1,93 @@
+# @appling/codegen-django
+
+## 0.1.9
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.5
+  - @appling/model@0.1.9
+
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.4
+  - @appling/model@0.1.8
+
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.3
+  - @appling/model@0.1.7
+
+## 0.1.6
+
+### Patch Changes
+
+- Plain text use case steps become comments in the generated use case.
+
+- Describe and annotation texts are written into the generated code.
+
+- Generated code is rendered from Nunjucks templates that a project can override or extend block by block.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.2
+  - @appling/model@0.1.6
+
+## 0.1.5
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.1
+  - @appling/model@0.1.5
+
+## 0.1.4
+
+### Patch Changes
+
+- Generated documentation (docstrings, `help_text`, `@moduledoc`, attribute descriptions, scenario comments) comes from the `describe` text, followed by a `does` text.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.0
+  - @appling/model@0.1.4
+
+## 0.1.3
+
+### Patch Changes
+
+- Read external settings and secrets from the environment, write .env.example and stop the app when a secret is missing.
+
+- Generate tenants, actors, roles and policies with active test bodies for policies, transitions, invariants and preconditions.
+
+- Add scenarios (given, when, then) that the simulator checks and generators turn into tests.
+
+- Add query inputs with an input block, calls and REST GET parameters from path and query string.
+
+- Add richer action effects: for, update, delete and create as.
+
+- Updated dependencies:
+  - @appling/codegen@0.1.3
+  - @appling/model@0.1.3
+
+## 0.1.2
+
+### Patch Changes
+
+- Roles become django-rules predicates and the actor entity becomes the user model.
+
+- Updated dependencies:
+  - @appling/codegen@0.1.2
+  - @appling/model@0.1.2
+
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.1.1
+  - @appling/model@0.1.1

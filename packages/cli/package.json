@@ -1,0 +1,38 @@
+{
+  "name": "@appling/cli",
+  "version": "0.3.6",
+  "description": "Command line tool to check, format, inspect, release and generate Appling models and open them in the read only inspector",
+  "homepage": "https://www.appling.tools/docs/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alex20465/appling.git",
+    "directory": "packages/cli"
+  },
+  "type": "module",
+  "bin": {
+    "appling": "./out/main.js"
+  },
+  "files": [
+    "out"
+  ],
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@appling/codegen": "workspace:*",
+    "@appling/inspect": "workspace:*",
+    "@appling/lang": "workspace:*",
+    "@appling/model": "workspace:*",
+    "@clack/prompts": "1.8.1",
+    "langium": "4.4.0",
+    "open": "11.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "7.0.2"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

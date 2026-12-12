@@ -1,0 +1,13 @@
+{# A page: a Django view that collects its components for the shared page.html template. In <app>/pages.py, routed in <app>/urls.py at the site root. #}
+{% import "python/macros.njk" as py %}
+def {{ name }}(request{{ ", id" if byId }}):
+{% block docstring %}
+{{ py.docstring(doc) -}}
+{% endblock %}
+    components = []
+{% block components %}
+{% for line in body %}
+    {{ line }}
+{% endfor %}
+{% endblock %}
+    return render(request, {{ template | dump }}, {"title": {{ title | dump }}, "components": components})

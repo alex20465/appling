@@ -1,0 +1,9 @@
+/* Every stylesheet of the client, in the order the cascade needs: the tokens and the base first. */
+@import './styles/base.css';
+@import './app/app.css';
+@import './inspector/inspector.css';
+@import './agents/agents.css';
+@import './tasks/tasks.css';
+@import './diagrams/diagrams.css';
+@import './search/search.css';
+@import './styles/stories.css';

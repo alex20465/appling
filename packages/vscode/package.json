@@ -1,0 +1,202 @@
+{
+  "name": "appling-vscode",
+  "displayName": "Appling",
+  "description": "Appling for VS Code: language support, the read only model inspector in a tab per project and implementation marks",
+  "version": "0.2.1",
+  "publisher": "Appling",
+  "private": true,
+  "license": "MIT",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Visualization"
+  ],
+  "main": "./out/extension/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/*.appling",
+    "workspaceContains:**/appling.config.json",
+    "onLanguage:appling"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "appling",
+        "aliases": [
+          "Appling"
+        ],
+        "extensions": [
+          ".appling"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "appling.openCode",
+        "title": "Appling: Open the code of this element",
+        "enablement": "appling.projects > 0"
+      },
+      {
+        "command": "appling.openInspect",
+        "title": "Appling: Open the inspector",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "appling.showInInspect",
+        "title": "Appling: Show in the inspector",
+        "icon": {
+          "light": "out/appling-icon.svg",
+          "dark": "out/appling-icon.svg"
+        }
+      },
+      {
+        "command": "appling.init",
+        "title": "Appling: Initialize Appling in this project",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "appling.refresh",
+        "title": "Appling: Find the projects again",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "appling.panel.run",
+        "title": "Appling: Open"
+      },
+      {
+        "command": "appling.panel.diff",
+        "title": "Text diff",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "appling.search",
+        "title": "Appling: Search the model",
+        "icon": "$(search)"
+      },
+      {
+        "command": "appling.project.run",
+        "title": "Appling: Open"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "appling",
+        "scopeName": "source.appling",
+        "path": "./out/appling.tmLanguage.json"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "appling",
+          "title": "Appling",
+          "icon": "out/appling-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "appling": [
+        {
+          "id": "appling.projects",
+          "name": "Projects"
+        },
+        {
+          "id": "appling.changes",
+          "name": "Changes",
+          "when": "appling.inspect"
+        },
+        {
+          "id": "appling.filter",
+          "name": "Filter",
+          "when": "appling.inspect"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "appling.projects",
+        "contents": "There is no Appling model in this workspace yet.\n[Initialize Appling](command:appling.init)\nIt runs appling init in a terminal: a starter module, appling.config.json with the stack you pick, and the coding agents you connect.",
+        "when": "workspaceFolderCount > 0"
+      },
+      {
+        "view": "appling.projects",
+        "contents": "Open a folder to model an application with Appling.\n[Open Folder](command:workbench.action.files.openFolder)",
+        "when": "workspaceFolderCount == 0"
+      },
+      {
+        "view": "appling.changes",
+        "contents": "No changed model files. Every change to the model since the last commit, by an agent session or anything else that writes the files, is listed here and marked on the canvas."
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "appling.showInInspect",
+          "when": "resourceLangId == appling",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "appling.refresh",
+          "when": "view == appling.projects",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "appling.init",
+          "when": "view == appling.projects && viewItem =~ /\\bnew\\b/",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "appling.panel.run",
+          "when": "false"
+        },
+        {
+          "command": "appling.project.run",
+          "when": "false"
+        },
+        {
+          "command": "appling.search",
+          "when": "activeWebviewPanelId == 'appling.inspect'"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "appling.search",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeWebviewPanelId == 'appling.inspect'"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/bundle.mjs && vsce package --no-dependencies --out out/appling.vsix",
+    "package": "vsce package --no-dependencies --out out/appling.vsix",
+    "host:link": "node scripts/link.mjs",
+    "host:unlink": "node scripts/link.mjs --remove"
+  },
+  "devDependencies": {
+    "@appling/ai": "workspace:*",
+    "@appling/cli": "workspace:*",
+    "@appling/codegen": "workspace:*",
+    "@appling/inspect": "workspace:*",
+    "@appling/lang": "workspace:*",
+    "@appling/model": "workspace:*",
+    "@appling/viz": "workspace:*",
+    "@types/node": "^24.19.2",
+    "@types/vscode": "1.100.0",
+    "@vscode/vsce": "4.0.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vscode-languageclient": "10.1.2"
+  }
+}

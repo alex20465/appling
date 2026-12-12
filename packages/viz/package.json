@@ -1,0 +1,69 @@
+{
+  "name": "@appling/viz",
+  "version": "0.5.1",
+  "description": "Appling visualization: the model views and SVG canvases of the Appling inspector, and the messages of the visual tools",
+  "homepage": "https://www.appling.tools/docs/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alex20465/appling.git",
+    "directory": "packages/viz"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./out/index.d.ts",
+      "default": "./out/index.js"
+    },
+    "./views": {
+      "types": "./out/views.d.ts",
+      "default": "./out/views.js"
+    },
+    "./protocol": {
+      "types": "./out/protocol.d.ts",
+      "default": "./out/protocol.js"
+    },
+    "./stories": {
+      "types": "./out/stories.d.ts",
+      "default": "./out/stories.js"
+    },
+    "./icons": {
+      "types": "./out/icons.d.ts",
+      "default": "./out/icons.js"
+    },
+    "./canvas": {
+      "types": "./out/canvas/index.d.ts",
+      "default": "./out/canvas/index.js"
+    },
+    "./canvas.css": "./out/canvas/canvas.css"
+  },
+  "files": [
+    "out"
+  ],
+  "scripts": {
+    "build": "tsc && cp src/canvas/canvas.css out/canvas/"
+  },
+  "dependencies": {
+    "@appling/model": "workspace:*",
+    "@base-ui/react": "1.9.0",
+    "lucide": "^1.72.0"
+  },
+  "peerDependencies": {
+    "react": "19.3.1"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@appling/lang": "workspace:*",
+    "@types/node": "^24.19.2",
+    "@types/react": "19.3.0",
+    "react": "19.3.1",
+    "typescript": "7.0.2"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

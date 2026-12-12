@@ -1,0 +1,133 @@
+# @appling/ai
+
+## 0.2.6
+
+### Patch Changes
+
+- The appling skill proposes entities, fields and relations aligned on schema.org types when the person does not specify them.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.5
+  - @appling/model@0.1.9
+  - @appling/viz@0.5.1
+
+## 0.2.5
+
+### Patch Changes
+
+- The reverse engineering skill judges core from the whole application instead of its landing page or SPEC, marks actors core unless they reflect nothing of the business, and declares a level on every module, entity and actor.
+
+- The MCP server reads the model from the project root of appling.config.json and write_model_file writes only inside it.
+
+- The design and reverse engineering skills give modules, pages, navigations, use cases, entities and actors a title, and the reverse engineering skill asks about unclear readings and gaps before writing the module they affect.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.4
+  - @appling/lang@0.5.1
+  - @appling/model@0.1.8
+  - @appling/viz@0.5.0
+
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.3
+  - @appling/model@0.1.7
+  - @appling/viz@0.4.0
+
+## 0.2.3
+
+### Patch Changes
+
+- The reverse engineering skill writes use cases with `by`, the new actor kinds and the internal level.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.2
+  - @appling/lang@0.5.0
+  - @appling/model@0.1.6
+  - @appling/viz@0.3.2
+
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.2.1
+  - @appling/lang@0.4.1
+  - @appling/model@0.1.5
+  - @appling/viz@0.3.1
+
+## 0.2.1
+
+### Patch Changes
+
+- The bundled skills use `describe` for notes and `does` only on event, action, machine and job.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.0
+  - @appling/lang@0.4.0
+  - @appling/model@0.1.4
+  - @appling/viz@0.3.0
+
+## 0.2.0
+
+### Minor Changes
+
+- Replace the IDE oriented tools with the read only inspector: proposals, requests and the playbook are removed (breaking); add agent sessions, visual tools and set_icons.
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.1.3
+  - @appling/lang@0.3.0
+  - @appling/model@0.1.3
+  - @appling/viz@0.2.0
+
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.1.2
+  - @appling/lang@0.2.2
+  - @appling/model@0.1.2
+
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/viz@0.1.1
+
+## 0.1.2
+
+### Patch Changes
+
+- Add tools to guide through the model with node trails, flowcharts and bubbles in the visualizer window.
+
+## 0.1.2
+
+### Patch Changes
+
+- The `code_references` and `record_code_references` tools; the registry and reverse engineering skills record where each element is implemented and use relevance levels.
+
+- Over stdio the MCP server opens a visualization window next to the session: `visualize`, `visual_selection`, `visual_reply` and `propose_edits`, which waits for the decision in the window.
+
+- Updated dependencies:
+  - @appling/codegen@0.1.1
+  - @appling/lang@0.2.1
+  - @appling/model@0.1.1
+
+## 0.1.1
+
+### Patch Changes
+
+- New MCP tool language_reference serves the complete Appling language documentation, so assistants can learn the syntax before writing a model; the reverse engineering skill reads it first.
+
+## 0.1.0
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/lang@0.2.0

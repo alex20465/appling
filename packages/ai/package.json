@@ -1,0 +1,51 @@
+{
+  "name": "@appling/ai",
+  "version": "0.2.6",
+  "description": "Appling for AI: MCP server, agent sessions and the registry skill",
+  "homepage": "https://www.appling.tools/docs/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alex20465/appling.git",
+    "directory": "packages/ai"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./out/index.d.ts",
+      "default": "./out/index.js"
+    },
+    "./agents": {
+      "types": "./out/agents/index.d.ts",
+      "default": "./out/agents/index.js"
+    }
+  },
+  "bin": {
+    "appling-mcp": "./out/main.js"
+  },
+  "files": [
+    "out",
+    "rules",
+    "skills",
+    "language"
+  ],
+  "scripts": {
+    "build": "tsc && rm -rf language && cp -r ../../docs/language language"
+  },
+  "dependencies": {
+    "@appling/codegen": "workspace:*",
+    "@appling/lang": "workspace:*",
+    "@appling/model": "workspace:*",
+    "@appling/viz": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "langium": "4.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "7.0.2"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

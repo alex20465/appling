@@ -1,0 +1,19 @@
+{
+  "projectName": "Appling",
+  "languages": [
+    {
+      "id": "appling",
+      "grammar": "src/appling.langium",
+      "fileExtensions": [
+        ".appling"
+      ],
+      "monarch": {
+        "out": "src/syntaxes/monarch.ts"
+      },
+      "textMate": {
+        "out": "src/syntaxes/appling.tmLanguage.json"
+      }
+    }
+  ],
+  "out": "src/generated"
+}
