@@ -56,7 +56,7 @@ Identifiers start with a letter or an underscore, followed by letters, digits or
 
 Many keywords are also valid names, so fields such as `state`, `from` or `input` stay legal:
 
-`state`, `input`, `value`, `from`, `to`, `on`, `for`, `step`, `list`, `detail`, `form`, `route`, `run`, `actions`, `fields`, `role`, `event`, `action`, `query`, `page`, `timeout`, `sort`, `when`, `create`, `read`, `update`, `delete`, `per`, `flow`, `actor`, `tenant`, `set`, `op`, `human`, `system`, `thirdparty`, `by`, `asc`, `desc`, `remove`, `rename`, `retype`, `roles`, `second`, `minute`, `hour`, `link`, `core`, `supporting`, `peripheral`, `internal`, `default`, `limit`, `messages`, `migration`, `is`, `does`, `describe`, `holds`, `handles`, `serves`, `shows`, `setting`, `secret`, `scenario`, `given`, `then`, `fails`, `refused`.
+`state`, `input`, `value`, `from`, `to`, `on`, `for`, `step`, `list`, `detail`, `form`, `route`, `run`, `actions`, `fields`, `role`, `event`, `action`, `query`, `page`, `timeout`, `sort`, `when`, `create`, `read`, `update`, `delete`, `per`, `flow`, `actor`, `tenant`, `set`, `op`, `human`, `system`, `thirdparty`, `by`, `asc`, `desc`, `remove`, `rename`, `retype`, `roles`, `second`, `minute`, `hour`, `link`, `core`, `supporting`, `peripheral`, `internal`, `default`, `limit`, `messages`, `migration`, `is`, `does`, `describe`, `holds`, `handles`, `serves`, `shows`, `setting`, `secret`, `scenario`, `given`, `then`, `fails`, `refused`, `layout`, `header`, `footer`, `sider`, `drawer`, `main`, `grid`, `place`, `span`, `narrow`, `medium`, `wide`.
 
 Followed by `:`, such a keyword is always a name, so a field named `state` may follow a field that ends with a modifier: `code: String unique` then `state: Status state`.
 
@@ -96,6 +96,8 @@ Each declaration belongs to exactly one layer. The keyword decides the layer: an
 
 A `scenario` sits outside the five layers: it is an example of behavior that may reference anything its module sees, checked by `appling check` and generated as a test. See [scenarios](scenarios.md).
 
+A `layout` sits outside the layers too: it arranges pages and navigations for people, and nothing references it. See [layouts](layout.md).
+
 Each concept is defined once, in the layer that owns it, and referenced everywhere else. A rule that must always hold is an `invariant` on the entity (L1); a rule that must hold for one action to run is a `requires` precondition on that action (L2).
 
 ## Reference rules
@@ -126,6 +128,7 @@ flowchart TD
 | L4 Interfaces | L3, L2 actions, L1 enums and value types |
 | L5 Experience | L3, L2 actions, L1 enums and value types |
 | Scenario | Everything visible to it |
+| Layout | Pages and navigations |
 
 L4 and L5 never reference an entity directly. They reach entity data only through L3 projections. Names inside expressions are not references in this sense; they resolve by position, as described in [expressions](expressions.md).
 
@@ -182,5 +185,6 @@ Other unnamed parts, such as preconditions, sort clauses, use case steps, page c
 | [Experience](experience.md) | `page`, `list`, `detail`, `form`, `navigation`, `flow`, `messages` |
 | [Expressions](expressions.md) | The CEL subset, typing, name resolution, builtins |
 | [Scenarios](scenarios.md) | `scenario` with `given`, `as`, `when`, `then`, run by the simulator |
+| [Layouts](layout.md) | `layout` with `header`, `sider`, `main`, `footer`, `place`, `when` |
 | [Migrations](migrations.md) | `migration`, `rename`, `retype`, `remove`, release blocks |
 | [Validation](validation.md) | Every rule the validator enforces |

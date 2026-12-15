@@ -20,7 +20,7 @@ Member:
     | Query | Projection | External | UseCase
     | Interface
     | Page | Navigation | Flow | Messages
-    | Migration | Scenario;
+    | Migration | Scenario | Layout;
 
 // The condition says when an actor counts as the role; it reads only actor, tenant and now.
 Role:
@@ -263,7 +263,7 @@ Navigation:
     'navigation' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))? '{' items+=NavItem* '}';
 
 NavItem:
-    label=STRING '->' page=[Page:QualifiedName] ('{' children+=NavItem* '}')?;
+    label=STRING ('icon' icon=STRING)? '->' page=[Page:QualifiedName] ('{' children+=NavItem* '}')?;
 
 Flow:
     'flow' name=Ident 'for' usecase=[UseCase:QualifiedName] relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))?
@@ -274,6 +274,38 @@ Messages:
 
 Message:
     key=QualifiedName '=' text=STRING;
+
+// Layout, outside the five layers: how pages are arranged for people. It names pages and navigations; only a layout
+// `in` it names it, so a model stays valid without its layouts. Without `for` it arranges every page of its module.
+// A layout `in` another has that layout's regions and sizes and restates what differs.
+
+Layout:
+    'layout' name=Ident ('for' pages+=[Page:QualifiedName] (',' pages+=[Page:QualifiedName])*)? ('in' parent=[Layout:QualifiedName])? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? '{'
+        (regions+=LayoutRegion | placements+=Placement | variants+=LayoutVariant)*
+    '}';
+
+LayoutRegion:
+    kind=('header' | 'footer') ('{' items+=LayoutItem* '}')?
+    | kind='sider' icons?='icons'? ('as' drawer?='drawer')? ('{' items+=LayoutItem* '}')?
+    | kind='main' ('grid' columns=NUMBER)? ('{' parts+=BodyPart* '}')?;
+
+// What stands inside the page body, beside or above the page's components.
+BodyPart:
+    kind=('sider' | 'tabs') ('{' items+=LayoutItem* '}')?;
+
+LayoutItem:
+    'navigation' navigation=[Navigation:QualifiedName];
+
+// The parts follow the page's components in their order; each spans that many columns of the main grid.
+Placement:
+    'place' page=[Page:QualifiedName] '{' parts+=PlacedPart* '}';
+
+PlacedPart:
+    kind=('list' | 'detail' | 'form') 'span' span=NUMBER;
+
+// The layout on a screen of that size: each region replaces the layout's region of the same kind.
+LayoutVariant:
+    'when' size=('narrow' | 'medium' | 'wide') '{' regions+=LayoutRegion* '}';
 
 // Evolution
 
@@ -368,7 +400,8 @@ Ident returns string:
     | 'flow' | 'actor' | 'tenant' | 'set' | 'op' | 'human' | 'system' | 'thirdparty' | 'by' | 'asc'
     | 'desc' | 'remove' | 'rename' | 'retype' | 'roles' | 'second' | 'minute' | 'hour' | 'link'
     | 'core' | 'supporting' | 'peripheral' | 'internal' | 'default' | 'limit' | 'messages' | 'migration' | 'is' | 'does' | 'title' | 'describe' | 'holds' | 'handles' | 'serves' | 'shows'
-    | 'setting' | 'secret' | 'scenario' | 'given' | 'then' | 'fails' | 'refused';
+    | 'setting' | 'secret' | 'scenario' | 'given' | 'then' | 'fails' | 'refused'
+    | 'layout' | 'header' | 'footer' | 'sider' | 'drawer' | 'main' | 'grid' | 'place' | 'span' | 'narrow' | 'medium' | 'wide' | 'icons' | 'icon' | 'tabs';
 
 hidden terminal WS: /\s+/;
 terminal ID: /[_a-zA-Z][\w]*/;

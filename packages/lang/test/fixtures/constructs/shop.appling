@@ -244,12 +244,53 @@ module shop core {
   }
 
   navigation Main supporting {
-    "Orders" -> Orders {
+    "Orders" icon "package" -> Orders {
       "Detail" -> OrderDetail
     }
   }
 
   flow CheckoutFlow for Checkout peripheral { Orders -> OrderDetail }
+
+  // Layout, outside the layers
+  layout Detail for OrderDetail in Shell {
+    main {
+      tabs
+    }
+  }
+
+  layout Shell for Orders title "Shop" describe "The frame around the shop pages" {
+    header {
+      navigation Main
+    }
+    sider icons {
+      navigation Main
+    }
+    main grid 12 {
+      sider {
+        navigation Main
+      }
+      tabs {
+        navigation Main
+      }
+    }
+    footer
+    place Orders {
+      list span 8
+      list span 4
+    }
+    when narrow {
+      sider as drawer
+      main grid 1
+    }
+    when medium {
+      main grid 6
+    }
+    when wide {
+      footer {
+        navigation Main
+      }
+    }
+  }
 
   messages en supporting {
     OrderView.total = "Total"

@@ -1,12 +1,13 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { qualifiedOptions, ScreenCanvas, Select, UseCaseCanvas } from '@appling/viz/canvas';
-import { byRelevance, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
+import { useMemo, type ReactNode } from 'react';
+import { LayoutCanvas, qualifiedOptions, ScreenCanvas, Select, UseCaseCanvas } from '@appling/viz/canvas';
+import { byRelevance, layoutViews, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
 
 /** The views of the model in the order of the rail, each with the question it answers; a new view is one more entry. */
 export const MODEL_VIEWS: { id: ModelView, label: string, question: string, icon: string }[] = [
     { id: 'levels', label: 'Levels', question: 'What rests on what?', icon: 'pyramid' },
     { id: 'usecases', label: 'Use cases', question: 'Who does what?', icon: 'person-standing' },
-    { id: 'screens', label: 'Screens', question: 'What does it look like?', icon: 'app-window' }
+    { id: 'screens', label: 'Screens', question: 'What does it look like?', icon: 'app-window' },
+    { id: 'layout', label: 'Layout', question: 'How is it arranged?', icon: 'layout-dashboard' }
 ];
 
 interface DiagramProps {
@@ -17,11 +18,14 @@ interface DiagramProps {
     icons?: Record<string, string>;
     selected?: string;
     onSelect(qn: string): void;
+    /** The actor whose screens the Screens view shows, held by the workspace. */
+    actor?: string;
+    onActor?(actor: string): void;
 }
 
 /** One of the views beside the level canvas. */
 export function Diagram({ view, ...props }: DiagramProps & { view: Exclude<ModelView, 'levels'> }) {
-    const View = { usecases: UseCases, screens: Screens }[view];
+    const View = { usecases: UseCases, screens: Screens, layout: Layouts }[view];
     return <div className="diagrams"><View {...props} /></div>;
 }
 
@@ -43,9 +47,8 @@ function UseCases({ index, name, level, icons, selected, onSelect }: DiagramProp
     return <UseCaseCanvas diagram={diagram} name={name} icons={icons} selected={selected} onSelect={onSelect} />;
 }
 
-function Screens({ index, name, level, selected, onSelect }: DiagramProps) {
+function Screens({ index, name, level, selected, onSelect, actor: picked, onActor: setPicked = () => undefined }: DiagramProps) {
     const actors = useMemo(() => byRelevance(index, 'Actor'), [index]);
-    const [picked, setPicked] = useState<string>();
     const actor = actors.find(a => a.qn === picked) ?? actors[0];
     const flow = useMemo(() => actor && screenFlow(index, actor.qn, level), [index, actor, level]);
     if (!actor || !flow) return <Empty>No actors yet. Declare an <code>actor</code> to see the screens it reaches.</Empty>;
@@ -56,6 +59,12 @@ function Screens({ index, name, level, selected, onSelect }: DiagramProps) {
         </>
     );
     return <ScreenCanvas key={actor.qn} flow={flow} name={name} actor={actor.qn} actors={actors.map(a => a.qn)} selected={selected} onActor={setPicked} onSelect={onSelect} />;
+}
+
+function Layouts({ index, selected, onSelect }: DiagramProps) {
+    const layouts = useMemo(() => layoutViews(index), [index]);
+    if (!layouts.length) return <Empty>No layouts yet. Declare a <code>layout</code> with the regions around its pages: <code>header</code>, <code>sider</code>, <code>main</code> and <code>footer</code>.</Empty>;
+    return <LayoutCanvas layouts={layouts} selected={selected} onSelect={onSelect} />;
 }
 
 /** A chip over the top left of the view that picks what it draws. */

@@ -713,3 +713,49 @@ test('a project template extends the original and replaces one block', async () 
     expect(files['shop/models.py']).toContain('class Item(models.Model):\n    code = models.CharField(max_length=255)\n\n    class Meta:\n        ordering = ["pk"]\n');
     expect(files['shop/enums.py']).toContain('class Status(models.TextChoices):');
 });
+
+test('a layout becomes the base template of its pages, with its regions, its sizes and the spans of their components', async () => {
+    const { files, entries } = await generate({
+        'shop.appling': `module shop {
+            entity Order { note: String }
+            query Open from Order { }
+            projection OrderView from Order { note }
+            page Orders route "/orders" { list Open as OrderView }
+            page Help route "/help" { }
+            navigation Main { "Orders" icon "package" -> Orders }
+            layout Shell for Orders {
+                sider icons { navigation Main }
+                main grid 6 { tabs { navigation Main } }
+                place Orders { list span 4 }
+                when narrow { sider as drawer main grid 1 }
+            }
+        }`
+    });
+    const shell = files['shop/templates/shop/layouts/shell.html'];
+    expect(shell).toContain('.shell { grid-template-areas: "sider main"; grid-template-columns: 3.5rem minmax(0, 1fr); grid-template-rows: 1fr; }');
+    expect(shell).toContain('@media (max-width: 640px) {\n        .shell { grid-template-areas: "main";');
+    expect(shell).toContain('        .span-4 { grid-column: span 1; }');
+    expect(shell).toContain('<nav class="shell-sider"><a class="shell-link" href="/orders" title="Orders"><svg');
+    expect(shell).toContain('<nav class="shell-tabs"><a class="shell-link" href="/orders"');
+    // without a header the menu button of the drawer stands in main
+    expect(shell).toContain('<main class="shell-main">\n        <label class="shell-burger" for="shell-toggle"');
+    expect(files['shop/pages.py']).toContain('    "span": 4,\n');
+    expect(files['shop/pages.py']).toContain('{"title": "Orders", "components": components, "layout": "shop/layouts/shell.html"})');
+    // a page without a layout keeps the app's base template
+    expect(files['shop/pages.py']).toContain('{"title": "Help", "components": components})');
+    expect(files['shop/templates/shop/page.html']).toContain('{% extends layout|default:"shop/base.html" %}');
+    expect(entries['shop.Shell'].status).toBe('generated');
+});
+
+test('a machine in a module without declared errors still gets InvalidTransition in errors.py', async () => {
+    const { files } = await generate({
+        'crm.appling': `module crm {
+            enum Status { open won }
+            entity Lead { status: Status state default open }
+            action Win on Lead { }
+            machine LeadFlow on Lead.status { transition open -> won via Win }
+        }`
+    });
+    expect(files['crm/actions.py']).toContain('from crm.errors import InvalidTransition');
+    expect(files['crm/errors.py']).toContain('class InvalidTransition(');
+});

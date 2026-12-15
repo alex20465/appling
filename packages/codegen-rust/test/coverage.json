@@ -160,6 +160,14 @@
     "left": 0
   },
   {
+    "kind": "Layout",
+    "generated": 0,
+    "partial": 0,
+    "todo": 2,
+    "tasks": 2,
+    "left": 0
+  },
+  {
     "kind": "Machine",
     "generated": 1,
     "partial": 0,
@@ -315,8 +323,8 @@
     "kind": "total",
     "generated": 122,
     "partial": 19,
-    "todo": 16,
-    "tasks": 36,
+    "todo": 18,
+    "tasks": 38,
     "left": 6
   }
 ]

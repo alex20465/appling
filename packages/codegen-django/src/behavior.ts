@@ -221,13 +221,16 @@ function raiseError(qn: string, context: MapContext, code: Code): string {
     return `${lastOf(qn)}()`;
 }
 
-/** Transitions triggered by an event become signal receivers in `handlers.py`, connected when the app is ready. */
+/**
+ * Transitions triggered by an event become signal receivers in `handlers.py`, connected when the app is ready. A
+ * machine also needs `InvalidTransition` in its app's `errors.py`, which exists otherwise only with a declared error.
+ */
 export function machineSteps(machine: GraphNode, context: MapContext): Step[] {
     const field = context.node(machine.data.field as string);
     const entity = field && context.node(parentOf(field.qn));
     const byEvent = Map.groupBy(children(machine, context, 'Transition').filter(t => t.data.event), t => t.data.event as string);
-    if (!entity || !byEvent.size) return [];
-    const steps: Step[] = [];
+    const steps: Step[] = [template(`${appOf(machine.module)}/errors.py`, existing => existing ?? `${context.render('behavior/invalid-transition.py.njk', {})}\n`)];
+    if (!entity || !byEvent.size) return steps;
     for (const [eventQn, transitions] of byEvent) {
         const event = context.node(eventQn)!;
         const carrier = children(event, context, 'Field').find(f => (f.data.type as TypeData).decl === entity.qn);

@@ -54,6 +54,7 @@ module sales {
 | L4 Interfaces | `interface <protocol>` with endpoints; `auth <scheme> from <External>` and `interface webhook <Name> from <External>` name the vendor |
 | L5 Experience | `page` with `list`, `detail`, `form`; `navigation`, `flow`, `messages` |
 | Outside the layers | `scenario` with `given`, `as`, `when`, `then`: an example of behavior that may reference anything its module sees |
+| Outside the layers | `layout` with `header`, `sider`, `main grid`, `footer`, `place` and `when narrow`, `medium` or `wide`: how pages are arranged, named by nothing |
 
 A scenario gives rows, an actor and one call to an action or a use case, and says how it ends:
 
@@ -116,6 +117,7 @@ actor human Shopper roles Customer {
 - Expressions must type check: conditions are Bool, values fit the field they are assigned to, `null` only fits optional fields, and calls in use cases pass the right number and types of arguments (an action on an entity takes the entity first, then its inputs; a query takes its inputs).
 - `migration` steps target elements by their path inside the module, as it was before the step: `rename Order.code -> reference`, `retype Order.total: Decimal -> Money`, `remove Order.legacy`. Renamed and retyped elements must exist, removed ones must not.
 - `@Name` in a `describe` text or an annotation must name a visible element and follow the layer order, except in a module's own description.
+- A layout has each region once and a `main`, changes each screen size once and only regions it has, shares no page with another layout, and places the components of its own pages in their order and kind on 1 to the columns of `main`.
 - A scenario binds each given name once, names an actor or a role some actor holds after `as` (actor fields only after an actor), calls an action or a use case (directly or through an endpoint of the interface, with the target's arguments), and `fails` only with an error of what it calls.
 
 ## API
@@ -146,6 +148,7 @@ const canonical = print(model);
 | `mayReference(from, to)` | Whether a declaration of kind `from` may reference one of kind `to`; also at `@appling/lang/layers`, without langium |
 | `ANNOTATIONS`, `annotationOf(node)` | The annotation keyword of each layer, and a graph node's annotation (`{ keyword, text }`) from its `layer` and `props`; also at `@appling/lang/layers` |
 | `scenarioTarget(scenario)`, `scenarioErrors(scenario)`, `scenarioActor(scenario, actors)` | What a scenario's `when` runs, the errors it may fail with and the actor it runs as |
+| `layoutPages(layout)`, `mainColumns(regions)`, `DEFAULT_COLUMNS` | The pages a layout arranges by its `for` or its module, the columns of the main region among some regions, and the columns of a main without `grid` |
 | `ExpressionTyper` | Types expressions (`checkModel(model)`) and records `types`, `targets` (the element each name in an expression stands for) and `problems` |
 | `show(type)`, `typeOfRef(ref)` | The display name of a type, and the type a `TypeRef` declares |
 | `ApplingScopeProvider` | The scope provider; `lookup(container, type, name)` resolves a dotted name as a reference would, `lookupElement(container, name)` an element of any kind |

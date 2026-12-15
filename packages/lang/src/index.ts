@@ -6,4 +6,5 @@ export { ApplingScopeProvider, effectEntity, modulePath, projectionSourceEntity 
 export { ExpressionTyper, show, typeOfRef, type Problem, type Type } from './appling-types.js';
 export { ANNOTATIONS, LAYER_OF, annotationOf, mayReference, type Annotation, type Layer } from './layers.js';
 export { scenarioActor, scenarioErrors, scenarioTarget } from './appling-scenario.js';
+export { DEFAULT_COLUMNS, layoutChain, layoutPages, layoutRegions, mainColumns } from './appling-layout.js';
 export * from './generated/ast.js';

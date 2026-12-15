@@ -6,7 +6,7 @@ import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, factOf, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, offered, peers, policyText, processView, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, useCaseDiagram, viewFor,
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, factOf, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, offered, peers, policyText, processView, regionsOf, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, useCaseDiagram, viewFor,
     type Card, type Flow, type TreeNode
 } from '../src/views.js';
 
@@ -722,4 +722,54 @@ test('a use case is a process of its steps in one row, its error handlers and ti
     for (const a of boxes) for (const b of boxes) if (a !== b && a.y === b.y) expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual((a.width + b.width) / 2);
     expect(boxes.every(s => s.x - s.width / 2 > placed.pool.x && s.x + s.width / 2 < placed.pool.x + placed.pool.width && s.y + s.height / 2 < placed.pool.y + placed.pool.height)).toBe(true);
     expect(placed.flows.filter(f => f.label).map(f => f.label)).toEqual(['Declined']);
+});
+
+const FRAMED = `module shop {
+  entity Cart { owner: String }
+  query Carts from Cart { }
+  projection CartRow from Cart { owner }
+  actor human Customer
+  role Buyer { true }
+  page CartList route "/carts" { list Carts as CartRow detail CartRow }
+  page Help route "/help" { }
+  page Login route "/login" { }
+  page Profile route "/profile" { }
+  navigation Main { "Carts" icon "shopping-cart" -> CartList }
+  layout Settings for Profile in Shell {
+    sider icons
+    main { tabs { navigation Main } }
+  }
+  layout Shell {
+    header
+    sider { navigation Main }
+    main grid 12
+    place CartList { list span 8 detail span 4 }
+    when narrow { sider as drawer main grid 1 }
+  }
+  layout Bare for Login { main }
+}
+`;
+
+test('a layout arranges the pages no other layout names, places their components and restates regions per screen size', async () => {
+    const index = await indexOf({ 'shop.appling': FRAMED });
+    const [settings, shell, bare] = layoutViews(index);
+    // a layout in another has its regions and sizes and restates what differs
+    expect(regionsOf(settings).map(r => [r.kind, r.icons ?? false, r.columns, r.menus, r.parts])).toEqual([
+        ['header', false, undefined, [], []], ['sider', true, undefined, ['shop.Main'], []], ['main', false, 12, [], [{ kind: 'tabs', menus: ['shop.Main'] }]]
+    ]);
+    expect(regionsOf(settings, 'narrow').map(r => [r.kind, r.drawer ?? false, r.columns, r.parts.length])).toEqual([['header', false, undefined, 0], ['sider', true, undefined, 0], ['main', false, 1, 1]]);
+    expect(shell.pages).toEqual([
+        { qn: 'shop.CartList', label: 'CartList', parts: [{ kind: 'list', span: 8 }, { kind: 'detail', span: 4 }] },
+        { qn: 'shop.Help', label: 'Help', parts: [] }
+    ]);
+    expect(bare.pages.map(p => p.qn)).toEqual(['shop.Login']);
+    expect(bare.regions).toEqual([{ kind: 'main', drawer: undefined, icons: undefined, columns: 12, menus: [], parts: [] }]);
+    expect(regionsOf(shell).map(r => [r.kind, r.drawer ?? false, r.columns, r.menus])).toEqual([
+        ['header', false, undefined, []], ['sider', false, undefined, ['shop.Main']], ['main', false, 12, []]
+    ]);
+    // a size keeps the regions it does not restate, and the navigations of the ones it does
+    expect(regionsOf(shell, 'narrow').map(r => [r.kind, r.drawer ?? false, r.columns, r.menus])).toEqual([
+        ['header', false, undefined, []], ['sider', true, undefined, ['shop.Main']], ['main', false, 1, []]
+    ]);
+    expect(regionsOf(shell, 'wide')).toBe(shell.regions);
 });

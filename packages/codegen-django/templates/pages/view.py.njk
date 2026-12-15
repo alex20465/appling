@@ -10,4 +10,4 @@ def {{ name }}(request{{ ", id" if byId }}):
     {{ line }}
 {% endfor %}
 {% endblock %}
-    return render(request, {{ template | dump }}, {"title": {{ title | dump }}, "components": components})
+    return render(request, {{ template | dump }}, {"title": {{ title | dump }}, "components": components{% if layout %}, "layout": {{ layout | dump }}{% endif %}})

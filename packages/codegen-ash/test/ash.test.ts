@@ -668,3 +668,35 @@ test('scenarios become ExUnit tests that seed the given rows, run the action as 
     expect(entries['shop.Close'].missing).toEqual([]);
     expect(entries['shop.Flow.transition[open->done]'].steps).toEqual([]);
 });
+
+test('a layout becomes a function component that its LiveViews render around their content', async () => {
+    const result = await planFor({
+        'shop.appling': `module shop {
+            entity Order { note: String }
+            query Open from Order { }
+            projection OrderView from Order { note }
+            page Orders route "/orders" { list Open as OrderView }
+            page Help route "/help" { }
+            navigation Main { "Orders" icon "package" -> Orders }
+            layout Shell for Orders {
+                header
+                sider icons { navigation Main }
+                main grid 6
+                place Orders { list span 4 }
+                when narrow { sider as drawer main grid 1 }
+            }
+        }`
+    });
+    const write = (file: string) => result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, undefined);
+    const shell = write('lib/shop_web/components/shell_layout.ex')!;
+    expect(shell).toContain('defmodule ShopWeb.ShellLayout do\n  use ShopWeb, :html\n');
+    expect(shell).toContain('      .shell { grid-template-areas: "header header" "sider main"; grid-template-columns: 3.5rem minmax(0, 1fr); grid-template-rows: auto 1fr; }');
+    expect(shell).toContain('<nav class="shell-sider"><.link class="shell-link" navigate="/orders" title="Orders"><svg');
+    expect(shell).toContain('        <Layouts.flash_group flash={@flash} />');
+    const orders = write('lib/shop_web/live/orders_live.ex')!;
+    expect(orders).toContain('    <ShopWeb.ShellLayout.shell flash={@flash}>\n      <.header>Orders</.header>\n      <div class="span-4">\n      <.table');
+    expect(orders).toContain('      </div>\n    </ShopWeb.ShellLayout.shell>');
+    // a page without a layout keeps the application layout and the links of its module's navigation
+    expect(write('lib/shop_web/live/help_live.ex')).toContain('    <Layouts.app flash={@flash}>\n      <nav class="flex gap-4 mb-6">');
+    expect(Object.fromEntries(result.entries.map(e => [e.qn, e]))['shop.Shell'].status).toBe('generated');
+});

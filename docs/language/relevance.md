@@ -61,7 +61,7 @@ Without a level of its own, an `actor` is `core` and a `role` is `supporting`, w
 
 ## The computed score
 
-Without a level, the score comes from the graph alone. Each declaration counts the other declarations that use it and the ones it uses, both lifted to their top level declaration, on a log scale against the busiest declaration of the workspace. Scenarios do not count. An entity that many actions, queries and pages use scores high; an enum one field uses, or a value type nobody else reads, scores low.
+Without a level, the score comes from the graph alone. Each declaration counts the other declarations that use it and the ones it uses, both lifted to their top level declaration, on a log scale against the busiest declaration of the workspace. Scenarios and layouts do not count. An entity that many actions, queries and pages use scores high; an enum one field uses, or a value type nobody else reads, scores low.
 
 A declared level maps that score into its range, so two `core` declarations still differ by how connected they are, and a `peripheral` declaration never outranks a `supporting` one. A module scores as its most relevant declaration.
 

@@ -28,6 +28,7 @@
   "dependencies": {
     "@appling/lang": "workspace:*",
     "@appling/model": "workspace:*",
+    "lucide": "^1.72.0",
     "nunjucks": "^3.2.4"
   },
   "devDependencies": {

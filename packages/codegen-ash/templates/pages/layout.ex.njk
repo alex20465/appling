@@ -1,0 +1,73 @@
+{# A layout: a function component its LiveViews render around their content, with the regions around the page, the
+   drawer, the main grid and what changes per screen size. In lib/<app>_web/components/<layout>_layout.ex. -#}
+{% macro links(list) %}{% for link in list %}<.link class="shell-link" navigate="{{ link.route }}" title="{{ link.label }}">{{ link.icon }}<span class="shell-label">{{ link.label }}</span></.link>{% endfor %}{% endmacro %}
+defmodule {{ web }}.{{ name }} do
+{% block moduledoc %}
+{% if moduledoc %}
+{{ moduledoc }}
+
+{% endif %}
+{% endblock %}
+  use {{ web }}, :html
+
+  attr :flash, :map, required: true
+  slot :inner_block, required: true
+
+  def shell(assigns) do
+    ~H"""
+    <style>
+{% block structure %}
+{{ structure | indent(6, true) }}
+{% endblock %}
+{% block look %}
+      .shell-header, .shell-footer, .shell-sider { display: flex; gap: 0.25rem; padding: 0.75rem 1rem; border: 0 solid color-mix(in oklab, currentColor 12%, transparent); }
+      .shell-header { align-items: center; border-bottom-width: 1px; }
+      .shell-footer { border-top-width: 1px; font-size: 0.875rem; }
+      .shell-sider { flex-direction: column; padding: 1rem 0.5rem; border-right-width: 1px; background: Canvas; }
+      .shell-link { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 0.5rem; }
+      .shell-link:hover { background: color-mix(in oklab, currentColor 8%, transparent); }
+      .shell-burger { padding: 0.25rem 0.5rem; cursor: pointer; }
+      .shell-main { padding: 1.5rem; }
+      .shell-tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; border-bottom: 1px solid color-mix(in oklab, currentColor 12%, transparent); }
+      .shell-body-sider { display: flex; flex-direction: column; gap: 0.25rem; flex: none; width: 12rem; }
+{% endblock %}
+    </style>
+{% if shell.drawer %}
+    <input class="shell-toggle" id="shell-toggle" type="checkbox" hidden />
+{% endif %}
+    <div class="shell">
+{% if shell.header %}
+      <header class="shell-header">
+{% if shell.drawer %}
+        <label class="shell-burger" for="shell-toggle" aria-label="Menu">&#9776;</label>
+{% endif %}
+        {{ links(shell.header) }}
+      </header>
+{% endif %}
+{% if shell.sider %}
+      <nav class="shell-sider">{{ links(shell.sider) }}</nav>
+{% endif %}
+      <main class="shell-main">
+{% if shell.drawer and not shell.header %}
+        <label class="shell-burger" for="shell-toggle" aria-label="Menu">&#9776;</label>
+{% endif %}
+        <Layouts.flash_group flash={@flash} />
+{% if shell.tabs %}
+        <nav class="shell-tabs">{{ links(shell.tabs) }}</nav>
+{% endif %}
+        <div class="shell-inner">
+{% if shell.bodySider %}
+          <nav class="shell-body-sider">{{ links(shell.bodySider) }}</nav>
+{% endif %}
+          <div class="shell-parts">
+            {render_slot(@inner_block)}
+          </div>
+        </div>
+      </main>
+{% if shell.footer %}
+      <footer class="shell-footer">{{ links(shell.footer) }}</footer>
+{% endif %}
+    </div>
+    """
+  end
+end

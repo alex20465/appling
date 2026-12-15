@@ -38,6 +38,10 @@
       "types": "./out/anchors.d.ts",
       "default": "./out/anchors.js"
     },
+    "./layout": {
+      "types": "./out/layout.d.ts",
+      "default": "./out/layout.js"
+    },
     "./implementation": {
       "types": "./out/implementation.d.ts",
       "default": "./out/implementation.js"

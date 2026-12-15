@@ -38,7 +38,7 @@ const ICONS: Record<string, string> = {
     Event: 'symbol-event', Action: 'symbol-method', SetEffect: 'edit', EmitEffect: 'broadcast', ErrorDecl: 'error', Param: 'symbol-parameter',
     Machine: 'symbol-constructor', Transition: 'arrow-right', Job: 'clock', Query: 'search', Projection: 'eye', ProjectionField: 'symbol-field',
     External: 'plug', ExternalOperation: 'symbol-function', UseCase: 'list-ordered', Interface: 'symbol-interface', Endpoint: 'globe',
-    Page: 'window', Navigation: 'compass', Flow: 'type-hierarchy-sub', Messages: 'comment', Scenario: 'beaker', Migration: 'history'
+    Page: 'window', Navigation: 'compass', Flow: 'type-hierarchy-sub', Messages: 'comment', Scenario: 'beaker', Migration: 'history', Layout: 'layout'
 };
 
 export type ChangeStatus = 'added' | 'changed' | 'removed' | 'modified' | 'deleted' | 'renamed' | 'untracked';
@@ -81,7 +81,8 @@ export function diffSummary(diff: GraphDiff): string {
 const VIEWS: { id: ModelView, label: string, question: string, icon: string }[] = [
     { id: 'levels', label: 'Levels', question: 'What rests on what?', icon: 'layers' },
     { id: 'usecases', label: 'Use cases', question: 'Who does what?', icon: 'person' },
-    { id: 'screens', label: 'Screens', question: 'What does it look like?', icon: 'window' }
+    { id: 'screens', label: 'Screens', question: 'What does it look like?', icon: 'window' },
+    { id: 'layout', label: 'Layout', question: 'How is it arranged?', icon: 'layout' }
 ];
 
 const LEVELS = Object.values(LENSES).map((lens, i) => ({ ...lens, level: i + 1 }));

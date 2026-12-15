@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "langium": "4.4.0",
+    "lucide": "^1.72.0",
     "vscode-languageserver": "~10.1.0"
   },
   "devDependencies": {

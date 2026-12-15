@@ -128,13 +128,39 @@ module sales {
   }
 
   navigation Main {
-    "Orders" -> Orders
+    "Orders" icon "package" -> Orders
   }
 
   flow CheckoutFlow for Checkout { Orders -> OrderDetail }
 
   messages en {
     OrderSummary.total = "Total"
+  }
+
+  layout Shell for Orders, crm.Leads, crm.LeadDetail describe "The frame around every page" {
+    header
+    sider icons {
+      navigation Main
+      navigation crm.Office
+    }
+    main grid 12
+    footer
+    when narrow {
+      sider as drawer
+      main grid 1
+    }
+  }
+
+  layout DetailTabs for OrderDetail in Shell describe "An order with its tabs" {
+    main {
+      tabs {
+        navigation Main
+      }
+    }
+    place OrderDetail {
+      detail span 8
+      form span 4
+    }
   }
 
   // Scenarios: checked by the simulator in `appling check`, generated as tests

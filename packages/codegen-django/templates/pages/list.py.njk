@@ -15,4 +15,7 @@ components.append({
     "page": rows,
 {% endif %}
     "actions": {{ pg.actions(app, actions) }},
+{% if span %}
+    "span": {{ span }},
+{% endif %}
 })

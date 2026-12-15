@@ -6,7 +6,7 @@ import { projectionFieldSteps, querySteps } from './application.js';
 import { actionSteps, jobSteps, machineSteps } from './behavior.js';
 import { elixirString, lastOf, moduledoc, parentOf, withModuledoc } from './elixir.js';
 import { migrationSteps } from './migrations.js';
-import { hasPages, navigationSteps, pageSteps } from './pages.js';
+import { hasPages, layoutSteps, navigationSteps, pageSteps } from './pages.js';
 import { actorAttributeSpecs, actorFieldSteps, actorSteps, constrainRoles, homeAt, homeFields } from './actors.js';
 import { actorCheckSteps, closeResource, enforced, policySteps, policyTask, roleCalculations, roleSteps } from './roles.js';
 import { tenantSteps } from './tenants.js';
@@ -76,6 +76,7 @@ const extension: CodegenExtension = {
             case 'Interface': return interfaceSteps(node, context);
             case 'Page': return pageSteps(node, context);
             case 'Navigation': return navigationSteps(node, context);
+            case 'Layout': return layoutSteps(node, context);
             case 'Messages': return [];
             case 'Flow': return [task(`guide people through ${((node.data.pages ?? []) as string[]).map(p => p.split('.').pop()).join(', ')} for the use case ${String(node.data.usecase).split('.').pop()}, for example with links between the LiveViews`)];
             case 'Event': return [task(`publish ${lastOf(node.qn)} with an Ash notifier, for example Ash.Notifier.PubSub`)];

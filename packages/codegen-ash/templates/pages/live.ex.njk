@@ -52,12 +52,15 @@ defmodule {{ web }}.{{ name }} do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <{{ layout }} flash={@flash}>
 {% if nav.length %}
       <nav class="flex gap-4 mb-6">{% for link in nav %}<.link navigate="{{ link.route }}">{{ link.label }}</.link>{{ " " if not loop.last }}{% endfor %}</nav>
 {% endif %}
       <.header>{{ title }}</.header>
 {% for c in components %}
+{% if c.span %}
+      <div class="span-{{ c.span }}">
+{% endif %}
 {% if c.type == "list" %}
       <.table id="{{ c.domId }}" rows={@{{ c.id }}}>
 {% for col in c.columns %}
@@ -84,8 +87,11 @@ defmodule {{ web }}.{{ name }} do
         <.button>{{ c.label }}</.button>
       </.form>
 {% endif %}
+{% if c.span %}
+      </div>
+{% endif %}
 {% endfor %}
-    </Layouts.app>
+    </{{ layout }}>
     """
   end
 {% endblock %}

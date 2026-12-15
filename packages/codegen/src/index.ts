@@ -8,3 +8,4 @@ export * from './written.js';
 export * from './generate.js';
 export * from './report.js';
 export * from './templates.js';
+export * from './layout.js';

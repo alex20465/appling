@@ -71,6 +71,7 @@ For each thing you find, ask how a domain expert would put it:
 | a system this application calls | `external` with typed `op`s |
 | API routes | `interface` with its `auth` and endpoints, bound to use cases and queries |
 | screens | `page` with `list`, `detail` and `form`; menus as `navigation`, nested the way the routes and the menus of the application nest |
+| the frame around the screens (base template, app shell) | `layout` with the regions it has (`header`, `sider`, `main` with its grid, `footer`), the navigations in them and what changes on a narrow screen |
 | permission check | `policy` on the entity, use case, action or query it protects |
 
 Access needs care, because a policy that reads well can still let the wrong actor through:

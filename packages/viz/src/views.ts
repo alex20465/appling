@@ -3,6 +3,9 @@ import { annotationOf } from '@appling/lang/layers';
 import { relevance, relevanceLevel, RELEVANCE_LEVELS, type RelevanceLevel } from '@appling/model/relevance';
 import { Simulator } from '@appling/model/simulator';
 import { rollupState, type ImplementationState } from '@appling/model/implementation';
+import { layoutsOf, regionsOf, type BodyPart, type LayoutRegion, type ModelLayout, type ScreenSize } from '@appling/model/layout';
+
+export { regionsOf, type BodyPart, type LayoutRegion, type ScreenSize };
 
 /** The levels of the pyramid, L1 first: each answers one question and is one band of the canvas. */
 export type Lens = 'domain' | 'behavior' | 'application' | 'interfaces' | 'access';
@@ -39,8 +42,8 @@ export interface ViewSettings {
     hidden?: string[];
 }
 
-/** The views of the model: the level canvas, the use case diagram, the state diagrams and the screens. */
-export type ModelView = 'levels' | 'usecases' | 'screens';
+/** The views of the model: the level canvas, the use case diagram, the state diagrams, the screens and the layouts. */
+export type ModelView = 'levels' | 'usecases' | 'screens' | 'layout';
 
 export const DEFAULT_VIEW: ViewSettings = { lens: 'domain', relevance: 'core' };
 
@@ -707,6 +710,8 @@ function startedBy(index: GraphIndex, useCase: string): string[] {
 
 export interface MenuItem {
     label: string;
+    /** The Lucide icon of the entry. */
+    icon?: string;
     page: string;
     children: MenuItem[];
 }
@@ -730,11 +735,15 @@ export interface ScreenPart {
     actions: string[];
     /** For a list: the page a row opens, the one that details records of the same entity. */
     opens?: string;
+    /** The columns of the main grid it spans, when a layout places it. */
+    span?: number;
 }
 
 export interface Screen extends DiagramElement {
     route: string;
     shows?: string;
+    /** The layout that arranges the page. */
+    layout?: string;
     parts: ScreenPart[];
     /** Each flow this page is a step of: the use case, the step from 1, the steps and the next page. */
     flows: { flow: string, label: string, step: number, of: number, next?: string }[];
@@ -744,6 +753,29 @@ export interface Screen extends DiagramElement {
 export interface ScreenFlow {
     menus: ScreenMenu[];
     screens: Screen[];
+    layouts: LayoutView[];
+}
+
+export interface LayoutPage extends DiagramElement {
+    /** The components of the page in their order, each with the columns it spans: all of them when the layout does not place it. */
+    parts: { kind: ScreenPart['kind'], span?: number }[];
+}
+
+/** A layout (`layoutsOf` of `@appling/model/layout`) with its label and its pages as their components. */
+export interface LayoutView extends DiagramElement, Pick<ModelLayout, 'regions' | 'sizes'> {
+    pages: LayoutPage[];
+}
+
+const partKind = (type: string) => type.replace('View', '').toLowerCase() as ScreenPart['kind'];
+
+export function layoutViews(index: GraphIndex): LayoutView[] {
+    return layoutsOf(index.graph).map(layout => ({
+        qn: layout.qn, label: shortName(layout.qn, index), regions: layout.regions, sizes: layout.sizes,
+        pages: layout.pages.flatMap(qn => index.nodes.get(qn) ?? []).map(page => ({
+            qn: page.qn, label: shortName(page.qn, index),
+            parts: ((page.data.components ?? []) as ComponentData[]).map((c, i) => ({ kind: partKind(c.$type), span: layout.spans[page.qn]?.[i] }))
+        }))
+    }));
 }
 
 interface ComponentData {
@@ -763,8 +795,10 @@ interface ComponentData {
 export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLevel): ScreenFlow {
     const access = new Map(index.simulator.access(actor).filter(a => !a.operation).map(a => [a.target, a.verdict]));
     const may = (qn: string) => (access.get(qn) ?? 'no') !== 'no';
-    const parts = (page: GraphNode) => ((page.data.components ?? []) as ComponentData[]).map((c): ScreenPart => ({
-        kind: c.$type === 'ListView' ? 'list' : c.$type === 'DetailView' ? 'detail' : 'form',
+    const layouts = layoutViews(index);
+    const layoutOf = (page: string) => layouts.find(l => l.pages.some(p => p.qn === page));
+    const parts = (page: GraphNode) => ((page.data.components ?? []) as ComponentData[]).map((c, i): ScreenPart => ({
+        kind: partKind(c.$type), span: layoutOf(page.qn)?.pages.find(p => p.qn === page.qn)!.parts[i].span,
         query: c.query, projection: c.projection, submits: c.submits,
         fields: (c.submits ? index.children(c.submits).filter(m => m.kind === 'Param') : c.picks?.length ? c.picks.map(p => index.nodes.get(p)!) : index.children(c.projection ?? '').filter(m => m.kind === 'ProjectionField'))
             .map(m => localName(m.qn, index)),
@@ -777,7 +811,7 @@ export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLe
     const source = (projection?: string) => projection && index.nodes.get(projection)?.data.source;
     const details = pages.filter(p => p.parts.some(part => part.kind === 'detail'));
     const screens = pages.map(({ page, parts }): Screen => ({
-        qn: page.qn, label: shortName(page.qn, index), route: String(page.data.route), shows: page.data.shows as string | undefined,
+        qn: page.qn, label: shortName(page.qn, index), route: String(page.data.route), shows: page.data.shows as string | undefined, layout: layoutOf(page.qn)?.qn,
         parts: parts.map(part => part.kind !== 'list' ? part : {
             ...part, opens: details.find(d => d.page !== page && d.parts.some(p => p.kind === 'detail' && source(p.projection) === source(part.projection)))?.page.qn
         }),
@@ -787,8 +821,8 @@ export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLe
             return at < 0 ? [] : [{ flow: flow.qn, label: shortName(String(flow.data.usecase), index), step: at + 1, of: steps.length, next: steps[at + 1] }];
         })
     }));
-    const items = (list: { label: string, page: string, children?: unknown[] }[]): MenuItem[] => list
-        .map(item => ({ label: item.label, page: item.page, children: items((item.children ?? []) as typeof list) }))
+    const items = (list: { label: string, icon?: string, page: string, children?: unknown[] }[]): MenuItem[] => list
+        .map(item => ({ label: item.label, icon: item.icon, page: item.page, children: items((item.children ?? []) as typeof list) }))
         .filter(item => shown.has(item.page) || item.children.length);
     const menus: ScreenMenu[] = index.graph.nodes.filter(n => n.kind === 'Navigation')
         .map(nav => ({ qn: nav.qn, label: shortName(nav.qn, index), items: items(nav.data.items as { label: string, page: string }[]) }))
@@ -808,7 +842,7 @@ export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLe
         (parent?.children ?? more).push({ label: screen.label, page: screen.qn, children: [] });
     }
     if (more.length) menus.push({ label: 'More', items: more });
-    return { menus, screens };
+    return { menus, screens, layouts };
 }
 
 function menuPages(items: MenuItem[]): string[] {

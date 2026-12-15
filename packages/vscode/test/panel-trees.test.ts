@@ -40,10 +40,11 @@ test('changes list every changed file with its elements and its diff', () => {
 
 test('a project lists its views, then its modules split by level down to the members', () => {
     const tree = projectTree('/p', index);
-    expect(tree.slice(0, 3).map(n => [n.label, n.run])).toEqual([
+    expect(tree.slice(0, 4).map(n => [n.label, n.run])).toEqual([
         ['Levels', { type: 'action', action: { type: 'show', view: 'levels' } }],
         ['Use cases', { type: 'action', action: { type: 'show', view: 'usecases' } }],
-        ['Screens', { type: 'action', action: { type: 'show', view: 'screens' } }]
+        ['Screens', { type: 'action', action: { type: 'show', view: 'screens' } }],
+        ['Layout', { type: 'action', action: { type: 'show', view: 'layout' } }]
     ]);
     const sales = tree.find(n => n.label === 'sales')!;
     expect(sales.run).toEqual({ type: 'action', action: { type: 'reveal', qn: 'sales' } });
@@ -58,7 +59,7 @@ test('a project lists its views, then its modules split by level down to the mem
     // every declaration of the module stands in exactly one group
     const listed = sales.children!.flatMap(group => group.children!.map(n => n.tooltip));
     expect(listed.sort()).toEqual(index.children('sales').filter(n => n.kind !== 'Module').map(n => n.qn).sort());
-    expect(projectTree('/p', undefined)).toHaveLength(3);
+    expect(projectTree('/p', undefined)).toHaveLength(4);
 });
 
 test('the filters list every property with its values, ticked as the view settings say', () => {

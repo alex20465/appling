@@ -45,6 +45,8 @@ function useWorkspaceState() {
     const [marked, setMarked] = useState(true);
     /** Whether the task board lies over the canvas. */
     const [board, setBoard] = useState(false);
+    /** The actor of the Screens view, kept here so it outlives a visit to another view. */
+    const [actor, setActor] = useState<string>();
 
     const locations = useRef<Snapshot['locations']>({});
     locations.current = snapshot?.locations ?? {};
@@ -271,7 +273,7 @@ function useWorkspaceState() {
     return {
         snapshot, index, canvasIndex, canvasChanges, view, modelView, name, release, pending, steps, sessions, sessionMarks, openTasks,
         selected, element, anchor, selectedChange, inspecting, chain, diagrams, board, watched, watching, agentViews, step,
-        select, open, close, collapse, toggleDiagram, setSelected, setBoard, setStep, watch, find, showView, openSource, openFile,
+        actor, setActor, select, open, close, collapse, toggleDiagram, setSelected, setBoard, setStep, watch, find, showView, openSource, openFile,
         changeView: (next: ViewSettings) => { setView(next); saveView(next); }
     };
 }

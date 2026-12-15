@@ -63,6 +63,11 @@ These are not layers. They apply across all layers.
 - It is a module member outside the five layers and may reference anything its module sees. It owns no concept; it only uses them.
 - The simulator runs every scenario in `appling check`, and a scenario whose `then` does not hold is an error. Every code generation target turns it into a real test, which replaces the tests a generator would otherwise guess for the element it covers.
 
+**Layouts**
+- A layout arranges pages for people: the regions around them (header, sider or drawer, main, footer), the grid of the main region, where the components of each page stand on it, and what changes per screen size.
+- It is a module member outside the five layers. It names pages and navigations and nothing names it, so the model is complete without its layouts and they may live in a file of their own.
+- It says where things stand, never how they look: colours, type, spacing and the widths of the screen sizes stay with the target.
+
 ### 2.2 Layers
 
 Each concept has exactly one owning layer. Other layers reference it. They never redefine it.
@@ -138,6 +143,7 @@ Allowed references form a directed acyclic graph:
 | L5 Experience | L1 (types only), L2 use cases, L3 |
 | Any layer | Cross-cutting concepts |
 | Scenarios | Everything visible to them |
+| Layouts | Pages and navigations |
 
 - L4 and L5 are siblings, and neither references the other.
 - Lower layers never reference higher layers.
@@ -249,7 +255,7 @@ What fails the test goes elsewhere:
 | Stacks, repositories, deployment, infrastructure, environments | `appling.config.json` and the project itself |
 | Notifications: channels, recipients, subjects and texts | the generated code |
 | Seed and demo data | the generated project |
-| Message templates, styling, the visual design system | the generated code |
+| Message templates, styling, the visual design system (where things stand on a page is a layout, 2.1) | the generated code |
 | Performance, scaling and SLAs | out of scope |
 
 Code generation produces a draft, not a runtime. A registry task is either a **generator gap**, something the model says that the generator does not produce yet, or work the model **leaves to the code** by this section. Only generator gaps lower the codegen coverage; closing them is the generators' job, not the language's. A missing business fact never shows up as a task, because a generator only sees what the model says: it shows up as a scenario the model cannot express, or a question the simulator cannot answer.

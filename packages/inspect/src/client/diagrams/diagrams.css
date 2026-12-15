@@ -1,5 +1,5 @@
 .diagrams { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--appling-surface); }
-.diagrams > .flow, .diagrams > .mock { flex: 1; min-height: 0; }
+.diagrams > .flow, .diagrams > .mock, .diagrams > .plan { flex: 1; min-height: 0; }
 .diagram-picker { position: absolute; z-index: 2; top: 12px; left: 12px; padding: 3px; border-radius: 999px; background: var(--appling-surface-raised); box-shadow: 0 0 0 1px color-mix(in srgb, var(--appling-ink) 9%, transparent), 0 6px 18px var(--appling-shadow); }
 .diagram-drawer { flex: none; outline: none; display: flex; flex-direction: column; overflow: hidden; width: max-content; min-width: min(480px, 100vw); border-left: 1px solid var(--appling-line); background: var(--appling-surface); box-shadow: -12px 0 28px var(--appling-shadow); transition: width var(--drawer-motion), min-width var(--drawer-motion), opacity 260ms ease, transform var(--drawer-motion); transform: translateX(var(--drawer-swipe-movement-x, 0px)); }
 .diagram-drawer[data-starting-style], .diagram-drawer[data-ending-style] { width: 0; min-width: 0; opacity: 0; }

@@ -8,7 +8,9 @@ export const LAYER_OF: Record<string, Layer> = {
     Interface: 'interface',
     Page: 'experience', Navigation: 'experience', Flow: 'experience', Messages: 'experience',
     // Outside the five layers: a scenario may reference anything it can see.
-    Scenario: 'cross'
+    Scenario: 'cross',
+    // Outside the five layers as well: a layout arranges pages and navigations, and nothing references it.
+    Layout: 'cross'
 };
 
 /** The annotation keyword of each level, also the property of its text: the work the code of its declarations has to do. */
@@ -25,7 +27,7 @@ export function annotationOf(node: { layer: string, props: Record<string, unknow
 
 /** Whether a top level declaration of kind `from` may reference one of kind `to`: the reference DAG of `docs/concept.md` section 2.3. */
 export function mayReference(from: string, to: string): boolean {
-    if (from === 'Scenario') return true;
+    if (from === 'Scenario' || from === 'Layout') return true;
     const source = LAYER_OF[from];
     const target = LAYER_OF[to];
     if (source === target || target === 'cross') return true;

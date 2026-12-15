@@ -11,7 +11,7 @@ export function iconOf(name: string): Icon | undefined {
 /** The icon of each kind while the view settings name none. */
 const KIND_ICONS: Record<string, string> = {
     Role: 'shield', Actor: 'user', Tenant: 'building-2', Entity: 'box', ValueType: 'braces', Enum: 'list', Action: 'zap', Event: 'bell', Machine: 'workflow', Job: 'clock',
-    UseCase: 'route', Query: 'search', Projection: 'table', External: 'plug', Interface: 'cable', Page: 'layout-template', Navigation: 'compass', Flow: 'git-branch', Messages: 'message-square'
+    UseCase: 'route', Query: 'search', Projection: 'table', External: 'plug', Interface: 'cable', Page: 'layout-template', Navigation: 'compass', Flow: 'git-branch', Messages: 'message-square', Layout: 'layout-dashboard'
 };
 
 /** The icon of a node: the one the view settings give its qualified name or its kind, else the kind's own. */

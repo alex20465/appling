@@ -4,6 +4,7 @@ import { inputLines, pageSizeName, queryCall, queryCode, sourcePath } from './ap
 import { canName, enforced, fieldGuards, policyImport } from './access.js';
 import { children, comment, doc, includeStep, pythonFile, routesStep, task, template } from './files.js';
 import { appOf, lastOf, snake } from './python.js';
+import { layoutOfPage } from './layout.js';
 
 const CONVERT: { [primitive: string]: string } = { Int: 'int', Decimal: 'Decimal', Money: 'Decimal' };
 
@@ -20,7 +21,9 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
     const route = String(page.data.route);
     const byId = route.includes('{id}');
     const lines: string[] = [];
-    for (const component of (page.data.components ?? []) as { $type: string, query?: string, projection?: string, picks?: string[], actions?: string[], submits?: string }[]) {
+    const layout = layoutOfPage(page, context);
+    for (const [at, component] of ((page.data.components ?? []) as { $type: string, query?: string, projection?: string, picks?: string[], actions?: string[], submits?: string }[]).entries()) {
+        const span = layout?.spans[at] ?? 0;
         const actions = (component.actions ?? []).map(qn => context.node(qn)!).filter(action => {
             const ok = !children(action, context, 'Param').some(p => !(p.data.type as TypeData).optional);
             if (!ok) tasks.push(task(`offer ${lastOf(action.qn)} on ${lastOf(page.qn)}; it needs inputs, so it needs a form`));
@@ -46,7 +49,8 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
                 query: queryCall(query, 'request.user', context, inputs.length ? ['**inputs.validated_data'] : []),
                 pageSize: query.data.pageSize ? pageSizeName(query) : '',
                 columns,
-                actions: buttons
+                actions: buttons,
+                span
             }).split('\n'));
         } else if (component.$type === 'DetailView') {
             if (!byId) {
@@ -62,7 +66,8 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
                 model: lastOf(entity.qn),
                 readCheck: enforced(context) ? policyImport(entity, canName(entity, 'read'), imports) : '',
                 columns,
-                actions: buttons
+                actions: buttons,
+                span
             }).split('\n'));
         } else if (component.$type === 'FormView') {
             const action = context.node(component.submits!)!;
@@ -72,11 +77,11 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
             }
             runners.push(action);
             const inputs = children(action, context, 'Param').map(p => ({ name: lastOf(p.qn), title: title(lastOf(p.qn)) }));
-            lines.push(...context.render('pages/form.py.njk', { app, label: lastOf(action.qn), action: snake(lastOf(action.qn)), byEntity: !!action.data.entity, inputs }).split('\n'));
+            lines.push(...context.render('pages/form.py.njk', { app, label: lastOf(action.qn), action: snake(lastOf(action.qn)), byEntity: !!action.data.entity, inputs, span }).split('\n'));
         }
     }
     const name = snake(lastOf(page.qn));
-    const view = context.render('pages/view.py.njk', { name, byId, doc: doc(page), body: lines, template: `${app}/page.html`, title: title(lastOf(page.qn)) });
+    const view = context.render('pages/view.py.njk', { name, byId, doc: doc(page), body: lines, template: `${app}/page.html`, title: title(lastOf(page.qn)), layout: layout?.template ?? '' });
     const helpers = context.render('pages/helpers.py.njk', {});
     const base = `${context.render('pages/base.html.njk', {})}\n`;
     return [

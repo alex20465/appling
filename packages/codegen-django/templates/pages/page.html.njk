@@ -1,9 +1,10 @@
-{# The Django template every page of an app renders: its list, detail and form components. In <app>/templates/<app>/page.html. #}
-{% raw %}{% extends "{% endraw %}{{ app }}/base.html{% raw %}" %}{% endraw %}
+{# The Django template every page of an app renders: its list, detail and form components, each in a section that spans its columns of the layout's main grid. It extends the page's layout, without one the app's base template. In <app>/templates/<app>/page.html. #}
+{% raw %}{% extends layout|default:"{% endraw %}{{ app }}/base.html{% raw %}" %}{% endraw %}
 {% raw %}
 {% block content %}
 <h1>{{ title }}</h1>
 {% for component in components %}
+<section{% if component.span %} class="span-{{ component.span }}"{% endif %}>
   {% if component.kind == "list" %}
     <table>
       <thead><tr>{% for column in component.columns %}<th>{{ column }}</th>{% endfor %}<th></th></tr></thead>
@@ -35,6 +36,7 @@
       <button>{{ component.label }}</button>
     </form>
   {% endif %}
+</section>
 {% endfor %}
 {% endblock %}
 {% endraw %}

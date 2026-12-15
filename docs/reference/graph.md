@@ -165,7 +165,7 @@ A module is `cross`. A top level declaration gets the layer of its keyword:
 
 | Layer | Kinds |
 |---|---|
-| `cross` | `Module`, `Role`, `Actor`, `Tenant`, `Migration`, `Scenario` |
+| `cross` | `Module`, `Role`, `Actor`, `Tenant`, `Migration`, `Scenario`, `Layout` |
 | `domain` | `Enum`, `ValueType`, `Entity` |
 | `behavior` | `Event`, `Action`, `Machine`, `Job` |
 | `application` | `Query`, `Projection`, `External`, `UseCase` |
@@ -224,6 +224,7 @@ Named elements:
 | `Page`, `Navigation`, `Flow`, `Messages` | `page`, `navigation`, `flow`, `messages` |
 | `Migration` | `migration` |
 | `Scenario` | [`scenario`](../language/scenarios.md); its given rows (`Fixture`), actor (`ScenarioActor`), call (`Call`) and checks (`Expectation`, `Emitted`) fold into its `data`, with `fails`, `error` and `refused` for the other forms of `then` |
+| `Layout` | [`layout`](../language/layout.md); its regions (`LayoutRegion` with `kind`, `drawer`, `columns` and `items`), placements (`Placement` with the `page` and its `parts`, each a `kind` and a `span`) and sizes (`LayoutVariant` with `size` and `regions`) fold into its `data`; edges `pages` and `page` lead to its pages, `navigation` to the navigations of its regions |
 
 Unnamed elements, which get a key instead of a name:
 

@@ -7,6 +7,7 @@ export * from './effects.js';
 export * from './references.js';
 export * from './markers.js';
 export * from './relevance.js';
+export * from './layout.js';
 export * from './diff.js';
 export * from './implementation.js';
 export * from './anchors.js';

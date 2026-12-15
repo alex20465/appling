@@ -136,6 +136,21 @@ migration One {
 
 See [migrations](migrations.md#the-replay-rule) for how steps are replayed.
 
+## Layouts
+
+| Rule | Message |
+|---|---|
+| A region stands once per layout and per size | `Layout "<Name>" already has a <region>.` or `"when <size>" already has a <region>.` |
+| A layout has a main region | `Layout "<Name>" needs a main region, where its pages stand.` |
+| A grid has one or more whole columns | `A grid has one or more whole columns.` |
+| A size is changed once | `Layout "<Name>" already says what changes when <size>.` |
+| A size restates only regions the layout has | `Layout "<Name>" has no <region> to change when <size>.` |
+| A module has one layout without `for` | `Layout "<First>" already arranges every page of this module: name the pages of "<Name>" after "for".` |
+| A page is named after `for` by one layout | `Page <Page> is already arranged by layout "<Other>".` |
+| `place` names a page the layout arranges, once | `Layout "<Name>" does not arrange page <Page>: name it after "for".` or `Page <Page> is already placed in this layout.` |
+| The parts of `place` follow the page's components in order and kind | `Page <Page> has <n> components, not <m>.` or `Component <n> of page <Page> is a <kind>, not a <kind>.` |
+| A part spans 1 to the columns of main | `A part spans 1 to <columns> columns, the grid of main.` |
+
 ## Scenarios
 
 | Rule | Message |

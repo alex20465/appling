@@ -573,6 +573,16 @@ exports[`graph of examples 1`] = `
     {
       "from": "sales",
       "kind": "contains",
+      "to": "sales.Shell",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
+      "to": "sales.DetailTabs",
+    },
+    {
+      "from": "sales",
+      "kind": "contains",
       "to": "sales.ClerkCancelsDraft",
     },
     {
@@ -1116,6 +1126,51 @@ exports[`graph of examples 1`] = `
       "to": "sales.OrderDetail",
     },
     {
+      "from": "sales.Shell",
+      "kind": "pages",
+      "to": "sales.Orders",
+    },
+    {
+      "from": "sales.Shell",
+      "kind": "pages",
+      "to": "crm.Leads",
+    },
+    {
+      "from": "sales.Shell",
+      "kind": "pages",
+      "to": "crm.LeadDetail",
+    },
+    {
+      "from": "sales.Shell",
+      "kind": "navigation",
+      "to": "sales.Main",
+    },
+    {
+      "from": "sales.Shell",
+      "kind": "navigation",
+      "to": "crm.Office",
+    },
+    {
+      "from": "sales.DetailTabs",
+      "kind": "pages",
+      "to": "sales.OrderDetail",
+    },
+    {
+      "from": "sales.DetailTabs",
+      "kind": "parent",
+      "to": "sales.Shell",
+    },
+    {
+      "from": "sales.DetailTabs",
+      "kind": "navigation",
+      "to": "sales.Main",
+    },
+    {
+      "from": "sales.DetailTabs",
+      "kind": "page",
+      "to": "sales.OrderDetail",
+    },
+    {
       "from": "sales.ClerkCancelsDraft",
       "kind": "entity",
       "to": "crm.Account",
@@ -1570,6 +1625,9 @@ exports[`graph of examples 1`] = `
             "names": [
               "crm.Account",
               "crm.Clerk",
+              "crm.Leads",
+              "crm.LeadDetail",
+              "crm.Office",
             ],
           },
         ],
@@ -1580,7 +1638,7 @@ exports[`graph of examples 1`] = `
       "module": "",
       "props": {
         "exports": [
-          "export Account, Clerk",
+          "export Account, Clerk, Leads, LeadDetail, Office",
         ],
       },
       "qn": "crm",
@@ -2370,6 +2428,7 @@ exports[`graph of examples 1`] = `
         "items": [
           {
             "$type": "NavItem",
+            "icon": "users",
             "label": "Leads",
             "page": "crm.Leads",
           },
@@ -2381,7 +2440,7 @@ exports[`graph of examples 1`] = `
       "module": "crm",
       "props": {
         "items": [
-          ""Leads" -> Leads",
+          ""Leads" icon "users" -> Leads",
         ],
       },
       "qn": "crm.Office",
@@ -4202,6 +4261,7 @@ exports[`graph of examples 1`] = `
         "items": [
           {
             "$type": "NavItem",
+            "icon": "package",
             "label": "Orders",
             "page": "sales.Orders",
           },
@@ -4213,7 +4273,7 @@ exports[`graph of examples 1`] = `
       "module": "sales",
       "props": {
         "items": [
-          ""Orders" -> Orders",
+          ""Orders" icon "package" -> Orders",
         ],
       },
       "qn": "sales.Main",
@@ -4253,6 +4313,153 @@ exports[`graph of examples 1`] = `
         ],
       },
       "qn": "sales.en",
+    },
+    {
+      "data": {
+        "describe": "The frame around every page",
+        "pages": [
+          "sales.Orders",
+          "crm.Leads",
+          "crm.LeadDetail",
+        ],
+        "regions": [
+          {
+            "$type": "LayoutRegion",
+            "kind": "header",
+          },
+          {
+            "$type": "LayoutRegion",
+            "icons": true,
+            "items": [
+              {
+                "$type": "LayoutItem",
+                "navigation": "sales.Main",
+              },
+              {
+                "$type": "LayoutItem",
+                "navigation": "crm.Office",
+              },
+            ],
+            "kind": "sider",
+          },
+          {
+            "$type": "LayoutRegion",
+            "columns": 12,
+            "kind": "main",
+          },
+          {
+            "$type": "LayoutRegion",
+            "kind": "footer",
+          },
+        ],
+        "variants": [
+          {
+            "$type": "LayoutVariant",
+            "regions": [
+              {
+                "$type": "LayoutRegion",
+                "drawer": true,
+                "kind": "sider",
+              },
+              {
+                "$type": "LayoutRegion",
+                "columns": 1,
+                "kind": "main",
+              },
+            ],
+            "size": "narrow",
+          },
+        ],
+      },
+      "kind": "Layout",
+      "layer": "cross",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "describe": "The frame around every page",
+        "regions": [
+          "header",
+          "sider icons {
+  navigation Main
+  navigation crm.Office
+}",
+          "main grid 12",
+          "footer",
+        ],
+        "variants": [
+          "when narrow {
+  sider as drawer
+  main grid 1
+}",
+        ],
+      },
+      "qn": "sales.Shell",
+    },
+    {
+      "data": {
+        "describe": "An order with its tabs",
+        "pages": [
+          "sales.OrderDetail",
+        ],
+        "parent": "sales.Shell",
+        "placements": [
+          {
+            "$type": "Placement",
+            "page": "sales.OrderDetail",
+            "parts": [
+              {
+                "$type": "PlacedPart",
+                "kind": "detail",
+                "span": 8,
+              },
+              {
+                "$type": "PlacedPart",
+                "kind": "form",
+                "span": 4,
+              },
+            ],
+          },
+        ],
+        "regions": [
+          {
+            "$type": "LayoutRegion",
+            "kind": "main",
+            "parts": [
+              {
+                "$type": "BodyPart",
+                "items": [
+                  {
+                    "$type": "LayoutItem",
+                    "navigation": "sales.Main",
+                  },
+                ],
+                "kind": "tabs",
+              },
+            ],
+          },
+        ],
+      },
+      "kind": "Layout",
+      "layer": "cross",
+      "level": "medium",
+      "module": "sales",
+      "props": {
+        "describe": "An order with its tabs",
+        "placements": [
+          "place OrderDetail {
+  detail span 8
+  form span 4
+}",
+        ],
+        "regions": [
+          "main {
+  tabs {
+    navigation Main
+  }
+}",
+        ],
+      },
+      "qn": "sales.DetailTabs",
     },
     {
       "data": {

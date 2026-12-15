@@ -37,8 +37,8 @@ export function relevance(graph: Graph): Map<string, number> {
     const add = (map: Map<string, Set<string>>, key: string, value: string) => map.set(key, (map.get(key) ?? new Set()).add(value));
     for (const edge of graph.edges.filter(e => e.kind !== 'contains')) {
         const [from, to] = [declaration(edge.from), declaration(edge.to)];
-        // A scenario is an example of behavior, not part of it, so it makes nothing more relevant.
-        if (from === to || kinds.get(from) === 'Module' || kinds.get(to) === 'Module' || kinds.get(from) === 'Scenario') continue;
+        // A scenario is an example of behavior and a layout an arrangement of pages, not part of it, so they make nothing more relevant.
+        if (from === to || kinds.get(from) === 'Module' || kinds.get(to) === 'Module' || ['Scenario', 'Layout'].includes(kinds.get(from)!)) continue;
         add(dependents, to, from);
         add(dependencies, from, to);
     }

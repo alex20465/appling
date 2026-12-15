@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
 import { Route as WorkbenchRouteImport } from './routes/_workbench';
+import { Route as WorkbenchLayoutRouteImport } from './routes/_workbench/layout';
 import { Route as WorkbenchLevelsRouteImport } from './routes/_workbench/levels';
 import { Route as WorkbenchScreensRouteImport } from './routes/_workbench/screens';
 import { Route as WorkbenchUsecasesRouteImport } from './routes/_workbench/usecases';
@@ -23,6 +24,11 @@ const IndexRoute = IndexRouteImport.update({
 const WorkbenchRoute = WorkbenchRouteImport.update({
   id: '/_workbench',
   getParentRoute: () => rootRouteImport,
+} as any);
+const WorkbenchLayoutRoute = WorkbenchLayoutRouteImport.update({
+  id: '/layout',
+  path: '/layout',
+  getParentRoute: () => WorkbenchRoute,
 } as any);
 const WorkbenchLevelsRoute = WorkbenchLevelsRouteImport.update({
   id: '/levels',
@@ -42,12 +48,14 @@ const WorkbenchUsecasesRoute = WorkbenchUsecasesRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
+  '/layout': typeof WorkbenchLayoutRoute;
   '/levels': typeof WorkbenchLevelsRoute;
   '/screens': typeof WorkbenchScreensRoute;
   '/usecases': typeof WorkbenchUsecasesRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
+  '/layout': typeof WorkbenchLayoutRoute;
   '/levels': typeof WorkbenchLevelsRoute;
   '/screens': typeof WorkbenchScreensRoute;
   '/usecases': typeof WorkbenchUsecasesRoute;
@@ -56,19 +64,21 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   '/': typeof IndexRoute;
   '/_workbench': typeof WorkbenchRouteWithChildren;
+  '/_workbench/layout': typeof WorkbenchLayoutRoute;
   '/_workbench/levels': typeof WorkbenchLevelsRoute;
   '/_workbench/screens': typeof WorkbenchScreensRoute;
   '/_workbench/usecases': typeof WorkbenchUsecasesRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
-  fullPaths: '/' | '/levels' | '/screens' | '/usecases';
+  fullPaths: '/' | '/layout' | '/levels' | '/screens' | '/usecases';
   fileRoutesByTo: FileRoutesByTo;
-  to: '/' | '/levels' | '/screens' | '/usecases';
+  to: '/' | '/layout' | '/levels' | '/screens' | '/usecases';
   id:
     | '__root__'
     | '/'
     | '/_workbench'
+    | '/_workbench/layout'
     | '/_workbench/levels'
     | '/_workbench/screens'
     | '/_workbench/usecases';
@@ -95,6 +105,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkbenchRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/_workbench/layout': {
+      id: '/_workbench/layout';
+      path: '/layout';
+      fullPath: '/layout';
+      preLoaderRoute: typeof WorkbenchLayoutRouteImport;
+      parentRoute: typeof WorkbenchRoute;
+    };
     '/_workbench/levels': {
       id: '/_workbench/levels';
       path: '/levels';
@@ -120,12 +137,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface WorkbenchRouteChildren {
+  WorkbenchLayoutRoute: typeof WorkbenchLayoutRoute;
   WorkbenchLevelsRoute: typeof WorkbenchLevelsRoute;
   WorkbenchScreensRoute: typeof WorkbenchScreensRoute;
   WorkbenchUsecasesRoute: typeof WorkbenchUsecasesRoute;
 }
 
 const WorkbenchRouteChildren: WorkbenchRouteChildren = {
+  WorkbenchLayoutRoute: WorkbenchLayoutRoute,
   WorkbenchLevelsRoute: WorkbenchLevelsRoute,
   WorkbenchScreensRoute: WorkbenchScreensRoute,
   WorkbenchUsecasesRoute: WorkbenchUsecasesRoute,

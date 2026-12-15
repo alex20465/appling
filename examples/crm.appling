@@ -1,5 +1,5 @@
 module crm {
-  export Account, Clerk
+  export Account, Clerk, Leads, LeadDetail, Office
 
   role Clerk
   actor human Employee roles Clerk
@@ -72,7 +72,7 @@ module crm {
   }
 
   navigation Office {
-    "Leads" -> Leads
+    "Leads" icon "users" -> Leads
   }
 
   flow ConvertFlow for Convert { Leads -> LeadDetail }

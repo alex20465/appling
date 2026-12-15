@@ -1,10 +1,12 @@
 import { AstUtils, WorkspaceCache, type AstNode, type ValidationAcceptor, type ValidationChecks } from 'langium';
 import {
-    isAction, isActor, isBinaryExpr, isBoolExpr, isEntity, isField, isExternal, isRole, isExternalOperation, isMemberExpr, isNameExpr, isEnum, isMachine, isMigration, isModule, isValueType,
+    isAction, isActor, isBinaryExpr, isBoolExpr, isEntity, isField, isExternal, isRole, isExternalOperation, isMemberExpr, isNameExpr, isEnum, isLayout, isMachine, isMigration, isModule, isValueType,
     type ApplingAstType, type Endpoint, type External, type ExternalKey, type Interface, type Machine, type Migration, type MigrationStep, type Model,
-    type Expr, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
+    type Expr, type Layout, type LayoutRegion, type NavItem, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
 } from './generated/ast.js';
 import { scenarioTarget } from './appling-scenario.js';
+import { icons } from 'lucide';
+import { layoutChain, layoutPages, layoutRegions, mainColumns } from './appling-layout.js';
 import { effectEntity, namedPaths, projectionSourceEntity } from './appling-scope.js';
 import { ExpressionTyper } from './appling-types.js';
 import { doesTargets } from './appling-does.js';
@@ -30,6 +32,8 @@ export function registerValidationChecks(services: ApplingServices): void {
         External: validator.checkExternalUsed,
         Interface: validator.checkInterfaceSource,
         Scenario: validator.checkScenario,
+        Layout: validator.checkLayout,
+        NavItem: validator.checkIcon,
         UseCase: validator.checkStartedBy,
         Actor: validator.checkOneSystem
     };
@@ -44,7 +48,11 @@ export class ApplingValidator {
     /** The externals some reference names, itself or through one of its operations, rebuilt when a document changes. */
     private readonly usedExternals: WorkspaceCache<string, Set<AstNode>>;
 
+    /** The layouts of the workspace, rebuilt when a document changes. */
+    private readonly layouts: WorkspaceCache<string, Layout[]>;
+
     constructor(private readonly services: ApplingServices) {
+        this.layouts = new WorkspaceCache(services.shared);
         this.machines = new WorkspaceCache(services.shared);
         this.usedExternals = new WorkspaceCache(services.shared);
     }
@@ -244,6 +252,82 @@ export class ApplingValidator {
             const message = `A scenario's when calls an action or a use case, not ${target.$type === 'Query' ? 'query' : 'external operation'} ${target.name}.`;
             accept('error', message, { node: scenario.call, property: 'target' });
         }
+    }
+
+    checkLayout(layout: Layout, accept: ValidationAcceptor): void {
+        const once = (regions: LayoutRegion[], where: string) => {
+            const kinds = new Set<string>();
+            for (const region of regions) {
+                if (kinds.has(region.kind)) accept('error', `${where} already has a ${region.kind}.`, { node: region, property: 'kind' });
+                kinds.add(region.kind);
+                if (region.columns !== undefined && !(Number.isInteger(region.columns) && region.columns >= 1)) {
+                    accept('error', 'A grid has one or more whole columns.', { node: region, property: 'columns' });
+                }
+                const parts = new Set<string>();
+                for (const part of region.parts) {
+                    if (parts.has(part.kind)) accept('error', `The main region already has ${part.kind === 'tabs' ? 'tabs' : 'a sider'}.`, { node: part, property: 'kind' });
+                    parts.add(part.kind);
+                }
+                // a sider that lists no navigations shows the ones of the nearest sider that does
+                const shown = region.items.length ? region.items : layoutRegions(layout).find(r => r.kind === 'sider' && r.items.length)?.items ?? [];
+                for (const navigation of region.icons ? shown.flatMap(i => i.navigation.ref ?? []) : []) {
+                    for (const item of navigation.items.filter(i => !i.icon)) {
+                        accept('error', `"${item.label}" of navigation ${navigation.name} needs an icon: this sider shows only icons.`, { node: region, property: 'icons' });
+                    }
+                }
+            }
+            return kinds;
+        };
+        once(layout.regions, `Layout "${layout.name}"`);
+        if (layout.parent?.ref && layoutChain(layout.parent.ref).includes(layout)) accept('error', `Layout "${layout.name}" is in itself.`, { node: layout, property: 'parent' });
+        const kinds = new Set(layoutRegions(layout).map(r => r.kind));
+        if (!kinds.has('main')) accept('error', `Layout "${layout.name}" needs a main region, where its pages stand.`, { node: layout, property: 'name' });
+
+        const sizes = new Set<string>();
+        for (const variant of layout.variants) {
+            if (sizes.has(variant.size)) accept('error', `Layout "${layout.name}" already says what changes when ${variant.size}.`, { node: variant, property: 'size' });
+            sizes.add(variant.size);
+            once(variant.regions, `"when ${variant.size}"`);
+            for (const region of variant.regions.filter(r => !kinds.has(r.kind))) {
+                accept('error', `Layout "${layout.name}" has no ${region.kind} to change when ${variant.size}.`, { node: region, property: 'kind' });
+            }
+        }
+
+        const others = this.layouts.get('all', () => this.services.shared.workspace.LangiumDocuments.all
+            .flatMap(d => AstUtils.streamAst(d.parseResult.value)).filter(isLayout).toArray()).filter(l => l !== layout);
+        if (!layout.pages.length) {
+            const first = others.find(l => !l.pages.length && l.$container === layout.$container);
+            if (first) accept('error', `Layout "${first.name}" already arranges every page of this module: name the pages of "${layout.name}" after "for".`, { node: layout, property: 'name' });
+        }
+        layout.pages.forEach((page, index) => {
+            const other = page.ref && others.find(l => l.pages.some(p => p.ref === page.ref));
+            if (other) accept('error', `Page ${page.ref!.name} is already arranged by layout "${other.name}".`, { node: layout, property: 'pages', index });
+        });
+
+        // a page another layout names after `for` is not one of the pages a layout without `for` arranges
+        const arranged = new Set(layoutPages(layout).filter(page => layout.pages.length || !others.some(l => l.pages.some(p => p.ref === page))));
+        const columns = mainColumns(layoutRegions(layout));
+        const placed = new Set<AstNode>();
+        for (const placement of layout.placements) {
+            const page = placement.page.ref;
+            if (!page) continue;
+            if (!arranged.has(page)) accept('error', `Layout "${layout.name}" does not arrange page ${page.name}: name it after "for".`, { node: placement, property: 'page' });
+            if (placed.has(page)) accept('error', `Page ${page.name} is already placed in this layout.`, { node: placement, property: 'page' });
+            placed.add(page);
+            placement.parts.forEach((part, i) => {
+                const kind = page.components[i]?.$type.replace('View', '').toLowerCase();
+                if (!kind) accept('error', `Page ${page.name} has ${page.components.length} components, not ${i + 1}.`, { node: part, property: 'kind' });
+                else if (kind !== part.kind) accept('error', `Component ${i + 1} of page ${page.name} is a ${kind}, not a ${part.kind}.`, { node: part, property: 'kind' });
+                if (!(Number.isInteger(part.span) && part.span >= 1 && part.span <= columns)) {
+                    accept('error', `A part spans 1 to ${columns} columns, the grid of main.`, { node: part, property: 'span' });
+                }
+            });
+        }
+    }
+
+    checkIcon(item: NavItem, accept: ValidationAcceptor): void {
+        const name = item.icon?.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('');
+        if (name !== undefined && !(name in icons)) accept('error', `No Lucide icon "${item.icon}". Names are those of lucide.dev, in lower case with hyphens.`, { node: item, property: 'icon' });
     }
 
     private externalsInUse(): Set<AstNode> {

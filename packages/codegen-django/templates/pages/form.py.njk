@@ -4,4 +4,7 @@ components.append({
     "label": {{ label | dump }},
     "url": "/_actions/{{ app }}/{{ action }}/"{{ ' + str(id) + "/"' if byEntity }},
     "inputs": [{% for input in inputs %}({{ input.name | dump }}, {{ input.title | dump }}){{ ", " if not loop.last }}{% endfor %}],
+{% if span %}
+    "span": {{ span }},
+{% endif %}
 })
