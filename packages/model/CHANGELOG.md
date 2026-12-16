@@ -1,5 +1,14 @@
 # @appling/model
 
+## 0.1.10
+
+### Patch Changes
+
+- Add the layout construct: named areas with a WAI-ARIA role (banner, navigation, main, complementary, contentinfo, search), drawers, modals and tabs, areas in areas, an arrangement in rows, pages and components that open in an area, screen sizes, layouts in layouts and navigation icons, with a Layout view in the inspector and layout code for Django and Ash, which both read the classic frame of a layout.
+
+- Updated dependencies:
+  - @appling/lang@0.5.2
+
 ## 0.1.9
 
 ### Patch Changes

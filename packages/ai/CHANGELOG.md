@@ -1,5 +1,17 @@
 # @appling/ai
 
+## 0.2.7
+
+### Patch Changes
+
+- Teach the appling and appling-reverse skills to frame pages with a layout.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.6
+  - @appling/lang@0.5.2
+  - @appling/model@0.1.10
+  - @appling/viz@0.5.2
+
 ## 0.2.6
 
 ### Patch Changes

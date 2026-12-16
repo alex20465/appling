@@ -30,6 +30,10 @@
   dir: packages/ai
   intents:
     - wicked-falcons-tickle
+"@appling/ai@0.2.7":
+  dir: packages/ai
+  intents:
+    - gentle-cows-cheer
 "@appling/cli@0.2.0":
   dir: packages/cli
   intents:
@@ -51,6 +55,11 @@
   dir: packages/cli
   intents:
     - wet-icons-march
+"@appling/codegen-ash@0.1.10":
+  dir: packages/codegen-ash
+  intents:
+    - fast-planes-invite
+    - wide-snakes-poke
 "@appling/codegen-ash@0.1.2":
   dir: packages/codegen-ash
   intents:
@@ -72,6 +81,11 @@
   intents:
     - cool-spoons-wave
     - great-mangos-think
+"@appling/codegen-django@0.1.10":
+  dir: packages/codegen-django
+  intents:
+    - afraid-carrots-drum
+    - wide-snakes-poke
 "@appling/codegen-django@0.1.2":
   dir: packages/codegen-django
   intents:
@@ -145,6 +159,10 @@
   intents:
     - slow-insects-fetch
     - sour-wombats-kiss
+"@appling/codegen@0.2.6":
+  dir: packages/codegen
+  intents:
+    - wide-snakes-poke
 "@appling/ide@0.1.2":
   dir: packages/ide
   intents:
@@ -189,6 +207,12 @@
   intents:
     - little-lamps-begin
     - lucky-flowers-speak
+"@appling/inspect@0.2.2":
+  dir: packages/inspect
+  intents:
+    - little-boats-collect
+    - real-books-switch
+    - wide-snakes-poke
 "@appling/lang@0.2.0":
   dir: packages/lang
   intents:
@@ -235,6 +259,10 @@
   dir: packages/lang
   intents:
     - sour-wombats-kiss
+"@appling/lang@0.5.2":
+  dir: packages/lang
+  intents:
+    - wide-snakes-poke
 "@appling/model@0.1.1":
   dir: packages/model
   intents:
@@ -242,6 +270,10 @@
     - empty-ducks-flash
     - good-hairs-doubt
     - strong-dragons-do
+"@appling/model@0.1.10":
+  dir: packages/model
+  intents:
+    - wide-snakes-poke
 "@appling/model@0.1.2":
   dir: packages/model
   intents:
@@ -310,6 +342,11 @@
   dir: packages/viz
   intents:
     - little-lamps-begin
+"@appling/viz@0.5.2":
+  dir: packages/viz
+  intents:
+    - real-books-switch
+    - wide-snakes-poke
 appling-vscode@0.2.0:
   dir: packages/vscode
   intents:
@@ -332,3 +369,10 @@ appling-vscode@0.2.1:
     - little-lamps-begin
     - lucky-flowers-speak
     - wicked-falcons-tickle
+appling-vscode@0.2.2:
+  dir: packages/vscode
+  intents:
+    - gentle-cows-cheer
+    - little-boats-collect
+    - real-books-switch
+    - wide-snakes-poke

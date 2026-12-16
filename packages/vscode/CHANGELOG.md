@@ -1,5 +1,17 @@
 # appling-vscode
 
+## 0.2.2
+
+### Patch Changes
+
+- Teach the appling and appling-reverse skills to frame pages with a layout.
+
+- Fix the inspector ignoring its selection when its address has a query, such as ?host=frame in VS Code or a cache buster
+
+- Draw the Screens view as a plain wireframe with the page address above the window, and keep its actor when you visit another view.
+
+- Add the layout construct: named areas with a WAI-ARIA role (banner, navigation, main, complementary, contentinfo, search), drawers, modals and tabs, areas in areas, an arrangement in rows, pages and components that open in an area, screen sizes, layouts in layouts and navigation icons, with a Layout view in the inspector and layout code for Django and Ash, which both read the classic frame of a layout.
+
 ## 0.2.1
 
 ### Patch Changes
