@@ -1,5 +1,11 @@
 # @appling/lang
 
+## 0.5.3
+
+### Patch Changes
+
+- Two declarations of a module may no longer share a name; check reports the clash and asks to rename one.
+
 ## 0.5.2
 
 ### Patch Changes

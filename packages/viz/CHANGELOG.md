@@ -1,5 +1,22 @@
 # @appling/viz
 
+## 0.5.3
+
+### Patch Changes
+
+- Revealing an element on another entry level, from the search or a link, brings it into view instead of fitting the whole pyramid.
+
+- Draw every relevance level by default; a workspace without saved view settings no longer starts at Core.
+
+- Add "layout": { "enabled": false } to appling.config.json: the inspector then has no Layout view and draws screens without a layout, and the MCP server offers no layout page and refuses a model that adds a layout.
+
+- The search matches every word in any order against the name, the qualified name and the kind, so "action order" finds the actions about orders.
+
+- The canvas has a Follow updates checkbox: every declaration a model update adds or changes is selected and brought into view one after another, with a pause between them.
+
+- Updated dependencies:
+  - @appling/model@0.1.11
+
 ## 0.5.2
 
 ### Patch Changes

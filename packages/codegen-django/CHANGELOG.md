@@ -1,5 +1,23 @@
 # @appling/codegen-django
 
+## 0.1.11
+
+### Patch Changes
+
+- A visitor actor beside signed in users matches anyone, a role over bound actors holds by its condition alone, and actor fields read safely for anonymous users.
+
+- Use case policy tests pass optional inputs as None, so the generated test calls the use case with every input.
+
+- Errors of the same name share one class, each invariant writes and marks its own check constraint, and an annotated action keeps its allowed policy test as a task.
+
+- Generated Django code keeps false literals as False and gives an optional value type field null instead of an empty dict.
+
+- Pages pass route parameters to query inputs, type their form inputs, filter queries through references and move the Django admin away from an /admin page.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.7
+  - @appling/model@0.1.11
+
 ## 0.1.10
 
 ### Patch Changes

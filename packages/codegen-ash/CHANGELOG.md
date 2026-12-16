@@ -1,5 +1,19 @@
 # @appling/codegen-ash
 
+## 0.1.11
+
+### Patch Changes
+
+- Entity typed action inputs become :uuid arguments and a set of a relationship writes its <field>_id attribute, so the generated resource compiles.
+
+- A set of a field that holds a list of entities becomes a registry task instead of a change on an attribute the resource does not have.
+
+- Scenario tests pass the given rows' ids to action inputs that name an entity instead of staying skipped.
+
+- Updated dependencies:
+  - @appling/codegen@0.2.7
+  - @appling/model@0.1.11
+
 ## 0.1.10
 
 ### Patch Changes

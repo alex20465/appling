@@ -34,6 +34,11 @@
   dir: packages/ai
   intents:
     - gentle-cows-cheer
+"@appling/ai@0.2.8":
+  dir: packages/ai
+  intents:
+    - bright-goats-join
+    - hungry-ducks-pump
 "@appling/cli@0.2.0":
   dir: packages/cli
   intents:
@@ -60,6 +65,12 @@
   intents:
     - fast-planes-invite
     - wide-snakes-poke
+"@appling/codegen-ash@0.1.11":
+  dir: packages/codegen-ash
+  intents:
+    - angry-poets-visit
+    - tiny-pots-drop
+    - young-bees-doubt
 "@appling/codegen-ash@0.1.2":
   dir: packages/codegen-ash
   intents:
@@ -86,6 +97,14 @@
   intents:
     - afraid-carrots-drum
     - wide-snakes-poke
+"@appling/codegen-django@0.1.11":
+  dir: packages/codegen-django
+  intents:
+    - bright-rats-fly
+    - eager-rocks-learn
+    - shaggy-plums-fix
+    - strong-mugs-work
+    - wild-birds-brush
 "@appling/codegen-django@0.1.2":
   dir: packages/codegen-django
   intents:
@@ -163,6 +182,11 @@
   dir: packages/codegen
   intents:
     - wide-snakes-poke
+"@appling/codegen@0.2.7":
+  dir: packages/codegen
+  intents:
+    - heavy-mice-open
+    - hungry-ducks-pump
 "@appling/ide@0.1.2":
   dir: packages/ide
   intents:
@@ -213,6 +237,10 @@
     - little-boats-collect
     - real-books-switch
     - wide-snakes-poke
+"@appling/inspect@0.2.3":
+  dir: packages/inspect
+  intents:
+    - hungry-ducks-pump
 "@appling/lang@0.2.0":
   dir: packages/lang
   intents:
@@ -263,6 +291,10 @@
   dir: packages/lang
   intents:
     - wide-snakes-poke
+"@appling/lang@0.5.3":
+  dir: packages/lang
+  intents:
+    - old-geese-tap
 "@appling/model@0.1.1":
   dir: packages/model
   intents:
@@ -274,6 +306,10 @@
   dir: packages/model
   intents:
     - wide-snakes-poke
+"@appling/model@0.1.11":
+  dir: packages/model
+  intents:
+    - dry-cats-sit
 "@appling/model@0.1.2":
   dir: packages/model
   intents:
@@ -347,6 +383,14 @@
   intents:
     - real-books-switch
     - wide-snakes-poke
+"@appling/viz@0.5.3":
+  dir: packages/viz
+  intents:
+    - dry-doors-travel
+    - dry-kings-explode
+    - hungry-ducks-pump
+    - pretty-fireants-move
+    - proud-insects-flash
 appling-vscode@0.2.0:
   dir: packages/vscode
   intents:
@@ -376,3 +420,16 @@ appling-vscode@0.2.2:
     - little-boats-collect
     - real-books-switch
     - wide-snakes-poke
+appling-vscode@0.2.3:
+  dir: packages/vscode
+  intents:
+    - bright-goats-join
+    - dry-cats-sit
+    - dry-doors-travel
+    - dry-kings-explode
+    - eager-geckos-complain
+    - heavy-mice-open
+    - hungry-ducks-pump
+    - old-geese-tap
+    - pretty-fireants-move
+    - proud-insects-flash

@@ -1,5 +1,18 @@
 # @appling/ide
 
+## 0.2.3
+
+### Patch Changes
+
+- Add "layout": { "enabled": false } to appling.config.json: the inspector then has no Layout view and draws screens without a layout, and the MCP server offers no layout page and refuses a model that adds a layout.
+
+- Updated dependencies:
+  - @appling/ai@0.2.8
+  - @appling/codegen@0.2.7
+  - @appling/lang@0.5.3
+  - @appling/model@0.1.11
+  - @appling/viz@0.5.3
+
 ## 0.2.2
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @appling/codegen
 
+## 0.2.7
+
+### Patch Changes
+
+- Generation marks whole declarations even when the code before them ends in the same line, writes no marker above a closing line, and skips empty modules.
+
+- Add "layout": { "enabled": false } to appling.config.json: the inspector then has no Layout view and draws screens without a layout, and the MCP server offers no layout page and refuses a model that adds a layout.
+
+- Updated dependencies:
+  - @appling/lang@0.5.3
+  - @appling/model@0.1.11
+
 ## 0.2.6
 
 ### Patch Changes

@@ -1,5 +1,29 @@
 # appling-vscode
 
+## 0.2.3
+
+### Patch Changes
+
+- The appling skill follows a default flow after a design or a change, proposing generation, the registry tasks, a UI stack per target and a browser test, unless the project defines its own flow.
+
+- Markers accept invariant names with quoted labels and HTML templates, edit adds an error to an action and sets a role condition, and empty modules get no implementation state.
+
+- Revealing an element on another entry level, from the search or a link, brings it into view instead of fitting the whole pyramid.
+
+- Draw every relevance level by default; a workspace without saved view settings no longer starts at Core.
+
+- Go to Definition on a marker follows invariant names with quoted labels.
+
+- Generation marks whole declarations even when the code before them ends in the same line, writes no marker above a closing line, and skips empty modules.
+
+- Add "layout": { "enabled": false } to appling.config.json: the inspector then has no Layout view and draws screens without a layout, and the MCP server offers no layout page and refuses a model that adds a layout.
+
+- Two declarations of a module may no longer share a name; check reports the clash and asks to rename one.
+
+- The search matches every word in any order against the name, the qualified name and the kind, so "action order" finds the actions about orders.
+
+- The canvas has a Follow updates checkbox: every declaration a model update adds or changes is selected and brought into view one after another, with a pause between them.
+
 ## 0.2.2
 
 ### Patch Changes
