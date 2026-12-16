@@ -100,9 +100,10 @@ Format with `vim.lsp.buf.format()`, rename with `vim.lsp.buf.rename()`, and hove
 
 The Appling extension for VS Code bundles the language server and a TextMate grammar generated from the Appling grammar, so it needs no global install. It starts when the workspace contains a `.appling` file or an `appling.config.json` or an `.appling` file is opened, and loads every model file in the workspace folders. It also brings the read only [inspector](inspect.md) into a tab per project: see [VS Code](vscode.md). Build and install it from the repository (the build also writes `out/appling.vsix`):
 
+Install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Appling.appling-vscode), or build it from the repository as the [VS Code page](vscode.md#install) describes:
+
 ```sh
-pnpm --filter "appling-vscode..." build
-code --install-extension packages/vscode/out/appling.vsix
+code --install-extension Appling.appling-vscode
 ```
 
 Turn on `editor.formatOnSave` for `[appling]` to keep files canonical.

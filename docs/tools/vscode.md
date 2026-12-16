@@ -7,7 +7,13 @@ The Appling extension for VS Code brings the read only [inspector](inspect.md) i
 
 ## Install
 
-Build the extension from the repository and install the file it writes:
+Install **Appling** from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Appling.appling-vscode): search for `Appling` in the Extensions view, or run:
+
+```sh
+code --install-extension Appling.appling-vscode
+```
+
+To work on the extension itself, build it from the repository and install the file it writes:
 
 ```sh
 pnpm --filter "appling-vscode..." build
