@@ -12,6 +12,12 @@ export function attributeType(type: TypeData, context: MapContext, asCode = fals
     return typeModule(context.node(type.decl!)!, context);
 }
 
+/** The Ash type of an action argument; an input that names a record of an entity takes its id. */
+export function argumentType(type: TypeData, context: MapContext): string {
+    const base = type.decl && context.node(type.decl)?.kind === 'Entity' ? ':uuid' : attributeType(type, context, true);
+    return type.many ? `{:array, ${base}}` : base;
+}
+
 export function relationTarget(field: GraphNode, context: MapContext): GraphNode | undefined {
     const decl = (field.data.type as TypeData | undefined)?.decl;
     const target = decl ? context.node(decl) : undefined;

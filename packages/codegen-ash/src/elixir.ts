@@ -71,7 +71,7 @@ function isRecordField(target: GraphNode, node: Lookup): boolean {
  * `buyer.company_id`, `actor.account` `^actor(:account_id)`, `actor` `^actor(:id)`, `this` `id`, `tenant` `^tenant()`
  * and `null` `nil`. Undefined for anything that is not a record.
  */
-function referenceId(expr: ExprData, node: Lookup): string | undefined {
+export function referenceId(expr: ExprData, node: Lookup): string | undefined {
     if (expr.$type === 'NullExpr') return 'nil';
     if (isActor(expr)) return '^actor(:id)';
     if (expr.$type === 'NameExpr' && !expr.call) {

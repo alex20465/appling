@@ -1,7 +1,7 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { ashExpr, descriptionOf, lastOf } from './elixir.js';
-import { attributeType, children, fileOf, patch, sectionLines, snake, task, TYPES } from './naming.js';
+import { argumentType, children, fileOf, patch, sectionLines, snake, task, TYPES } from './naming.js';
 import { addToSection } from './resource.js';
 
 /** A query becomes a read action of its entity's resource with its inputs as arguments, filter, sort and pagination. */
@@ -20,12 +20,6 @@ export function querySteps(query: GraphNode, context: MapContext): Step[] {
         pageSize: query.data.pageSize
     });
     return [patch(fileOf(entity, context), existing => addToSection(existing, 'actions', lines)), ...tasks];
-}
-
-/** The Ash type of a read action argument; an input that names a record of an entity takes its id. */
-function argumentType(type: TypeData, context: MapContext): string {
-    const base = type.decl && context.node(type.decl)?.kind === 'Entity' ? ':uuid' : attributeType(type, context, true);
-    return type.many ? `{:array, ${base}}` : base;
 }
 
 /** Computed projection fields become calculations on the source resource; plain fields are its attributes already. */

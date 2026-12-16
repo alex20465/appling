@@ -575,6 +575,40 @@ test('query inputs become read action arguments, taken from the route and the pa
     expect(Object.fromEntries(result.entries.map(e => [e.qn, e]))['shop.OrdersOf'].missing).toEqual([]);
 });
 
+test('action inputs that name an entity take its id, and set on a relationship writes its id attribute', async () => {
+    const result = await planFor({
+        'shop.appling': `module shop {
+            entity TaskList { name: String }
+            entity Task {
+                list: TaskList?
+                title: String
+            }
+            action MoveTask on Task {
+                input {
+                    to: TaskList?
+                    owner: TaskList
+                    others: TaskList[]
+                }
+                effect { set list = to }
+            }
+            action Detach on Task {
+                effect { set list = null }
+            }
+        }`
+    });
+    const text = result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === 'lib/shop/shop/task.ex' ? step.write(current) : current, 'defmodule Shop.Shop.Task do\n  use Ash.Resource\nend\n')!;
+    expect(text).toContain([
+        '      argument :to, :uuid, allow_nil?: true',
+        '      argument :owner, :uuid, allow_nil?: false',
+        '      argument :others, {:array, :uuid}, allow_nil?: false'
+    ].join('\n'));
+    expect(text).toContain('change atomic_update(:list_id, expr(^arg(:to)))');
+    expect(text).toContain('change set_attribute(:list_id, nil)');
+    const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
+    expect(entries['shop.MoveTask'].missing).toEqual([]);
+    expect(entries['shop.Detach'].missing).toEqual([]);
+});
+
 test('scenarios become ExUnit tests that seed the given rows, run the action as the actor and assert the outcome', async () => {
     const result = await planFor({
         'shop.appling': `module shop {

@@ -108,7 +108,7 @@ Modules are named `<App>.<Module>`, with nested modules as `<App>.<A>.<B>`; a ty
 
 ### Actions
 
-An action on an entity becomes an update action of its resource with `require_atomic? false`; one that deletes its own record (`delete self`) without a transition becomes a destroy action. Its inputs become `argument`s. Preconditions and guards become `validate` lines when they translate to builtin validations. `set` effects become `set_attribute` for constants and `now`, or `atomic_update` with an expression. A transition of the state machine adds `change transition_state(:<state>)`.
+An action on an entity becomes an update action of its resource with `require_atomic? false`; one that deletes its own record (`delete self`) without a transition becomes a destroy action. Its inputs become `argument`s (the id for an entity, `{:array, :uuid}` for a list of them). Preconditions and guards become `validate` lines when they translate to builtin validations. `set` effects become `set_attribute` for constants and `now`, or `atomic_update` with an expression; a `set` of a relationship writes its `<field>_id` attribute with the id of the record (`set list = to` becomes `atomic_update(:list_id, expr(^arg(:to)))`). A transition of the state machine adds `change transition_state(:<state>)`.
 
 ### State machines
 

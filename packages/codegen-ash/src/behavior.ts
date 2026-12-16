@@ -1,11 +1,11 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
-import { ashExpr, constant, lastOf, parentOf, validation } from './elixir.js';
+import { ashExpr, constant, lastOf, parentOf, referenceId, validation } from './elixir.js';
 import { addAuthorizer, addExtension, addToSection, prependToSection } from './resource.js';
 import { enforced } from './roles.js';
 import { coveredByScenario } from './scenario-tests.js';
 import { preconditionTests } from './model-tests.js';
-import { attributeType, children, fileOf, patch, sectionLines, snake, storedAttributes, task, typeModule } from './naming.js';
+import { argumentType, children, fileOf, patch, relationTarget, sectionLines, snake, storedAttributes, task, typeModule } from './naming.js';
 
 /**
  * An action on an entity becomes an update action of its resource: arguments, precondition validations, changes and
@@ -19,7 +19,7 @@ export function actionSteps(action: GraphNode, context: MapContext): Step[] {
     const destroy = !transitions.length && children(action, context).find(c => c.kind === 'DeleteEffect' && c.data.self);
     const args = children(action, context, 'Param').map(input => {
         const type = input.data.type as TypeData;
-        return { name: lastOf(input.qn), type: type.many ? `{:array, ${attributeType(type, context, true)}}` : attributeType(type, context, true), optional: type.optional };
+        return { name: lastOf(input.qn), type: argumentType(type, context), optional: type.optional };
     });
     const validations: { rule: string, message: string }[] = [];
     const stored = storedAttributes(entity, context);
@@ -55,12 +55,15 @@ export function actionSteps(action: GraphNode, context: MapContext): Step[] {
 
 export function effectChange(effect: GraphNode, context: MapContext): string | undefined {
     if (effect.kind !== 'SetEffect') return undefined;
-    const field = lastOf(effect.data.field as string);
+    const target = context.node(effect.data.field as string);
+    // A belongs_to relationship is written through its source attribute, with the id of the record.
+    const relation = target && relationTarget(target, context) && !(target.data.type as TypeData).many;
+    const field = `${lastOf(effect.data.field as string)}${relation ? '_id' : ''}`;
     const value = effect.data.value as ExprData;
     if (value.$type === 'NameExpr' && value.name === 'now' && !value.target) return `set_attribute(:${field}, &DateTime.utc_now/0)`;
     const literal = constant(value, context.node);
     if (literal !== undefined) return `set_attribute(:${field}, ${literal})`;
-    const expression = ashExpr(value, context.node);
+    const expression = relation ? referenceId(value, context.node) : ashExpr(value, context.node);
     return expression && `atomic_update(:${field}, expr(${expression}))`;
 }
 
