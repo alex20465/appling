@@ -1,4 +1,6 @@
 /** The sounds of the canvas: short soft sine plucks on a pentatonic scale, so any run of them is in tune. No audio files. */
+import { storedFlag, storeFlag } from './stored.js';
+
 export type Sound = 'unfold' | 'fold' | 'added' | 'changed';
 
 const KEY = 'appling.canvas.sound';
@@ -6,17 +8,11 @@ const SCALE = [0, 2, 4, 7, 9];
 let context: AudioContext | undefined;
 
 export function soundOn(): boolean {
-    try {
-        return localStorage.getItem(KEY) !== 'off';
-    } catch {
-        return true;
-    }
+    return storedFlag(KEY, true);
 }
 
 export function setSound(on: boolean): void {
-    try {
-        localStorage.setItem(KEY, on ? 'on' : 'off');
-    } catch { /* a host without storage keeps the choice for this page only */ }
+    storeFlag(KEY, on);
 }
 
 /** One note `step` steps up the scale from middle C, `at` seconds from now, sliding in from `glide` times its pitch. */

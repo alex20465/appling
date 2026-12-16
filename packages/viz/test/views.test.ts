@@ -6,7 +6,7 @@ import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, factOf, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, offered, peers, policyText, processView, regionsOf, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, useCaseDiagram, viewFor,
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, factOf, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, offered, peers, policyText, processView, regionsOf, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram, viewFor,
     type Card, type Flow, type TreeNode
 } from '../src/views.js';
 
@@ -195,6 +195,13 @@ test('the search finds every element by its name, and its settings draw what it 
     expect(found('placed_at')).toContain('sales.Order.placed_at');
     expect(found('sales.order.')).toContain('sales.Order.placed_at');
     expect(search(index, 'a', 5)).toHaveLength(5);
+    // every term matches the name, the qualified name or the kind, in any order
+    expect(found('action order')[0]).toBe('sales.PlaceOrder');
+    expect(found('order action')).toEqual(found('action order'));
+    expect(search(index, 'action order').every(n => n.kind === 'Action')).toBe(true);
+    expect(found('entity order')[0]).toBe('sales.Order');
+    expect(search(index, 'usecase', 50).map(n => n.kind)).toContain('UseCase');
+    expect(found('action nothingnamedso')).toEqual([]);
     // declaring lines that are no elements are found by their sub-anchor address
     expect(index.graph.anchors!.length).toBeGreaterThan(0);
     const anchor = index.graph.anchors![0];
@@ -398,6 +405,8 @@ test('a new model pulses the elements it added or changed inside', async () => {
     const after = await indexOf({ 'm.appling': 'module m {\n  entity A {\n    renamed: String\n  }\n  entity B {\n    y: String\n  }\n  entity C {\n    z: String\n  }\n}' });
     expect(Object.fromEntries(modelPulse(before, after, ['m', 'm.A', 'm.B', 'm.C', 'm.A']))).toEqual({ m: 'changed', 'm.A': 'changed', 'm.C': 'added' });
     expect(modelPulse(after, after, ['m', 'm.A']).size).toBe(0);
+    // Following updates visits the changed and added declarations in model order, never the module or a member.
+    expect(updatedDeclarations(before, after)).toEqual(['m.A', 'm.C']);
 });
 
 test('new nodes sprout generation by generation, siblings one after another', async () => {

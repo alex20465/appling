@@ -329,26 +329,57 @@ export interface Found {
     parent?: string;
 }
 
-/**
- * The elements and declaring lines whose name or qualified name contains the text, the best first: the name itself,
- * a name that starts with it, a name that contains it, then a qualified name that does; among equals a declaration
- * before its members, then the most relevant.
- */
-export function search(index: GraphIndex, text: string, limit = 12): Found[] {
-    const query = text.trim().toLowerCase();
-    if (!query) return [];
-    const match = ({ qn, name }: Found) => {
-        const local = name.toLowerCase();
-        return local === query ? 0 : local.startsWith(query) ? 1 : local.includes(query) ? 2 : qn.toLowerCase().includes(query) ? 3 : undefined;
-    };
+/** An element or declaring line of the search with the texts a term matches, in lower case: its name, qualified name and the words of its kind. */
+interface Searchable {
+    found: Found;
+    name: string;
+    qn: string;
+    kind: string[];
+}
+
+const searchables = new WeakMap<GraphIndex, Searchable[]>();
+
+/** The search index of a model, built on its first search. */
+function searchIndex(index: GraphIndex): Searchable[] {
+    let list = searchables.get(index);
+    if (list) return list;
     const all: Found[] = [
         ...index.graph.nodes.map(n => ({ qn: n.qn, kind: n.kind, name: localName(n.qn, index), parent: index.parent(n.qn) })),
         ...(index.graph.anchors ?? []).map(a => ({ qn: a.address, kind: a.kind, name: a.address.slice(a.owner.length + 1), parent: a.owner }))
     ];
+    list = all.map(found => ({ found, name: found.name.toLowerCase(), qn: found.qn.toLowerCase(), kind: [found.kind.toLowerCase(), ...kindLabel(found.kind).split(' ')] }));
+    searchables.set(index, list);
+    return list;
+}
+
+/** How well one term matches: the name itself, a name that starts with it, contains it, a qualified name that contains it, then a word of the kind that starts with it. */
+function termRank(item: Searchable, term: string): number | undefined {
+    if (item.name === term) return 0;
+    if (item.name.startsWith(term)) return 1;
+    if (item.name.includes(term)) return 2;
+    if (item.qn.includes(term)) return 3;
+    return item.kind.some(word => word.startsWith(term)) ? 4 : undefined;
+}
+
+/**
+ * The elements and declaring lines that every term of the text matches, in any order, such as `action order`: the
+ * best first by the sum of `termRank`; among equals a declaration before its members, then the most relevant.
+ */
+export function search(index: GraphIndex, text: string, limit = 12): Found[] {
+    const terms = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return [];
     const depth = (found: Found) => index.lineage(found.parent ?? '').length;
     const relevance = (found: Found) => index.relevanceOf(index.nodes.has(found.qn) ? found.qn : found.parent!);
-    return all
-        .flatMap(found => { const rank = match(found); return rank === undefined ? [] : [{ found, rank }]; })
+    return searchIndex(index)
+        .flatMap(item => {
+            let rank = 0;
+            for (const term of terms) {
+                const r = termRank(item, term);
+                if (r === undefined) return [];
+                rank += r;
+            }
+            return [{ found: item.found, rank }];
+        })
         .sort((a, b) => a.rank - b.rank || depth(a.found) - depth(b.found) || relevance(b.found) - relevance(a.found) || a.found.qn.localeCompare(b.found.qn))
         .slice(0, limit)
         .map(({ found }) => found);
@@ -483,6 +514,12 @@ export function modelPulse(before: GraphIndex, after: GraphIndex, qns: Iterable<
         else if (reading(before, qn) !== reading(after, qn)) pulse.set(qn, 'changed');
     }
     return pulse;
+}
+
+/** The declarations of the pyramid a new model added or changed, in the order of the model, for the canvas to visit one after another. */
+export function updatedDeclarations(before: GraphIndex, after: GraphIndex): string[] {
+    const declarations = after.graph.nodes.filter(n => levelOf(n.kind) && after.declaration(n.qn) === n.qn);
+    return [...modelPulse(before, after, declarations.map(n => n.qn)).keys()];
 }
 
 export type ChangeMark = 'added' | 'changed' | 'removed';

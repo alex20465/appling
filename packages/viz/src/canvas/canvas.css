@@ -144,6 +144,11 @@
 .tool-group button[aria-pressed="true"], .tool-group button[data-popup-open] { background: color-mix(in srgb, var(--appling-leaf) 18%, transparent); color: var(--appling-leaf); }
 .tool-group button.filtered { background: color-mix(in srgb, var(--appling-rust) 22%, transparent); color: var(--appling-rust); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--appling-rust) 55%, transparent); }
 .tool-group button .count { min-width: 16px; padding: 0 5px; border-radius: 999px; background: var(--appling-rust); color: var(--appling-surface); font: 700 10px/16px var(--appling-font-mono); letter-spacing: 0; }
+.tool-group.follow { gap: 7px; height: 28px; padding: 3px 11px 3px 9px; color: var(--appling-ink-soft); letter-spacing: 0.04em; cursor: pointer; }
+.tool-group.follow:hover { color: var(--appling-ink); }
+.tool-group .check { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; padding: 0; border: 1px solid var(--appling-line-strong); border-radius: 4px; background: none; color: var(--appling-surface); cursor: pointer; }
+.tool-group .check[data-checked] { border-color: var(--appling-leaf); background: var(--appling-leaf); }
+.tool-group .check:focus-visible { outline: 2px solid var(--appling-leaf); outline-offset: 2px; }
 .tool-group .zoom { min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
 .tree-filter { width: 400px; max-width: calc(100vw - 24px); display: grid; gap: 8px; padding: 10px; border: 1px solid var(--appling-line-strong); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 10px 28px var(--appling-shadow); font-family: var(--appling-font-sans); }
 .tree-filter > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

@@ -3,9 +3,10 @@ import { FRAME, ROW, bandsOf, layoutTree, type Placed } from '../layout.js';
 import { relevanceLevel } from '@appling/model/relevance';
 import type { Bubble } from '../protocol.js';
 import type { ImplementationState } from '@appling/model/implementation';
-import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, plural, levelId, peers, revealPath, sideId, trailOf, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
+import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, plural, levelId, peers, revealPath, revealSettings, sideId, trailOf, updatedDeclarations, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
 import { BubbleView, LooseBubbles, memberOf, type BubbleStep } from './Bubble.js';
 import { iconFor, iconOf, type Icon } from '../icons.js';
+import { Checkbox } from '@base-ui/react/checkbox';
 import { Popover } from '@base-ui/react/popover';
 import { Switch } from '@base-ui/react/switch';
 import { Toggle } from '@base-ui/react/toggle';
@@ -14,6 +15,7 @@ import { Glyph } from './Glyph.js';
 import { Tip } from './Tip.js';
 import { joins, pathOf, sproutDelays, traces } from './plant.js';
 import { play, setSound, soundOn } from './sound.js';
+import { storedFlag, storeFlag } from './stored.js';
 
 interface CanvasProps {
     index: GraphIndex;
@@ -101,6 +103,12 @@ const STILL = 150;
 /** How long the camera rests before the drawing follows it; until then the compositor moves the drawn picture. */
 const SETTLE = 150;
 
+/** While updates are followed, how long the canvas stays on one updated declaration before it moves to the next. */
+const VISIT = 1600;
+const FOLLOW_KEY = 'appling.canvas.follow';
+/** The zoom a visited declaration is framed at, close enough to read its chip at a glance. */
+const CLOSE = 1.5;
+
 /** How long a folded node takes to shrink back into the node it hangs from (`.leaving` in canvas.css). */
 const FOLD = 380;
 
@@ -183,7 +191,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const [trail, setTrail] = useState(start.trail);
     const [fitting, setFitting] = useState(true);
     /** The node whose children just grew, to bring into view once they are placed. */
-    const [follow, setFollow] = useState(start.last ? { id: start.last } : undefined);
+    const [follow, setFollow] = useState<{ id: string, close?: boolean } | undefined>(start.last ? { id: start.last } : undefined);
 
     const hidden = settings.hidden ?? [];
     /** How many filters hold something back: the hidden kinds and a relevance below everything. */
@@ -226,6 +234,13 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const [ripples, setRipples] = useState<Ripple[]>([]);
     const wave = (waves: Omit<Ripple, 'key'>[]) => setRipples(now => [...now, ...waves.map((w, i) => ({ ...w, key: (now.at(-1)?.key ?? 0) + 1 + i }))].slice(-12));
     const [sound, setSoundOn] = useState(soundOn);
+    /** Whether the canvas selects what a model update added or changed, one declaration after another (`visits`, every `VISIT` ms). */
+    const [following, setFollowing] = useState(() => storedFlag(FOLLOW_KEY, false));
+    const visits = useRef<string[]>([]);
+    /** The declaration the last visit selected, which the camera frames close enough to read. */
+    const visited = useRef<string>(undefined);
+    const visiting = useRef<ReturnType<typeof setTimeout>>(undefined);
+    useEffect(() => () => clearTimeout(visiting.current), []);
 
     /** A new model sends a wave from every drawn element it added or changed, with one soft sound for all. */
     const known = useRef(index);
@@ -233,6 +248,10 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         const before = known.current;
         known.current = index;
         if (before === index) return;
+        if (following) {
+            visits.current.push(...updatedDeclarations(before, index).filter(qn => !visits.current.includes(qn)));
+            if (!visiting.current) visit();
+        }
         const pulse = modelPulse(before, index, placed.flatMap(p => p.node.qn ? [p.node.qn] : []));
         if (!pulse.size) return;
         wave(placed.flatMap(p => pulse.has(p.node.qn!) ? [{ id: p.node.id, kind: pulse.get(p.node.qn!)! }] : []));
@@ -272,7 +291,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         setUnfolded(next);
         if (found) {
             setCurrent(found.id);
-            setFollow({ id: found.id });
+            setFollow({ id: found.id, close: visited.current === chosen });
         }
     }, [selected, settings.lens, settings.relevance, settings.hidden]);
 
@@ -314,10 +333,12 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
      * After a node grew or folded, keep it and its children in view: pan to them, and zoom out only when they do not fit.
      */
     useEffect(() => {
+        // a follow set while the tree changes waits for the layout that places its node
         const node = follow && byId.get(follow.id);
         const element = box.current;
-        setFollow(undefined);
         if (!node || !element) return;
+        setFollow(undefined);
+        if (follow.close) return frame([node], CLOSE);
         const group = [node, ...placed.filter(p => p.parent === node)];
         const inside = group.every(p => {
             const [x, y] = [camera.x + p.x * camera.k, camera.y + p.y * camera.k];
@@ -386,9 +407,33 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         play(kind, { count: choice.count, depth: node.id.split('/').length - 1, gesture: true });
     };
 
+    /** Selects the next updated declaration that still exists, drawn where it is or revealed like a search finds it, then waits before the one after. */
+    const visit = () => {
+        let qn = visits.current.shift();
+        while (qn && !index.nodes.has(qn)) qn = visits.current.shift();
+        visiting.current = qn ? setTimeout(() => handlers.current.visit(), VISIT) : undefined;
+        visited.current = qn;
+        if (!qn) return;
+        const shown = drawn.get(qn);
+        const reveal = revealSettings(index, settings, qn);
+        if (shown) {
+            setCurrent(shown.node.id);
+            setFollow({ id: shown.node.id, close: true });
+        } else if (reveal.lens !== settings.lens || reveal.relevance !== settings.relevance || reveal.hidden !== settings.hidden) onSettings(reveal);
+        onSelect(qn);
+    };
+
+    const followUpdates = (on: boolean) => {
+        storeFlag(FOLLOW_KEY, on);
+        setFollowing(on);
+        visits.current = [];
+        clearTimeout(visiting.current);
+        visiting.current = undefined;
+    };
+
     // the scene is drawn once per change of the tree or the marks, never per frame of the camera: its handlers read the latest state through a ref
-    const handlers = useRef({ press, grow });
-    handlers.current = { press, grow };
+    const handlers = useRef({ press, grow, visit });
+    handlers.current = { press, grow, visit };
     const onPress = useCallback((node: TreeNode) => handlers.current.press(node), []);
     const onGrow = useCallback((node: TreeNode, side: Side, level: number) => handlers.current.grow(node, side, level), []);
 
@@ -523,6 +568,12 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                     <Tip text="Zoom in"><button onClick={() => zoom(1.25)} aria-label="Zoom in"><Glyph name="plus" /></button></Tip>
                     <Tip text="Fit everything into view"><button onClick={fit} aria-label="Fit"><Glyph name="maximize" /></button></Tip>
                 </div>
+                <Tip text="Select what an update adds or changes, one declaration after another">
+                    <label className="tool-group follow">
+                        <Checkbox.Root className="check" checked={following} onCheckedChange={followUpdates}><Checkbox.Indicator><Glyph name="check" size={12} /></Checkbox.Indicator></Checkbox.Root>
+                        Follow updates
+                    </label>
+                </Tip>
                 <div className="tool-group">
                     {buttons.map(b => <Toggle key={b.label} className="labelled" pressed={!!b.pressed} onPressedChange={b.run}>{b.icon && <Glyph name={b.icon} />}{b.label}</Toggle>)}
                     <Panel tip="Filter by relevance and kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
