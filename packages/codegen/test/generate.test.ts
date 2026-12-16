@@ -48,6 +48,9 @@ test('the lines a step added are found again after later steps moved them', () =
     expect(mainRun(addedRuns('h\nx\n', 'H\nx\nclass A:\n    a: Int\n'))).toEqual(['class A:', '    a: Int']);
     expect(addedRuns(undefined, 'a\nb')).toEqual([['a', 'b']]);
     expect(addedRuns('same', 'same')).toEqual([]);
+    // a function appended after one that ends in the same line is added whole, not from that line on
+    const one = 'def a():\n    x = 1\n    save()\n';
+    expect(mainRun(addedRuns(`import a\n${one}`, `import a, b\n${one}\n\ndef b():\n    y = 2\n    save()\n`))).toEqual(['def b():', '    y = 2', '    save()']);
 });
 
 test('a first generation creates the project, marks the code it wrote for each element and records the fingerprints', async () => {

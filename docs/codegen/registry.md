@@ -23,7 +23,7 @@ Generation never leaves placeholders in the code. Work the generator cannot tran
 |---|---|
 | `extension` | The extension that generated the project |
 | `test` | The command that runs the project's tests, from its root |
-| `entries` | One entry per graph node, keyed by qualified name, in plan order (modules, then layer by layer) |
+| `entries` | One entry per graph node, keyed by qualified name, in plan order (modules, then layer by layer); an empty module, such as the starter module of a new project, has nothing to generate and no entry |
 
 ## Entries
 

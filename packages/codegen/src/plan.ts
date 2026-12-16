@@ -1,5 +1,5 @@
 import { annotationOf } from '@appling/lang/layers';
-import { fingerprints, type Graph, type GraphNode } from '@appling/model';
+import { emptyModules, fingerprints, type Graph, type GraphNode } from '@appling/model';
 import type { CodegenExtension, MapContext, Step } from './contract.js';
 import { templateRenderer, type Render } from './templates.js';
 
@@ -51,7 +51,9 @@ const RANK: Record<string, number> = { domain: 1, cross: 2, behavior: 3, applica
 /** Asks the extension for the steps of every node, in dependency order: modules, domain, behavior, application, interfaces, experience. `root` is the project folder that holds the template overrides. */
 export function plan(graph: Graph, extension: CodegenExtension, name: string, options: Record<string, unknown> = {}, root = '.'): Plan {
     const context = mapContext(graph, name, options, templateRenderer(root, extension, options));
-    const ordered = graph.nodes.map((node, index) => ({ node, index }))
+    // an empty module, such as the starter module of a new project, has nothing to generate
+    const empty = emptyModules(graph);
+    const ordered = graph.nodes.filter(node => !empty.has(node.qn)).map((node, index) => ({ node, index }))
         .sort((a, b) => rank(a.node) - rank(b.node) || a.index - b.index)
         .map(({ node }) => node);
     const steps: PlannedStep[] = (extension.setup?.(context) ?? []).map(step => ({ node: PROJECT, step }));

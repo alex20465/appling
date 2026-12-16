@@ -20,6 +20,8 @@ export interface WrittenRange {
 /**
  * The runs of lines `after` adds to `before`, by a longest common subsequence of lines. Files the generators write are
  * small enough for the quadratic table; past `limit` lines on both sides it falls back to the common prefix and suffix.
+ * A run that could start one line earlier or later just as well (code appended after a function ending in the same line)
+ * stands where its first line that is not blank is the least indented, so it holds whole declarations.
  */
 export function addedRuns(before: string | undefined, after: string, limit = 4000): string[][] {
     const [a, b] = [before === undefined ? [] : before.split('\n'), after.split('\n')];
@@ -29,25 +31,42 @@ export function addedRuns(before: string | undefined, after: string, limit = 400
     while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
     const [x, y] = [a.slice(head, a.length - tail), b.slice(head, b.length - tail)];
     if (!y.length) return [];
-    if (!x.length || x.length * y.length > limit * limit) return [y];
+    if (!x.length || x.length * y.length > limit * limit) return [slid([[head, head + y.length]], b)[0]];
     const table = Array.from({ length: x.length + 1 }, () => new Uint32Array(y.length + 1));
     for (let i = x.length - 1; i >= 0; i--) {
         for (let j = y.length - 1; j >= 0; j--) table[i][j] = x[i] === y[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
     }
-    const runs: string[][] = [];
-    let run: string[] = [];
+    const runs: [number, number][] = [];
     let [i, j] = [0, 0];
     while (j < y.length) {
         if (i < x.length && x[i] === y[j]) {
-            if (run.length) runs.push(run);
-            run = [];
             i++;
             j++;
         } else if (i < x.length && table[i + 1][j] >= table[i][j + 1]) i++;
-        else run.push(y[j++]);
+        else {
+            const last = runs.at(-1);
+            if (last && last[1] === head + j) last[1]++;
+            else runs.push([head + j, head + j + 1]);
+            j++;
+        }
     }
-    if (run.length) runs.push(run);
-    return runs;
+    return slid(runs, b);
+}
+
+/** The runs (line ranges of `lines`, in order) each moved to its best place among the equal ones, as lines. */
+function slid(runs: [number, number][], lines: string[]): string[][] {
+    const indent = (start: number, end: number) => {
+        const line = lines.slice(start, end).find(l => l.trim());
+        return line === undefined ? Infinity : /^\s*/.exec(line)![0].length;
+    };
+    return runs.map(([start, end], k) => {
+        const [low, high] = [k ? runs[k - 1][1] + 1 : 0, k + 1 < runs.length ? runs[k + 1][0] - 1 : lines.length];
+        while (start - 1 >= low && lines[start - 1] === lines[end - 1]) [start, end] = [start - 1, end - 1];
+        let best = start;
+        for (let s = start, e = end; e < high && lines[s] === lines[e]; s++, e++) if (indent(s + 1, e + 1) < indent(best, best + end - start)) best = s + 1;
+        runs[k] = [best, best + end - start];
+        return lines.slice(best, best + end - start);
+    });
 }
 
 /** Lines that import rather than declare, which later steps rewrite: Python, JavaScript, Go and Elixir style. */
