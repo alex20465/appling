@@ -21,7 +21,10 @@ interface Code {
 
 export function errorSteps(error: GraphNode, context: MapContext): Step[] {
     const code = context.render('behavior/error.py.njk', { name: lastOf(error.qn), doc: doc(error) });
-    return [template(`${appOf(error.module)}/errors.py`, existing => pythonFile(existing ?? `${context.render('behavior/invalid-transition.py.njk', {})}\n`, [], code))];
+    // actions that declare an error of the same name share its class
+    return [template(`${appOf(error.module)}/errors.py`, existing => existing?.includes(`\nclass ${lastOf(error.qn)}(`)
+        ? existing
+        : pythonFile(existing ?? `${context.render('behavior/invalid-transition.py.njk', {})}\n`, [], code))];
 }
 
 export function eventSteps(event: GraphNode, context: MapContext): Step[] {

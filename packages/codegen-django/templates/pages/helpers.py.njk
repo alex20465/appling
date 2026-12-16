@@ -8,3 +8,30 @@ def value(obj, path):
 
 def label(key, default):
     return LABELS.get(get_language()[:2], {}).get(key, default)
+
+
+def posted(request, name, kind, model=None):
+    """A posted form value as the type the action takes: an unchecked box is False, an empty field None."""
+    if kind == "bool":
+        return request.POST.get(name) == "on"
+    if kind == "list":
+        return request.POST.getlist(name)
+    raw = request.POST.get(name)
+    if not raw:
+        return None
+    if kind == "int":
+        return int(raw)
+    if kind == "decimal":
+        return Decimal(raw)
+    if kind == "date":
+        return parse_date(raw)
+    if kind == "datetime":
+        moment = parse_datetime(raw)
+        return timezone.make_aware(moment) if moment and timezone.is_naive(moment) else moment
+    if kind == "duration":
+        return parse_duration(raw)
+    if kind == "json":
+        return json.loads(raw)
+    if kind == "record":
+        return get_object_or_404(model, pk=raw)
+    return raw

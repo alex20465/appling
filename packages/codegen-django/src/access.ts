@@ -20,6 +20,15 @@ export function enforced(context: MapContext): boolean {
     return context.graph.nodes.some(n => n.kind === 'Policy');
 }
 
+/**
+ * A human actor with neither a bound entity nor fields beside actors bound with `is`, such as a visitor beside the
+ * signed in users: anyone, signed in or not, and no group. Without bound actors such an actor keeps its group.
+ */
+export function anyone(actor: GraphNode, context: MapContext): boolean {
+    return actor.kind === 'Actor' && actor.data.kind === 'human' && !actor.data.entity && !children(actor, context, 'Field').length
+        && context.graph.nodes.some(n => n.kind === 'Actor' && n.data.entity);
+}
+
 /** The Django groups of a module's roles and actors, created after `migrate` by a `post_migrate` receiver in `<app>/groups.py`. */
 function groupStep(node: GraphNode, context: MapContext): Step[] {
     const app = appOf(node.module);
@@ -34,17 +43,21 @@ function groupStep(node: GraphNode, context: MapContext): Step[] {
 
 /**
  * One django-rules predicate per role: the user is in the role's group or in the group of an actor that carries
- * the role, and the role's condition holds.
+ * the role, and the role's condition holds. Without groups when anyone carries the role, or when the role has a
+ * condition and only actors bound to the user model carry it: then the condition alone decides.
  */
 export function roleSteps(role: GraphNode, context: MapContext): Step[] {
     const name = lastOf(role.qn);
     const imports = new Set(['import rules']);
-    const carriers = context.graph.nodes.filter(n => n.kind === 'Actor' && ((n.data.roles ?? []) as string[]).includes(role.qn)).map(n => lastOf(n.qn));
+    const carriers = context.graph.nodes.filter(n => n.kind === 'Actor' && ((n.data.roles ?? []) as string[]).includes(role.qn));
     const condition = role.data.condition ? python(role.data.condition as ExprData, { ...scope(context, imports), actor: 'user' }) : undefined;
-    const code = context.render('access/role.py.njk', { name: rolePredicate(role), doc: doc(role), groups: [name, ...carriers], condition: condition ? wrap(condition) : '' });
+    const user = userModel(context)?.entity?.qn;
+    const ungrouped = carriers.some(c => anyone(c, context)) || (!!condition && !!carriers.length && carriers.every(c => c.data.entity === user));
+    const groups = ungrouped ? [] : [name, ...carriers.map(c => lastOf(c.qn))];
+    const code = context.render('access/role.py.njk', { name: rolePredicate(role), doc: doc(role), groups, condition: condition ? wrap(condition) : '' });
     return [
         template(`${appOf(role.module)}/roles.py`, existing => pythonFile(existing, imports, code)),
-        ...groupStep(role, context),
+        ...(groups.length ? groupStep(role, context) : []),
         ...(role.data.condition && !condition ? [task(`check the condition of ${name} in ${rolePredicate(role)}: ${role.props.condition}`)] : [])
     ];
 }
@@ -54,11 +67,12 @@ export function roleSteps(role: GraphNode, context: MapContext): Step[] {
  * Its fields live on the user model; without a bound entity the first actor with fields declares that model.
  */
 export function actorSteps(actor: GraphNode, context: MapContext): Step[] {
-    const code = context.render('access/actor.py.njk', { name: rolePredicate(actor), group: lastOf(actor.qn) });
+    const open = anyone(actor, context);
+    const code = context.render('access/actor.py.njk', { name: rolePredicate(actor), group: lastOf(actor.qn), anyone: open });
     const user = userModel(context);
     return [
         template(`${appOf(actor.module)}/actors.py`, existing => pythonFile(existing, ['import rules'], code)),
-        ...groupStep(actor, context),
+        ...(open ? [] : groupStep(actor, context)),
         ...(user?.owner === actor ? actorUserSteps(user, context) : [])
     ];
 }
@@ -231,7 +245,7 @@ function denyUnless(conditions: string[], label: string, imports: Set<string>): 
     imports.add('from django.core.exceptions import PermissionDenied');
     const raise = `    raise PermissionDenied(${JSON.stringify(label)})`;
     if (!conditions.length || conditions.includes('False')) return ['if actor is not None:', raise];
-    return [`if actor is not None and not (${conjunction(['actor.is_authenticated', ...conditions])}):`, raise];
+    return [`if actor is not None and not ${wrap(conjunction(conditions))}:`, raise];
 }
 
 /** Lines that create a record and check the created entity's `create` policies before saving it. */
@@ -250,7 +264,7 @@ export function guardedCreate(entity: GraphNode, args: string, label: string, co
 export function queryGuard(query: GraphNode, context: MapContext, imports: Set<string>): string[] {
     if (!enforced(context)) return [];
     const entity = context.node(query.data.entity as string)!;
-    const lines = ['if actor is None:', '    return rows', 'if not actor.is_authenticated:', '    return rows.none()', `rows = ${policyImport(entity, readableName(entity), imports)}(actor, rows)`];
+    const lines = ['if actor is None:', '    return rows', `rows = ${policyImport(entity, readableName(entity), imports)}(actor, rows)`];
     for (const policy of policiesOf(query, context)) {
         const filter = policyQ(policy.data.condition as ExprData, entity, context, imports);
         if (filter) {

@@ -3,12 +3,12 @@ import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { annotation, children, doc, hasKind, leftToCode, pythonFile, task, template } from './files.js';
 import { enforced, fieldGuards, policyImport, queryGuard, useCaseGuard } from './access.js';
 import { scope, storedFields } from './models.js';
-import { appOf, lastOf, parentOf, python, q, snake, type PythonScope } from './python.js';
+import { appOf, lastOf, parentOf, python, q, readsActor, snake, type PythonScope } from './python.js';
 
 /** The code of a query function, or undefined when its filter cannot be translated. */
 export function queryCode(query: GraphNode, context: MapContext, imports: Set<string>): string | undefined {
     const entity = context.node(query.data.entity as string)!;
-    const filter = query.data.filter ? q(query.data.filter as ExprData, storedFields(entity, context), context.node, scope(context, imports)) : undefined;
+    const filter = query.data.filter ? q(query.data.filter as ExprData, storedFields(entity, context), context.node, { ...scope(context, imports), actor: 'actor' }) : undefined;
     if (query.data.filter && !filter) return undefined;
     const sorts = ((query.data.sorts ?? []) as { field: string, direction?: string }[]).map(s => JSON.stringify(`${s.direction === 'desc' ? '-' : ''}${lastOf(s.field)}`));
     imports.add(`from ${appOf(entity.module)}.models import ${lastOf(entity.qn)}`);
@@ -21,7 +21,7 @@ export function queryCode(query: GraphNode, context: MapContext, imports: Set<st
         .map(p => `${lastOf(p.qn)}: ${annotation(p.data.type as TypeData, context, imports)}${optional(p) ? ' = None' : ''}`);
     return context.render('application/query.py.njk', {
         name: snake(lastOf(query.qn)),
-        params: [...inputs, ...(guard.length ? ['actor=None'] : [])],
+        params: [...inputs, ...(guard.length || readsActor(query.data.filter as ExprData | undefined) ? ['actor=None'] : [])],
         doc: doc(query),
         pageSize: query.data.pageSize ?? '',
         pageSizeName: pageSizeName(query),
@@ -31,7 +31,8 @@ export function queryCode(query: GraphNode, context: MapContext, imports: Set<st
 
 /** A call of a query function with its inputs (`name=value` or `**inputs`), passing the actor when the query checks policies. */
 export function queryCall(query: GraphNode, actor: string, context: MapContext, inputs: string[] = []): string {
-    return `${snake(lastOf(query.qn))}(${[...inputs, ...(enforced(context) ? [`actor=${actor}`] : [])].join(', ')})`;
+    const takesActor = enforced(context) || readsActor(query.data.filter as ExprData | undefined);
+    return `${snake(lastOf(query.qn))}(${[...inputs, ...(takesActor ? [`actor=${actor}`] : [])].join(', ')})`;
 }
 
 const INPUT_FIELDS: Record<string, [string, ...string[]]> = {

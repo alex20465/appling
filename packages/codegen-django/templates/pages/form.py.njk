@@ -3,7 +3,11 @@ components.append({
     "kind": "form",
     "label": {{ label | dump }},
     "url": "/_actions/{{ app }}/{{ action }}/"{{ ' + str(id) + "/"' if byEntity }},
-    "inputs": [{% for input in inputs %}({{ input.name | dump }}, {{ input.title | dump }}){{ ", " if not loop.last }}{% endfor %}],
+    "inputs": [
+{% for input in inputs %}
+        {"name": {{ input.name | dump }}, "label": {{ input.title | dump }}, "widget": {{ input.widget | dump }}{% if input.choices %}, "choices": {{ input.choices }}{% endif %}},
+{% endfor %}
+    ],
 {% if span %}
     "span": {{ span }},
 {% endif %}

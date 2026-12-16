@@ -1,6 +1,6 @@
-import type { MapContext, Step } from '@appling/codegen';
+import { annotationTask, type MapContext, type Step } from '@appling/codegen';
 import type { ExprData, GraphNode, Record as SimRecord } from '@appling/model';
-import { canName, policyCondition, policyImport } from './access.js';
+import { anyone, canName, policyCondition, policyImport } from './access.js';
 import { queryCode, useCaseExternals } from './application.js';
 import { afterEffects, call, preconditionsHold, setup, valid } from './behavior-tests.js';
 import { children } from './files.js';
@@ -57,7 +57,7 @@ export function policyTests(policy: GraphNode, context: MapContext): Step[] {
  * The tests of an action's policy. The action first checks `can_update_<entity>` and every policy of its own, so
  * the allowed actor must pass all of them on the factory row; the call then has to run through, which the test
  * only claims when the simulator proves the preconditions and the invariants after the `set` effects hold and the
- * action neither moves a state, creates rows nor emits events. The denied actor gets `PermissionDenied`.
+ * action neither moves a state, creates rows nor emits events, nor has an annotation. The denied actor gets `PermissionDenied`.
  */
 function actionPolicyTests(policy: GraphNode, action: GraphNode, context: MapContext): Step[] {
     const rule = String(policy.props.condition);
@@ -73,7 +73,8 @@ function actionPolicyTests(policy: GraphNode, action: GraphNode, context: MapCon
     const effects = children(action, context).filter(c => c.kind.endsWith('Effect'));
     const transitions = context.graph.nodes.some(n => n.kind === 'Transition' && n.data.action === action.qn);
     const after = effects.every(e => e.kind === 'SetEffect') && !transitions ? afterEffects(effects, record, run.inputs, context) : undefined;
-    const runs = after !== undefined && valid(run.entity, after, context) && preconditionsHold(action, run.record, run.inputs, context) && (!entity || updates.length > 0);
+    // what an annotation leaves to the code (a credential check) may refuse the call, so the allowed case stays a task
+    const runs = after !== undefined && !annotationTask(action) && valid(run.entity, after, context) && preconditionsHold(action, run.record, run.inputs, context) && (!entity || updates.length > 0);
     const actors = actorsOf(context);
     const allowed = runs ? actors.find(actor => guards.every(p => verdict(p, actor, record, context) === true)) : undefined;
     const denied = actors.find(actor => verdict(policy, actor, record, context) === false);
@@ -194,7 +195,8 @@ function onlyActorKinds(expr: ExprData | undefined, context: MapContext): boolea
     if (expr.$type === 'MemberExpr' && expr.member === 'is' && expr.call && expr.receiver?.$type === 'NameExpr' && expr.receiver.name === 'actor' && !expr.receiver.target) {
         const target = expr.args?.[0]?.target;
         const node = target ? context.node(target) : undefined;
-        return node?.kind === 'Actor' || node?.kind === 'Role' && !node.data.condition;
+        if (node?.kind === 'Actor') return !anyone(node, context);
+        return node?.kind === 'Role' && !node.data.condition && !actorsOf(context).some(a => anyone(a, context) && ((a.data.roles ?? []) as string[]).includes(node.qn));
     }
     if (expr.$type === 'NameExpr' && expr.name === 'actor' && !expr.target) return false;
     const parts = [expr.left, expr.right, expr.operand, expr.receiver, expr.index, ...(expr.args ?? []), ...(expr.items ?? [])];

@@ -6,7 +6,37 @@ import { children, comment, doc, includeStep, pythonFile, routesStep, task, temp
 import { appOf, lastOf, snake } from './python.js';
 import { layoutOfPage } from './layout.js';
 
-const CONVERT: { [primitive: string]: string } = { Int: 'int', Decimal: 'Decimal', Money: 'Decimal' };
+/** What the helpers at the head of `pages.py` use. */
+const HELPER_IMPORTS = [
+    'import json', 'from decimal import Decimal', 'from django.shortcuts import get_object_or_404', 'from django.utils import timezone',
+    'from django.utils.dateparse import parse_date, parse_datetime, parse_duration', 'from django.utils.translation import get_language'
+];
+
+/** How `posted()` in the page helpers reads a form value of a primitive type, and the input that asks for it. */
+const POSTED: { [primitive: string]: [kind: string, widget: string] } = {
+    Bool: ['bool', 'checkbox'], Int: ['int', 'number'], Decimal: ['decimal', 'number'], Money: ['decimal', 'number'],
+    Date: ['date', 'date'], DateTime: ['datetime', 'datetime-local'], Duration: ['duration', 'text'], Text: ['text', 'textarea']
+};
+
+/** The input of a form for an action input, with the kind `posted()` reads it as and the model of a record. */
+function formInput(input: GraphNode, context: MapContext, imports: Set<string>): { name: string, title: string, widget: string, choices: string, kind: string, model: string } {
+    const name = lastOf(input.qn);
+    const type = input.data.type as TypeData;
+    const decl = type.decl ? context.node(type.decl) : undefined;
+    const field = { name, title: title(name), choices: '', model: '' };
+    if (type.many) return { ...field, widget: 'text', kind: 'list' };
+    if (decl?.kind === 'ValueType') return { ...field, widget: 'textarea', kind: 'json' };
+    if (decl?.kind === 'Enum') {
+        imports.add(`from ${appOf(decl.module)}.enums import ${lastOf(decl.qn)}`);
+        return { ...field, widget: 'select', kind: 'text', choices: `${lastOf(decl.qn)}.choices` };
+    }
+    if (decl?.kind === 'Entity') {
+        imports.add(`from ${appOf(decl.module)}.models import ${lastOf(decl.qn)}`);
+        return { ...field, widget: 'select', kind: 'record', model: lastOf(decl.qn), choices: `[(row.pk, str(row)) for row in ${lastOf(decl.qn)}.objects.all()]` };
+    }
+    const [kind, widget] = POSTED[type.primitive ?? ''] ?? ['text', /password/.test(name) ? 'password' : /email/.test(name) ? 'email' : 'text'];
+    return { ...field, widget, kind };
+}
 
 /**
  * A page becomes a Django view in `pages.py` that collects its components (list, detail, form) for the
@@ -15,11 +45,12 @@ const CONVERT: { [primitive: string]: string } = { Int: 'int', Decimal: 'Decimal
  */
 export function pageSteps(page: GraphNode, context: MapContext): Step[] {
     const app = appOf(page.module);
-    const imports = new Set(['from django.shortcuts import get_object_or_404, render', 'from django.utils.translation import get_language', `from ${app}.messages import LABELS`]);
+    const imports = new Set([...HELPER_IMPORTS, 'from django.shortcuts import render', `from ${app}.messages import LABELS`]);
     const tasks: Step[] = [];
     const runners: GraphNode[] = [];
     const route = String(page.data.route);
     const byId = route.includes('{id}');
+    const params = [...route.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
     const lines: string[] = [];
     const layout = layoutOfPage(page, context);
     for (const [at, component] of ((page.data.components ?? []) as { $type: string, query?: string, projection?: string, picks?: string[], actions?: string[], submits?: string }[]).entries()) {
@@ -33,10 +64,12 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
         const buttons = actions.map(a => ({ label: lastOf(a.qn), name: snake(lastOf(a.qn)) }));
         if (component.$type === 'ListView') {
             const query = context.node(component.query!)!;
-            // The query's inputs come from the query string of the page.
-            const inputs = inputLines(query, ['request.GET'], 'raise BadRequest(inputs.errors)', context, imports);
+            // The query's inputs come from the route of the page, then from its query string.
+            const fromRoute = routeInputs(query, params, context);
+            const inputs = inputLines(query, ['request.GET', ...fromRoute ? [fromRoute] : []], 'raise BadRequest(inputs.errors)', context, imports);
             if (!queryCode(query, context, new Set()) || !inputs) {
-                tasks.push(task(`list ${lastOf(query.qn)} on ${lastOf(page.qn)}`));
+                const why = !queryCode(query, context, new Set()) ? `the query ${lastOf(query.qn)} is not generated` : 'its inputs cannot be read from the URL';
+                tasks.push(task(`list ${lastOf(query.qn)} on ${lastOf(page.qn)}; ${why}`));
                 continue;
             }
             if (inputs.length) imports.add('from django.core.exceptions import BadRequest');
@@ -76,23 +109,49 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
                 continue;
             }
             runners.push(action);
-            const inputs = children(action, context, 'Param').map(p => ({ name: lastOf(p.qn), title: title(lastOf(p.qn)) }));
+            const inputs = children(action, context, 'Param').map(p => formInput(p, context, imports));
             lines.push(...context.render('pages/form.py.njk', { app, label: lastOf(action.qn), action: snake(lastOf(action.qn)), byEntity: !!action.data.entity, inputs, span }).split('\n'));
         }
     }
     const name = snake(lastOf(page.qn));
-    const view = context.render('pages/view.py.njk', { name, byId, doc: doc(page), body: lines, template: `${app}/page.html`, title: title(lastOf(page.qn)), layout: layout?.template ?? '' });
+    const view = context.render('pages/view.py.njk', { name, params, doc: doc(page), body: lines, template: `${app}/page.html`, title: title(lastOf(page.qn)), layout: layout?.template ?? '' });
     const helpers = context.render('pages/helpers.py.njk', {});
-    const base = `${context.render('pages/base.html.njk', {})}\n`;
     return [
         template(`${app}/messages.py`, existing => existing ?? 'LABELS = {}\n'),
         template(`${app}/pages.py`, existing => pythonFile(existing ?? helpers, imports, view)),
-        template(`${app}/templates/${app}/base.html`, existing => existing ?? base),
-        template(`${app}/templates/${app}/page.html`, () => `${context.render('pages/page.html.njk', { app })}\n`),
+        ...sharedTemplates(app, context),
         routesStep(app, 'urls', 'pages', [`    path(${JSON.stringify(djangoRoute(route))}, pages.${name}),`], context),
         includeStep(app, 'urls', ''),
+        // the admin site that startproject mounts at admin/ would shadow the page
+        ...(/^\/?admin(\/|$)/.test(route) ? [template('config/urls.py', existing => existing!.replace("path('admin/', admin.site.urls)", "path('django-admin/', admin.site.urls)"))] : []),
         ...[...new Set(runners)].flatMap(action => runnerSteps(action, context)),
         ...tasks
+    ];
+}
+
+/**
+ * The inputs of a list's query that the page's route gives, as a dict of the view's parameters: a parameter feeds
+ * the input of its name, and `{id}`, the record the page is about, otherwise the query's only input of an entity.
+ */
+function routeInputs(query: GraphNode, params: string[], context: MapContext): string | undefined {
+    const inputs = children(query, context, 'Param');
+    const named = (name: string) => inputs.find(i => lastOf(i.qn) === name);
+    const records = inputs.filter(i => !params.includes(lastOf(i.qn)) && context.node((i.data.type as TypeData).decl ?? '')?.kind === 'Entity');
+    const pairs = params.flatMap(p => {
+        const input = named(p) ?? (p === 'id' && records.length === 1 ? records[0] : undefined);
+        return input ? [`${JSON.stringify(lastOf(input.qn))}: ${p}`] : [];
+    });
+    return pairs.length ? `{${pairs.join(', ')}}` : undefined;
+}
+
+/**
+ * The templates every page of an app shares: the base template and `page.html`. The app's module writes them first,
+ * so they are the module's code, not that of the page generated first.
+ */
+export function sharedTemplates(app: string, context: MapContext): Step[] {
+    return [
+        template(`${app}/templates/${app}/base.html`, existing => existing ?? `${context.render('pages/base.html.njk', {})}\n`),
+        template(`${app}/templates/${app}/page.html`, () => `${context.render('pages/page.html.njk', { app })}\n`)
     ];
 }
 
@@ -101,17 +160,14 @@ function runnerSteps(action: GraphNode, context: MapContext): Step[] {
     const app = appOf(action.module);
     const entity = action.data.entity ? context.node(action.data.entity as string) : undefined;
     const name = snake(lastOf(action.qn));
-    const imports = new Set(['from django.contrib import messages', 'from django.shortcuts import redirect', 'from django.views.decorators.http import require_POST', `from ${app}.actions import ${name}`]);
+    const imports = new Set([...HELPER_IMPORTS, `from ${app}.messages import LABELS`, 'from django.contrib import messages', 'from django.shortcuts import redirect', 'from django.views.decorators.http import require_POST', `from ${app}.actions import ${name}`]);
     const errors = children(action, context, 'ErrorDecl').map(e => lastOf(e.qn));
     if (context.graph.nodes.some(n => n.kind === 'Transition' && n.data.action === action.qn)) errors.push('InvalidTransition');
     if (errors.length) imports.add(`from ${app}.errors import ${errors.join(', ')}`);
     if (entity) imports.add(`from ${appOf(entity.module)}.models import ${lastOf(entity.qn)}`);
     const inputs = children(action, context, 'Param').map(p => {
-        const type = p.data.type as TypeData;
-        const raw = `request.POST.get(${JSON.stringify(lastOf(p.qn))}) or None`;
-        const convert = type.primitive && CONVERT[type.primitive];
-        if (convert === 'Decimal') imports.add('from decimal import Decimal');
-        return `${lastOf(p.qn)}=${convert ? `(lambda v: ${convert}(v) if v else None)(${raw})` : raw}`;
+        const { name, kind, model } = formInput(p, context, imports);
+        return `${name}=posted(request, ${JSON.stringify(name)}, ${JSON.stringify(kind)}${model ? `, ${model}` : ''})`;
     });
     const instance = entity ? snake(lastOf(entity.qn)) : undefined;
     const view = context.render('pages/runner.py.njk', {
@@ -146,7 +202,7 @@ export function navigationSteps(navigation: GraphNode, context: MapContext): Ste
         return [{ route, label: item.label }];
     });
     const nav = context.render('pages/navigation.html.njk', { links, about: aboutOf(navigation)?.split('\n') ?? [] });
-    return [template(`${app}/templates/${app}/base.html`, existing => (existing ?? `${context.render('pages/base.html.njk', {})}\n`).replace('    <nav>\n', `    <nav>\n${nav}\n`)), ...tasks];
+    return [...sharedTemplates(app, context), template(`${app}/templates/${app}/base.html`, existing => existing!.replace('    <nav>\n', `    <nav>\n${nav}\n`)), ...tasks];
 }
 
 /** Message entries become labels for the columns and fields of pages, per language. */

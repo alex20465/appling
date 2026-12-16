@@ -32,7 +32,7 @@
     <form method="post" action="{{ component.url }}">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.path }}">
-      {% for name, field_label in component.inputs %}<label>{{ field_label }} <input name="{{ name }}"></label>{% endfor %}
+      {% for input in component.inputs %}<label>{{ input.label }} {% if input.widget == "select" %}<select name="{{ input.name }}"><option value=""></option>{% for value, text in input.choices %}<option value="{{ value }}">{{ text }}</option>{% endfor %}</select>{% elif input.widget == "textarea" %}<textarea name="{{ input.name }}"></textarea>{% else %}<input type="{{ input.widget }}" name="{{ input.name }}"{% if input.widget == "number" %} step="any"{% endif %}>{% endif %}</label>{% endfor %}
       <button>{{ component.label }}</button>
     </form>
   {% endif %}

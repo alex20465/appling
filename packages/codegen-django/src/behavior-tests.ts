@@ -38,6 +38,8 @@ export function setup(action: GraphNode, context: MapContext): Setup | undefined
         const type = param.data.type as TypeData;
         const name = lastOf(param.qn);
         if (type.optional) {
+            // an action defaults an optional input to None, a use case takes every input
+            if (action.kind === 'UseCase') result.args.push(`${name}=None`);
             result.inputs[name] = null;
             continue;
         }

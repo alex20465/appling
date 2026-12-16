@@ -1,6 +1,6 @@
 {# A page: a Django view that collects its components for the shared page.html template. In <app>/pages.py, routed in <app>/urls.py at the site root. #}
 {% import "python/macros.njk" as py %}
-def {{ name }}(request{{ ", id" if byId }}):
+def {{ name }}(request{% for param in params %}, {{ param }}{% endfor %}):
 {% block docstring %}
 {{ py.docstring(doc) -}}
 {% endblock %}

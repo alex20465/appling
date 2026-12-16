@@ -23,7 +23,7 @@ export function python(expr: ExprData, scope: PythonScope): string | undefined {
     switch (expr.$type) {
         case 'StringExpr': return JSON.stringify(expr.value);
         case 'NumberExpr': return String(expr.value);
-        case 'BoolExpr': return expr.value ? 'True' : 'False';
+        case 'BoolExpr': return String(expr.value) === 'true' ? 'True' : 'False';
         case 'NullExpr': return 'None';
         case 'ListExpr': return joined((expr.items ?? []).map(sub), items => `[${items.join(', ')}]`);
         case 'UnaryExpr': {
@@ -57,8 +57,21 @@ export function q(expr: ExprData, stored: Set<string>, node: (qn: string) => Gra
 }
 
 function rowQ(expr: ExprData, stored: Set<string>, node: (qn: string) => GraphNode | undefined, scope?: PythonScope): string | undefined {
-    const literal = (e: ExprData) => literalOf(e, node) ?? (scope && python(e, { ...scope, self: undefined }));
-    const field = (e: ExprData | undefined) => e?.$type === 'NameExpr' && !e.call && e.target && stored.has(e.target) ? e.name : undefined;
+    // the actor as a value is its key, so an anonymous user matches no row instead of failing the lookup
+    const literal = (e: ExprData) => literalOf(e, node) ?? (scope?.actor && isActor(e) ? `getattr(${scope.actor}, "pk", None)` : scope && python(e, { ...scope, self: undefined }));
+    /**
+     * A stored field of the row, or in a filter (with a scope) a path through references to one: `list.owner` is
+     * `list__owner`. Without a scope the Q is a check constraint, which cannot follow references.
+     */
+    const field = (e: ExprData | undefined): string | undefined => {
+        if (!e || e.call || !e.target) return undefined;
+        if (e.$type === 'NameExpr') return stored.has(e.target) ? e.name : undefined;
+        if (!scope) return undefined;
+        const target = node(e.target);
+        const receiver = e.$type === 'MemberExpr' ? field(e.receiver) : undefined;
+        const stays = target?.kind === 'Field' && node(parentOf(target.qn))?.kind === 'Entity' && !target.data.derived && !(target.data.type as { many?: boolean }).many;
+        return receiver && stays ? `${receiver}__${e.member}` : undefined;
+    };
     if (expr.$type === 'BinaryExpr' && (expr.op === '&&' || expr.op === '||')) {
         // A side that reads no field of the row, such as `since == null`, decides in Python first, so the other side
         // is only built when it matters: `placed_at >= since` as a lookup fails while since is None.
@@ -78,6 +91,7 @@ function rowQ(expr: ExprData, stored: Set<string>, node: (qn: string) => GraphNo
         return operand && `~(${operand})`;
     }
     if (expr.$type === 'NameExpr' && expr.call && expr.name === 'has' && field(expr.args?.[0])) return `models.Q(${field(expr.args![0])}__isnull=False)`;
+    if (field(expr) && (node(expr.target!)?.data.type as { primitive?: string }).primitive === 'Bool') return `models.Q(${field(expr)}=True)`;
     if (expr.$type !== 'BinaryExpr') return undefined;
     if (expr.op === 'in') {
         const values = expr.right?.$type === 'ListExpr' ? joined(expr.right.items!.map(literal), v => v.join(', ')) : undefined;
@@ -90,6 +104,17 @@ function rowQ(expr: ExprData, stored: Set<string>, node: (qn: string) => GraphNo
     if (value === 'None' && (op === '==' || op === '!=')) return `models.Q(${name}__isnull=${op === '==' ? 'True' : 'False'})`;
     if (op === '!=') return `~models.Q(${name}=${value})`;
     return op in LOOKUPS ? `models.Q(${name}${LOOKUPS[op]}=${value})` : undefined;
+}
+
+/** Whether an expression is the bare name `actor`. */
+function isActor(expr: ExprData): boolean {
+    return expr.$type === 'NameExpr' && expr.name === 'actor' && !expr.target && !expr.call;
+}
+
+/** Whether an expression reads the current actor anywhere. */
+export function readsActor(expr: ExprData | undefined): boolean {
+    if (!expr) return false;
+    return isActor(expr) || [expr.left, expr.right, expr.operand, expr.receiver, expr.index, ...(expr.args ?? []), ...(expr.items ?? [])].some(readsActor);
 }
 
 /** A constant for a database lookup; enum values are stored as their name. */
@@ -134,7 +159,10 @@ function member(expr: ExprData, scope: PythonScope): string | undefined {
         scope.imports.add('from decimal import Decimal');
         return `Decimal(${item})`;
     }
-    return owner === 'Entity' || owner === 'Actor' ? `${receiver}.${expr.member}${related(target, scope)}` : undefined;
+    if (owner !== 'Entity' && owner !== 'Actor') return undefined;
+    // an anonymous user has no fields: they read as None, so a condition on the actor fails instead of raising
+    if (receiver === scope.actor) return `getattr(${receiver}, ${JSON.stringify(expr.member)}, None)${related(target, scope)}`;
+    return `${receiver}.${expr.member}${related(target, scope)}`;
 }
 
 /** `.all()` for a list of entities, a `ManyToManyField` whose manager is neither iterable nor sized. */

@@ -57,19 +57,19 @@ The app of a module is its qualified name with dots replaced by underscores: the
 | `entity` | a `models.Model` in `<app>/models.py`; the entity that actors are bound to with `is` (exactly one) extends `AbstractUser` instead, and `AUTH_USER_MODEL` in `config/settings.py` points at it (see [actors](#actors)) |
 | stored field | a model field (see the next table) |
 | derived field | a `@property` that returns the expression translated to Python |
-| `invariant` | a `CheckConstraint` in `Meta.constraints`, named `<app>_<entity>_<label>`, when the condition compares stored fields with constants or other stored fields; a test class |
+| `invariant` | a `CheckConstraint` in `Meta.constraints`, named `<app>_<entity>_<label>`, when the condition compares stored fields of the row with constants or other stored fields (a check constraint cannot follow references); a test class |
 | `policy` | functions in `<app>/policies.py` that actions, queries, use cases, serializers and pages call (see [access](#access)); a test class |
 | `role` | a django-rules predicate `is_<role>(user)` in `<app>/roles.py` and a Django group (see [roles](#roles)) |
 | `actor` | a Django group, a predicate `is_<actor>(user)` in `<app>/actors.py`, and its fields on the user model (see [actors](#actors)) |
 | `tenant` | a context variable and a middleware in `<app>/tenants.py` (see [tenants](#tenants)) |
 | `event` | a `Signal` in `<app>/events.py` |
-| `errors` | exception classes in `<app>/errors.py`, which also defines `InvalidTransition` |
+| `errors` | exception classes in `<app>/errors.py`, which also defines `InvalidTransition`; errors of the same name in several actions share one class |
 | `action` | a function in `<app>/actions.py` (see [actions](#actions)) |
 | `machine` | transitions of actions become part of the action function; transitions on events become signal receivers in `<app>/handlers.py`, connected in `AppConfig.ready` |
 | `transition` | a test class |
 | scheduled `job` | a `django.tasks` task in `<app>/jobs.py` and a management command named after the job |
 | `job` on an event | a signal receiver in `<app>/handlers.py` |
-| `query` | a function in `<app>/queries.py` returning a queryset with filter and ordering, plus a `<QUERY>_PAGE_SIZE` constant for `paginate`; its inputs are parameters, required ones first and optional ones defaulting to `None`, and callers pass them by name. A query with inputs also gets `<Query>Input` in `<app>/serializers.py`, a REST framework serializer that parses the inputs from URL parameters (entities by primary key, enums by value, lists from repeated parameters) |
+| `query` | a function in `<app>/queries.py` returning a queryset with filter and ordering, plus a `<QUERY>_PAGE_SIZE` constant for `paginate`; the filter follows references (`list.owner == actor` becomes `models.Q(list__owner=getattr(actor, "pk", None))`, the actor compared by its key) and a `Bool` field alone holds when it is true; its inputs are parameters, required ones first and optional ones defaulting to `None`, and callers pass them by name. A query with inputs also gets `<Query>Input` in `<app>/serializers.py`, a REST framework serializer that parses the inputs from URL parameters (entities by primary key, enums by value, lists from repeated parameters) |
 | `projection` | a REST framework `ModelSerializer` in `<app>/serializers.py`; derived fields and computed fields that follow references, such as `customer.name`, become read only fields |
 | `external` | a `typing.Protocol` in `<app>/externals.py` |
 | `setting`, `secret` of an external | a constant in `config/settings.py` read from the environment and a line in `.env.example` (see [settings and secrets](#settings-and-secrets)) |
@@ -98,9 +98,9 @@ The app of a module is its qualified name with dots replaced by underscores: the
 | `File` | `FileField(upload_to="<app>/<entity>/")` |
 | `Uuid` | `UUIDField()` |
 | an enum | `CharField(max_length=..., choices=<Enum>.choices)` |
-| an entity | `ForeignKey("<app>.<Entity>", on_delete=...)`: `CASCADE` when the field is `owned`, otherwise `PROTECT` |
+| an entity | `ForeignKey("<app>.<Entity>", on_delete=...)`: `CASCADE` when the field is `owned`, otherwise `PROTECT`, so deleting a referenced row fails until the code deletes or reassigns what points to it; deleting children with their parent, as a `does` text may say, is the task of that annotation |
 | a list of entities | `ManyToManyField("<app>.<Entity>")`; expressions read it as `<field>.all()` |
-| a value type or any other list | `JSONField(encoder=DjangoJSONEncoder)` with `default=dict` or `default=list` |
+| a value type or any other list | `JSONField(encoder=DjangoJSONEncoder)` with `default=dict` or `default=list`; an optional value type is `null=True` with no default |
 
 | Modifier | Django |
 |---|---|
@@ -139,7 +139,7 @@ An action becomes a function that takes the entity instance first, its inputs as
 ```python
 @transaction.atomic
 def place_order(order: Order, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and can_update_order(actor, order) and (is_customer(actor) and (order.customer == actor.account))):
+    if actor is not None and not (can_update_order(actor, order) and (is_customer(actor) and (order.customer == getattr(actor, "account", None)))):
         raise PermissionDenied("PlaceOrder")
     if not (len(order.lines) > 0):
         raise EmptyOrder()
@@ -215,7 +215,7 @@ Invariants, policies, transitions and actions with preconditions get a `TestCase
 | Rule | Test methods | Body |
 |---|---|---|
 | invariant | `test_holds_for_valid_rows`, `test_rejects_violations` | for an invariant enforced as a `CheckConstraint`: stores the factory's row; then sets one field the condition compares to a value (`-1`, `0` or `1000000` for numbers, either boolean, each enum literal) that breaks this invariant and no other, and asserts `IntegrityError` |
-| policy | `test_allows_permitted_actors`, `test_denies_other_actors` | for a policy on a whole entity whose condition reads the actor only through `actor.is(...)` (of actors or of roles without a condition): signs in a user who is only in the group of one declared actor, takes the factory's row and asserts `can_<operation>_<entity>` for each operation the policy covers; true for an actor the policy and every other policy of that operation let through, false for an actor the policy keeps out. A policy on an action calls the action with `actor=user`: it runs through for an actor that `can_update_<entity>` and every policy of the action let through, and raises `PermissionDenied` for an actor the policy keeps out. A policy on a query calls the query with `actor=user`: the factory's row is in the result for an actor that the entity's read policies and every policy of the query let through, and not in it for an actor the policy keeps out. A policy on a use case calls the use case with `actor=user` (and `None` for each external it takes) and expects `PermissionDenied` for an actor the policy keeps out, raised before the first step; its allowed case runs the steps and stays skipped. Every policy checked on the way must read the actor only through `actor.is(...)`. Field policies, and conditions that read actor fields or the tenant, stay skipped |
+| policy | `test_allows_permitted_actors`, `test_denies_other_actors` | for a policy on a whole entity whose condition reads the actor only through `actor.is(...)` (of actors or of roles without a condition): signs in a user who is only in the group of one declared actor, takes the factory's row and asserts `can_<operation>_<entity>` for each operation the policy covers; true for an actor the policy and every other policy of that operation let through, false for an actor the policy keeps out. A policy on an action calls the action with `actor=user`: it runs through for an actor that `can_update_<entity>` and every policy of the action let through, and raises `PermissionDenied` for an actor the policy keeps out. A policy on a query calls the query with `actor=user`: the factory's row is in the result for an actor that the entity's read policies and every policy of the query let through, and not in it for an actor the policy keeps out. A policy on a use case calls the use case with `actor=user` (and `None` for each external it takes) and expects `PermissionDenied` for an actor the policy keeps out, raised before the first step; its allowed case runs the steps and stays skipped. Every policy checked on the way must read the actor only through `actor.is(...)`. Field policies, conditions that read actor fields or the tenant, policies that name an actor that is anyone (see [actors](#actors)), and the allowed case of an action with an annotation, whose code may refuse the call (a log in checks a password), stay skipped |
 | transition | `test_moves_from_allowed_states`, `test_refuses_other_states` | creates the entity in each allowed state, runs the action (or sends the event) and asserts the target state; in every state no transition of that action or event leaves, asserts `InvalidTransition` |
 | action with preconditions | `test_precondition_<n>_is_enforced` | creates a row for which the precondition fails and asserts its error (`ValueError` without one) |
 
@@ -263,11 +263,13 @@ A page is rendered on the server. Its view collects the page's components for th
 
 | Component | Renders |
 |---|---|
-| `list <query> as <projection> { picks }` | a table of the query's rows with the picked projection fields, paginated by the query's `paginate`, and a button per row for each action; the query's inputs come from the page's query string, and parameters that do not parse answer `400` |
+| `list <query> as <projection> { picks }` | a table of the query's rows with the picked projection fields, paginated by the query's `paginate`, and a button per row for each action; the query's inputs come from the route (a route parameter feeds the input of its name, `{id}` otherwise the query's only input of an entity) and then from the page's query string, and parameters that do not parse answer `400` |
 | `detail <projection> { picks }` | the record with the route's `{id}`, its picked projection fields (all fields without `picks`), and a button for each action |
 | `form <action>` | a field for each input of the action and a submit button; a `form` that submits a use case is a task |
 
-Buttons and forms post to `/_actions/<app>/<action>/<id>/`, a runner view that calls the action as the signed in user, shows `<Action> done.` or `<Action> failed: <error>` through Django's messages, and returns to the page. Projection fields that follow references, such as `customer_name = customer.name`, are shown by following the path. Column and field labels come from the module's `messages` (`OrderSummary.total = "Total"`), in the active language, and default to the field name. A navigation item becomes a link in the menu of `base.html`.
+Each input gets a field of its type: a checkbox for `Bool`, a number field for `Int`, `Decimal` and `Money`, a date or a date and time field for `Date` and `DateTime`, a text area for `Text` and value types (as JSON), a select of the values of an enum or of the rows of an entity, a password or email field for a `String` input whose name says so, and a text field otherwise. The runner reads each posted value as the type the action takes through `posted()` in `pages.py`: an unchecked box is `False`, an empty field `None`, an entity is looked up by its key (`404` when it does not exist).
+
+Buttons and forms post to `/_actions/<app>/<action>/<id>/`, a runner view that calls the action as the signed in user, shows `<Action> done.` or `<Action> failed: <error>` through Django's messages, and returns to the page. Projection fields that follow references, such as `customer_name = customer.name`, are shown by following the path. Column and field labels come from the module's `messages` (`OrderSummary.total = "Total"`), in the active language, and default to the field name. A navigation item becomes a link in the menu of `base.html`. When a page's route is `/admin` or lies under it, Django's admin site moves from `admin/` to `django-admin/` in `config/urls.py`, so it does not catch the page.
 
 ## Project layout
 
@@ -315,7 +317,7 @@ An app only gets the files its module needs.
 
 ## Roles
 
-A role becomes one predicate, and `actor.is(Role)` calls it wherever an expression is translated, such as in a precondition: `is_operator(actor)`. A user carries the role when they are in the Django group of the role or in the group of an actor that carries it. The condition of the role reads the actor's fields as fields of the user model:
+A role becomes one predicate, and `actor.is(Role)` calls it wherever an expression is translated, such as in a precondition: `is_operator(actor)`. A user carries the role when they are in the Django group of the role or in the group of an actor that carries it, and the role's condition holds. A role with a condition that only actors bound to the user model with `is` carry needs no group: the condition alone decides, so a flag such as `is_admin` makes someone an admin. The condition reads the actor's fields as fields of the user model, through `getattr`, so a user who is not signed in has none of them and does not carry the role:
 
 ```appling
 module ops {
@@ -335,12 +337,12 @@ import rules
 
 @rules.predicate
 def is_operator(user):
-    return user is not None and user.groups.filter(name__in=["Operator", "Employee"]).exists() and user.active
+    return user is not None and getattr(user, "active", None)
 ```
 
 `User` extends `AbstractUser` and keeps the derived `active` as a property. The predicates are plain functions, so they also combine with django-rules (`is_operator | is_admin`); `rules.add_perm` is not generated.
 
-The groups of a module's roles and actors are listed in `<app>/groups.py`, whose `post_migrate` receiver creates them with `get_or_create`, so `migrate` sets them up. Assigning users to groups stays with you, for example in the admin.
+The groups of a module's roles and actors that need one are listed in `<app>/groups.py`, whose `post_migrate` receiver creates them with `get_or_create`, so `migrate` sets them up. Assigning users to groups stays with you, for example in the admin.
 
 ## Actors
 
@@ -352,7 +354,9 @@ def is_employee(user):
     return user is not None and user.groups.filter(name="Employee").exists()
 ```
 
-The current actor is the Django user. Fields declared on actors become fields of the user model, all optional (`null=True, blank=True`), since not every actor declares them; `actor.account` reads `user.account`. The user model is the entity the actors are bound to with `is` when there is exactly one. When no actor is bound and some declare fields, the module of the first such actor gets a `User(AbstractUser)` model (`ActorUser` when the module already has a `User`) and `AUTH_USER_MODEL` points at it. With actors bound to several entities, actor fields are tasks.
+A human actor with neither `is` nor fields, declared next to actors bound with `is`, such as a visitor next to the signed in users, is anyone, signed in or not: its predicate returns `True` and it has no group, so a visitor can sign up and log in. Without actors bound with `is`, such an actor is a group like any other.
+
+The current actor is the Django user, `AnonymousUser` for a request that is not signed in. Fields declared on actors become fields of the user model, all optional (`null=True, blank=True`), since not every actor declares them; `actor.account` reads `user.account`. The user model is the entity the actors are bound to with `is` when there is exactly one. When no actor is bound and some declare fields, the module of the first such actor gets a `User(AbstractUser)` model (`ActorUser` when the module already has a `User`) and `AUTH_USER_MODEL` points at it. With actors bound to several entities, actor fields are tasks.
 
 ## Tenants
 
@@ -377,15 +381,13 @@ Each entity gets functions in `<app>/policies.py`:
 
 | Function | True when |
 |---|---|
-| `can_<operation>_<entity>(actor, record)` | the actor is signed in and every whole record policy that covers the operation holds; `False` when none covers it |
+| `can_<operation>_<entity>(actor, record)` | every whole record policy that covers the operation holds; `False` when none covers it |
 | `can_read_<entity>_<field>(actor, record)` | the entity can be read and every read policy with `fields` that names the field holds |
-| `readable_<entity>_rows(actor, rows)` | returns the queryset narrowed to the rows `can_read_<entity>` allows, as a `models.Q` when the read policies translate to lookups (`account == actor.account` becomes `models.Q(account=actor.account)`, `actor.is(Clerk)` a Q that matches every row or none), otherwise by testing each row |
+| `readable_<entity>_rows(actor, rows)` | returns the queryset narrowed to the rows `can_read_<entity>` allows, as a `models.Q` when the read policies translate to lookups (`account == actor.account` becomes `models.Q(account=getattr(actor, "account", None))`, `actor.is(Clerk)` a Q that matches every row or none), otherwise by testing each row |
 
 ```python
 def can_update_order(actor, order) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
-    return is_clerk(actor) or ((is_customer(actor) and (order.customer == actor.account)) and (order.status == OrderStatus.DRAFT))
+    return is_clerk(actor) or ((is_customer(actor) and (order.customer == getattr(actor, "account", None))) and (order.status == OrderStatus.DRAFT))
 ```
 
 They are called where the model uses the element:
@@ -401,11 +403,11 @@ They are called where the model uses the element:
 ```python
 @transaction.atomic
 def cancel(order: Order, *, reason: str | None = None, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and can_update_order(actor, order) and is_clerk(actor)):
+    if actor is not None and not (can_update_order(actor, order) and is_clerk(actor)):
         raise PermissionDenied("Cancel")
 ```
 
-Views pass `request.user`, and REST framework and Django answer `PermissionDenied` with `403`. Code that calls with `actor=None`, such as jobs and event receivers, runs as the system and is not checked. Policy conditions without a Python translation deny (`return False`) and stay tasks; field policies that also cover writes are enforced on reads only, the rest is a task. Delete policies become `can_delete_<entity>`, which no generated code calls, since nothing in the model deletes; Django's `has_perm` and the admin do not use the functions.
+Views pass `request.user`, and REST framework and Django answer `PermissionDenied` with `403`. A user who is not signed in passes only what an actor that is anyone may do: the groups of `AnonymousUser` are empty and its actor fields read as `None`. Code that calls with `actor=None`, such as jobs and event receivers, runs as the system and is not checked. Policy conditions without a Python translation deny (`return False`) and stay tasks; field policies that also cover writes are enforced on reads only, the rest is a task. Delete policies become `can_delete_<entity>`, which no generated code calls, since nothing in the model deletes; Django's `has_perm` and the admin do not use the functions.
 
 ## Descriptions
 
@@ -440,6 +442,7 @@ Whatever cannot be translated is listed in the [registry](registry.md):
 - computed projection fields that are not a path over entity fields
 - row actions that need inputs, details and forms on pages without `{id}` in the route, forms that submit a use case, navigation items to such pages, and flows
 - scenarios that call incomplete code or give values without a Python translation or a sample (see [scenarios](#scenarios))
+- signing up, logging in, hashing passwords and starting a session: the model states them in a `does` text, so they are the task of that annotation, and until it is done a password input is stored as typed
 - the tenant of a request when the user model has no field of the tenant's entity, actor fields when actors are bound to several entities, and interfaces with a protocol other than `rest`
 
 ## Run the generated project

@@ -155,7 +155,7 @@ test('roles become django-rules predicates, and the entity actors are bound to b
         }`
     });
     expect(files['ops/roles.py']).toBe([
-        'import rules', '', '', '@rules.predicate', 'def is_operator(user):', '    return user is not None and user.groups.filter(name__in=["Operator", "Employee"]).exists() and user.active',
+        'import rules', '', '', '@rules.predicate', 'def is_operator(user):', '    return user is not None and getattr(user, "active", None)',
         '', '', '@rules.predicate', 'def is_viewer(user):', '    return user is not None and user.groups.filter(name__in=["Viewer", "Employee"]).exists()', ''
     ].join('\n'));
     expect(files['ops/models.py']).toContain('from django.contrib.auth.models import AbstractUser');
@@ -163,7 +163,8 @@ test('roles become django-rules predicates, and the entity actors are bound to b
     expect(files['config/settings.py']).toContain('AUTH_USER_MODEL = "ops.User"');
     expect(files['ops/actions.py']).toContain('from ops.roles import is_operator');
     expect(files['ops/actions.py']).toContain('is_operator(actor)');
-    expect(files['ops/groups.py']).toContain('GROUPS = [\n    "Operator",\n    "Viewer",\n    "Employee",\n]');
+    // the condition alone decides Operator, carried only by an actor bound to the user model: no group of its own
+    expect(files['ops/groups.py']).toContain('GROUPS = [\n    "Viewer",\n    "Employee",\n]');
     expect(files['ops/apps.py']).toContain('    def ready(self):\n        from . import groups  # noqa: F401\n');
     expect(entries['ops.Operator'].status).toBe('generated');
     expect(entries['ops.Employee'].status).toBe('generated');
@@ -228,16 +229,14 @@ test('actors, tenants and policies are generated and enforced', async () => {
     expect(files['config/settings.py']).toContain("MIDDLEWARE = [\n    'django.contrib.auth.middleware.AuthenticationMiddleware',\n    \"shop.tenants.CompanyMiddleware\",\n]");
     expect(files['shop/policies.py']).toContain([
         'def can_update_order(actor, order) -> bool:',
-        '    if not getattr(actor, "is_authenticated", False):',
-        '        return False',
         '    return is_clerk(actor) and (order.account == current_company())'
     ].join('\n'));
     expect(files['shop/policies.py']).toContain('def can_read_order_total(actor, order) -> bool:\n    return can_read_order(actor, order) and (is_clerk(actor) or (is_customer(actor) and (order.status != Status.DRAFT)))');
-    expect(files['shop/policies.py']).toContain('return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(pk=getattr(actor.account, "pk", None)))))');
+    expect(files['shop/policies.py']).toContain('return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(pk=getattr(getattr(actor, "account", None), "pk", None)))))');
     expect(files['shop/policies.py']).toContain('def can_read_note(actor, note) -> bool:\n    return False  # no policy grants read');
     expect(files['shop/actions.py']).toContain([
         'def place(order: Order, *, actor=None) -> None:',
-        '    if actor is not None and not (actor.is_authenticated and can_update_order(actor, order) and (is_customer(actor) and (order.account == actor.account))):',
+        '    if actor is not None and not (can_update_order(actor, order) and (is_customer(actor) and (order.account == getattr(actor, "account", None)))):',
         '        raise PermissionDenied("Place")'
     ].join('\n'));
     expect(files['shop/actions.py']).toContain([
@@ -251,14 +250,12 @@ test('actors, tenants and policies are generated and enforced', async () => {
         '    rows = Order.objects.filter(models.Q(status="placed"))',
         '    if actor is None:',
         '        return rows',
-        '    if not actor.is_authenticated:',
-        '        return rows.none()',
         '    rows = readable_order_rows(actor, rows)',
-        '    rows = rows.filter(((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(account=actor.account)))',
+        '    rows = rows.filter(((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(account=getattr(actor, "account", None))))',
         '    return rows'
     ].join('\n'));
     expect(files['shop/serializers.py']).toContain('        if "total" in data and not can_read_order_total(actor, instance):\n            data["total"] = None');
-    expect(files['shop/usecases.py']).toContain('    if actor is not None and not (actor.is_authenticated and is_employee(actor)):\n        raise PermissionDenied("Close")\n    place(order, actor=actor)');
+    expect(files['shop/usecases.py']).toContain('    if actor is not None and not is_employee(actor):\n        raise PermissionDenied("Close")\n    place(order, actor=actor)');
     for (const qn of ['shop.Shopper', 'shop.Shopper.account', 'shop.Employee', 'shop.Company', 'shop.Clerk']) expect(entries[qn].status, qn).toBe('generated');
     for (const policy of Object.values(entries).filter(e => e.kind === 'Policy')) {
         expect(policy.missing.map(m => m.what), policy.qn).toEqual([expect.stringMatching(/^write the test bodies of /)]);
@@ -415,6 +412,99 @@ test('a use case policy over actor kinds gets an active denied test', async () =
     const missing = (owner: string) => Object.values(entries).filter(e => e.kind === 'Policy' && e.qn.startsWith(`shop.${owner}.`)).flatMap(e => e.missing.map(m => m.what));
     expect(missing('Settle')).toEqual([expect.stringMatching(/\(test_allows_permitted_actors\)$/)]);
     expect(missing('Audit')).toContain('write the test bodies of AuditAnyPolicyTest in shop/tests.py');
+});
+
+test('a visitor beside signed in users is anyone, a role over a bound actor is its condition, and pages type their inputs', async () => {
+    const { files, entries } = await generate({
+        'shop.appling': `module shop {
+            value Rule {
+                interval: Int
+            }
+            entity User {
+                email: String
+                blocked: Bool default false
+            }
+            role Member { actor.blocked == false }
+            actor human Account is User roles Member
+            actor human Visitor
+            entity Board {
+                owner: User
+                title: String
+            }
+            entity Card {
+                board: Board
+                title: String
+                starred: Bool default false
+                due: DateTime?
+                repeat: Rule?
+            }
+            action LogIn does "Checks the password" {
+                input {
+                    email: String
+                    password: String
+                }
+                errors Refused
+                policy { actor.is(Visitor) }
+            }
+            action Unstar on Card {
+                requires { starred } else NotStarred
+                effect { set starred = false }
+                errors NotStarred
+                policy { actor.is(Member) }
+            }
+            action Plan on Card {
+                input {
+                    due: DateTime
+                    rule: Rule
+                    onto: Board
+                    sticky: Bool
+                }
+                requires { starred } else NotStarred
+                effect { set due = due }
+                errors NotStarred
+                policy { actor.is(Member) }
+            }
+            query Mine from Card {
+                where { board.owner == actor && starred }
+                policy { actor.is(Member) }
+            }
+            query OnBoard from Card {
+                input {
+                    of: Board
+                }
+                where { board == of }
+                policy { actor.is(Member) }
+            }
+            projection CardRow from Card {
+                title
+            }
+            page BoardPage route "/boards/{id}" {
+                list OnBoard as CardRow
+                form Plan
+            }
+            page Admin route "/admin" {
+                list Mine as CardRow
+            }
+        }`
+    });
+    // false stays False in defaults and effects; an optional value is null
+    expect(files['shop/models.py']).toContain('blocked = models.BooleanField(default=False)');
+    expect(files['shop/models.py']).toContain('repeat = models.JSONField(encoder=DjangoJSONEncoder, null=True, blank=True)\n');
+    expect(files['shop/actions.py']).toContain('card.starred = False');
+    expect(files['shop/actors.py']).toContain('def is_visitor(user):\n    return True');
+    expect(files['shop/groups.py']).not.toContain('"Visitor"');
+    expect(files['shop/roles.py']).toContain('def is_member(user):\n    return user is not None and (getattr(user, "blocked", None) == False)');
+    // the action that names an error two actions declare imports one class
+    expect(files['shop/errors.py'].match(/class NotStarred\(/g)).toHaveLength(1);
+    expect(files['shop/queries.py']).toContain('Card.objects.filter((models.Q(board__owner=getattr(actor, "pk", None))) & (models.Q(starred=True)))');
+    expect(files['shop/pages.py']).toContain('def board_page(request, id):');
+    expect(files['shop/pages.py']).toContain('params.update({"of": id})');
+    expect(files['shop/pages.py']).toContain('{"name": "due", "label": "Due", "widget": "datetime-local"}');
+    expect(files['shop/pages.py']).toContain('{"name": "onto", "label": "Onto", "widget": "select", "choices": [(row.pk, str(row)) for row in Board.objects.all()]}');
+    expect(files['shop/pages.py']).toContain('plan(card, due=posted(request, "due", "datetime"), rule=posted(request, "rule", "json"), onto=posted(request, "onto", "record", Board), sticky=posted(request, "sticky", "bool"), actor=request.user)');
+    expect(files['config/urls.py']).toContain("path('django-admin/', admin.site.urls)");
+    // what LogIn does is left to the code, so a call with made up credentials proves nothing
+    expect(files['shop/tests.py']).toContain('    def test_allows_permitted_actors(self):\n        self.skipTest("registry task: shop.LogIn.policy[]")');
 });
 
 test('a model without policies keeps open queries and actions', async () => {

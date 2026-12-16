@@ -2,6 +2,7 @@ import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { annotation, children, doc, pythonFile, task, template } from './files.js';
 import { invariantTests } from './model-tests.js';
+import { sharedTemplates } from './pages.js';
 import { appOf, constantOf, lastOf, parentOf, python, q, type PythonScope } from './python.js';
 
 const PRIMITIVES: Record<string, string> = {
@@ -18,11 +19,13 @@ const PRIMITIVES: Record<string, string> = {
     Uuid: 'models.UUIDField('
 };
 
-export function moduleSteps(node: GraphNode): Step[] {
+export function moduleSteps(node: GraphNode, context: MapContext): Step[] {
     const app = appOf(node.qn);
+    const pages = context.children(node.qn).some(n => n.kind === 'Page' || n.kind === 'Navigation');
     return [
         { kind: 'command', run: ['uv', 'run', 'python', 'manage.py', 'startapp', app], creates: [`${app}/`] },
-        installApp(app)
+        installApp(app),
+        ...(pages ? sharedTemplates(app, context) : [])
     ];
 }
 
@@ -143,10 +146,28 @@ export function fieldSteps(field: GraphNode, context: MapContext): Step[] | unde
     return tasks;
 }
 
+/**
+ * An invariant that a check constraint can hold adds its constraint to the `Meta` of its entity's model, which the
+ * entity's template opens; one that it cannot hold is a task.
+ */
 export function invariantSteps(invariant: GraphNode, context: MapContext): Step[] {
-    const enforced = constraint(invariant, context) !== undefined;
-    const rule = enforced ? [] : [task(`enforce the invariant "${invariant.data.label}": ${invariant.props.condition}`)];
-    return [...rule, ...invariantTests(invariant, enforced, context)];
+    const condition = constraint(invariant, context);
+    const entity = context.node(parentOf(invariant.qn))!;
+    const line = condition && context.render('models/constraint.py.njk', { condition, name: constraintName(entity, invariant) });
+    const rule = line
+        ? [template(`${appOf(entity.module)}/models.py`, existing => {
+            const lines = existing!.split('\n');
+            const model = lines.findIndex(l => l.startsWith(`class ${lastOf(entity.qn)}(`));
+            const close = lines.findIndex((l, i) => i > model && l === '        ]');
+            lines.splice(close, 0, line.trimEnd());
+            return lines.join('\n');
+        })]
+        : [task(`enforce the invariant "${invariant.data.label}": ${invariant.props.condition}`)];
+    return [...rule, ...invariantTests(invariant, !!line, context)];
+}
+
+function constraintName(entity: GraphNode, invariant: GraphNode): string {
+    return `${appOf(entity.module)}_${lastOf(entity.qn)}_${String(invariant.data.label)}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 }
 
 function modelClass(entity: GraphNode, context: MapContext, imports: Set<string>): string {
@@ -154,11 +175,7 @@ function modelClass(entity: GraphNode, context: MapContext, imports: Set<string>
     const fields = children(entity, context, 'Field');
     const user = userEntity(context) === entity.qn;
     const actor = user ? actorFieldData(context, imports, new Set(fields.map(f => lastOf(f.qn)))) : { fields: [], properties: [] };
-    const constraints = children(entity, context, 'Invariant').flatMap(invariant => {
-        const condition = constraint(invariant, context);
-        const id = `${appOf(entity.module)}_${name}_${String(invariant.data.label)}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-        return condition ? [{ condition, name: id }] : [];
-    });
+    const constraints = children(entity, context, 'Invariant').some(invariant => constraint(invariant, context) !== undefined);
     if (user) imports.add('from django.contrib.auth.models import AbstractUser');
     return context.render('models/entity.py.njk', {
         name,
@@ -185,7 +202,7 @@ export function djangoField(field: GraphNode, context: MapContext, imports: Set<
     const call = (start: string) => `${start}${start.endsWith('(') || !options.length ? '' : ', '}${options.join(', ')})`;
     if (type.many && decl?.kind === 'Entity') return `models.ManyToManyField(${JSON.stringify(modelLabel(decl))})`;
     if (type.many || decl?.kind === 'ValueType') {
-        if (fallback === undefined) options.push(`default=${type.many ? 'list' : 'dict'}`);
+        if (fallback === undefined && !type.optional) options.push(`default=${type.many ? 'list' : 'dict'}`);
         imports.add('from django.core.serializers.json import DjangoJSONEncoder');
         return call('models.JSONField(encoder=DjangoJSONEncoder');
     }

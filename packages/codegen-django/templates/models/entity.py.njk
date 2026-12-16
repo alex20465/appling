@@ -1,4 +1,4 @@
-{# An entity: a Django model with its fields, derived fields as properties and its invariants as check constraints. In <app>/models.py.
+{# An entity: a Django model with its fields, derived fields as properties and, when an invariant becomes a check constraint, the Meta list its invariants add their constraints to. In <app>/models.py.
    The entity the actors are bound to is the user model: it extends AbstractUser and stores the actor fields it lacks. #}
 {% import "python/macros.njk" as py %}
 class {{ name }}({{ base }}):
@@ -21,16 +21,13 @@ class {{ name }}({{ base }}):
 {{ py.properties(actorProperties) -}}
 {% endblock %}
 {% block meta %}
-{% if constraints.length %}
+{% if constraints %}
 
     class Meta:
         constraints = [
-{% for c in constraints %}
-            models.CheckConstraint(condition={{ c.condition }}, name={{ c.name | dump }}),
-{% endfor %}
         ]
 {% endif %}
 {% endblock %}
-{% if not (fields.length or properties.length or actorFields.length or actorProperties.length or constraints.length) %}
+{% if not (fields.length or properties.length or actorFields.length or actorProperties.length or constraints) %}
     pass
 {% endif %}

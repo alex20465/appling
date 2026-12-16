@@ -37,7 +37,7 @@ from crm.roles import is_clerk
 
 @transaction.atomic
 def contact(lead: Lead, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and can_update_lead(actor, lead) and is_clerk(actor)):
+    if actor is not None and not (can_update_lead(actor, lead) and is_clerk(actor)):
         raise PermissionDenied("Contact")
     if lead.status in (LeadStatus.PROSPECT,):
         lead.status = LeadStatus.CONTACTED
@@ -48,7 +48,7 @@ def contact(lead: Lead, *, actor=None) -> None:
 
 @transaction.atomic
 def win(lead: Lead, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and can_update_lead(actor, lead) and is_clerk(actor)):
+    if actor is not None and not (can_update_lead(actor, lead) and is_clerk(actor)):
         raise PermissionDenied("Win")
     if lead.status in (LeadStatus.CONTACTED,):
         lead.status = LeadStatus.WON
@@ -59,7 +59,7 @@ def win(lead: Lead, *, actor=None) -> None:
 
 @transaction.atomic
 def lose(lead: Lead, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and can_update_lead(actor, lead) and is_clerk(actor)):
+    if actor is not None and not (can_update_lead(actor, lead) and is_clerk(actor)):
         raise PermissionDenied("Lose")
     if lead.status in (LeadStatus.PROSPECT, LeadStatus.CONTACTED):
         lead.status = LeadStatus.LOST
@@ -148,9 +148,13 @@ class Lead(models.Model):
     account = models.ForeignKey("crm.Account", on_delete=models.PROTECT, null=True, blank=True)
     status = models.CharField(max_length=32, choices=LeadStatus.choices, default=LeadStatus.PROSPECT)
 ",
-  "crm/pages.py": "from django.contrib import messages
+  "crm/pages.py": "from decimal import Decimal
+import json
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime, parse_duration
 from django.utils.translation import get_language
 from django.views.decorators.http import require_POST
 from crm.actions import contact, lose, win
@@ -170,6 +174,33 @@ def value(obj, path):
 
 def label(key, default):
     return LABELS.get(get_language()[:2], {}).get(key, default)
+
+
+def posted(request, name, kind, model=None):
+    """A posted form value as the type the action takes: an unchecked box is False, an empty field None."""
+    if kind == "bool":
+        return request.POST.get(name) == "on"
+    if kind == "list":
+        return request.POST.getlist(name)
+    raw = request.POST.get(name)
+    if not raw:
+        return None
+    if kind == "int":
+        return int(raw)
+    if kind == "decimal":
+        return Decimal(raw)
+    if kind == "date":
+        return parse_date(raw)
+    if kind == "datetime":
+        moment = parse_datetime(raw)
+        return timezone.make_aware(moment) if moment and timezone.is_naive(moment) else moment
+    if kind == "duration":
+        return parse_duration(raw)
+    if kind == "json":
+        return json.loads(raw)
+    if kind == "record":
+        return get_object_or_404(model, pk=raw)
+    return raw
 
 
 def leads(request):
@@ -236,9 +267,7 @@ from sales.roles import is_customer
 
 
 def can_read_account(actor, account) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
-    return is_clerk(actor) or (is_customer(actor) and (actor.account == account))
+    return is_clerk(actor) or (is_customer(actor) and (getattr(actor, "account", None) == account))
 
 
 def can_create_account(actor, account) -> bool:
@@ -255,26 +284,18 @@ def can_delete_account(actor, account) -> bool:
 
 def readable_account_rows(actor, rows):
     """Narrows a queryset of Account to the rows the actor may read."""
-    if not getattr(actor, "is_authenticated", False):
-        return rows.none()
-    return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(pk=getattr(actor.account, "pk", None)))))
+    return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(pk=getattr(getattr(actor, "account", None), "pk", None)))))
 
 
 def can_read_lead(actor, lead) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
     return is_clerk(actor)
 
 
 def can_create_lead(actor, lead) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
     return is_clerk(actor)
 
 
 def can_update_lead(actor, lead) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
     return is_clerk(actor)
 
 
@@ -284,8 +305,6 @@ def can_delete_lead(actor, lead) -> bool:
 
 def readable_lead_rows(actor, rows):
     """Narrows a queryset of Lead to the rows the actor may read."""
-    if not getattr(actor, "is_authenticated", False):
-        return rows.none()
     return rows.filter((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[])))
 ",
   "crm/queries.py": "from django.db import models
@@ -297,8 +316,6 @@ def open_leads(actor=None):
     rows = Lead.objects.filter(models.Q(status__in=["prospect", "contacted"]))
     if actor is None:
         return rows
-    if not actor.is_authenticated:
-        return rows.none()
     rows = readable_lead_rows(actor, rows)
     return rows
 ",
@@ -368,7 +385,7 @@ class LeadRow(serializers.ModelSerializer):
     <form method="post" action="{{ component.url }}">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.path }}">
-      {% for name, field_label in component.inputs %}<label>{{ field_label }} <input name="{{ name }}"></label>{% endfor %}
+      {% for input in component.inputs %}<label>{{ input.label }} {% if input.widget == "select" %}<select name="{{ input.name }}"><option value=""></option>{% for value, text in input.choices %}<option value="{{ value }}">{{ text }}</option>{% endfor %}</select>{% elif input.widget == "textarea" %}<textarea name="{{ input.name }}"></textarea>{% else %}<input type="{{ input.widget }}" name="{{ input.name }}"{% if input.widget == "number" %} step="any"{% endif %}>{% endif %}</label>{% endfor %}
       <button>{{ component.label }}</button>
     </form>
   {% endif %}
@@ -585,14 +602,14 @@ from crm.roles import is_clerk
 
 
 def follow_up(lead: Lead, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and is_clerk(actor)):
+    if actor is not None and not is_clerk(actor):
         raise PermissionDenied("FollowUp")
     # call or mail the lead
     contact(lead, actor=actor)
 
 
 def convert(lead: Lead, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and is_clerk(actor)):
+    if actor is not None and not is_clerk(actor):
         raise PermissionDenied("Convert")
 ",
   "sales/actions.py": "from django.core.exceptions import PermissionDenied
@@ -609,7 +626,7 @@ from sales.roles import is_customer
 
 @transaction.atomic
 def place_order(order: Order, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and can_update_order(actor, order) and (is_customer(actor) and (order.customer == actor.account))):
+    if actor is not None and not (can_update_order(actor, order) and (is_customer(actor) and (order.customer == getattr(actor, "account", None)))):
         raise PermissionDenied("PlaceOrder")
     if not (len(order.lines) > 0):
         raise EmptyOrder()
@@ -625,7 +642,7 @@ def place_order(order: Order, *, actor=None) -> None:
 @transaction.atomic
 def cancel(order: Order, *, reason: str | None = None, actor=None) -> None:
     """Tells the customer by email why the order was cancelled"""
-    if actor is not None and not (actor.is_authenticated and can_update_order(actor, order) and is_clerk(actor)):
+    if actor is not None and not (can_update_order(actor, order) and is_clerk(actor)):
         raise PermissionDenied("Cancel")
     if order.status in (OrderStatus.DRAFT, OrderStatus.PLACED) and (not (order.paid_at is not None)):
         order.status = OrderStatus.CANCELLED
@@ -858,10 +875,14 @@ class Order(models.Model):
 class User(AbstractUser):
     account = models.ForeignKey("crm.Account", on_delete=models.PROTECT, null=True, blank=True)
 ",
-  "sales/pages.py": "from django.contrib import messages
+  "sales/pages.py": "from decimal import Decimal
+import json
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime, parse_duration
 from django.utils.translation import get_language
 from django.views.decorators.http import require_POST
 from sales.actions import cancel, place_order
@@ -883,6 +904,33 @@ def label(key, default):
     return LABELS.get(get_language()[:2], {}).get(key, default)
 
 
+def posted(request, name, kind, model=None):
+    """A posted form value as the type the action takes: an unchecked box is False, an empty field None."""
+    if kind == "bool":
+        return request.POST.get(name) == "on"
+    if kind == "list":
+        return request.POST.getlist(name)
+    raw = request.POST.get(name)
+    if not raw:
+        return None
+    if kind == "int":
+        return int(raw)
+    if kind == "decimal":
+        return Decimal(raw)
+    if kind == "date":
+        return parse_date(raw)
+    if kind == "datetime":
+        moment = parse_datetime(raw)
+        return timezone.make_aware(moment) if moment and timezone.is_naive(moment) else moment
+    if kind == "duration":
+        return parse_duration(raw)
+    if kind == "json":
+        return json.loads(raw)
+    if kind == "record":
+        return get_object_or_404(model, pk=raw)
+    return raw
+
+
 def orders(request):
     """Marks orders placed more than two days ago as late"""
     components = []
@@ -902,7 +950,7 @@ def orders(request):
 def run_cancel(request, id):
     order = get_object_or_404(Order, pk=id)
     try:
-        cancel(order, reason=request.POST.get("reason") or None, actor=request.user)
+        cancel(order, reason=posted(request, "reason", "text"), actor=request.user)
         messages.success(request, "Cancel done.")
     except (InvalidTransition,) as error:
         messages.error(request, "Cancel failed: " + type(error).__name__)
@@ -925,7 +973,9 @@ def order_detail(request, id):
         "kind": "form",
         "label": "Cancel",
         "url": "/_actions/sales/cancel/" + str(id) + "/",
-        "inputs": [("reason", "Reason")],
+        "inputs": [
+            {"name": "reason", "label": "Reason", "widget": "text"},
+        ],
         "span": 12,
     })
     return render(request, "sales/page.html", {"title": "Order detail", "components": components, "layout": "sales/layouts/order_panel.html"})
@@ -948,26 +998,18 @@ from sales.roles import is_customer
 
 
 def can_read_order(actor, order) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
-    return is_clerk(actor) or (is_customer(actor) and (order.customer == actor.account))
+    return is_clerk(actor) or (is_customer(actor) and (order.customer == getattr(actor, "account", None)))
 
 
 def can_create_order(actor, order) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
     return is_clerk(actor)
 
 
 def can_update_order(actor, order) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
-    return is_clerk(actor) or ((is_customer(actor) and (order.customer == actor.account)) and (order.status == OrderStatus.DRAFT))
+    return is_clerk(actor) or ((is_customer(actor) and (order.customer == getattr(actor, "account", None))) and (order.status == OrderStatus.DRAFT))
 
 
 def can_delete_order(actor, order) -> bool:
-    if not getattr(actor, "is_authenticated", False):
-        return False
     return is_clerk(actor)
 
 
@@ -977,9 +1019,7 @@ def can_read_order_total(actor, order) -> bool:
 
 def readable_order_rows(actor, rows):
     """Narrows a queryset of Order to the rows the actor may read."""
-    if not getattr(actor, "is_authenticated", False):
-        return rows.none()
-    return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(customer=actor.account))))
+    return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(customer=getattr(actor, "account", None)))))
 ",
   "sales/queries.py": "from datetime import datetime
 from django.db import models
@@ -995,8 +1035,6 @@ def open_orders(actor=None):
     rows = Order.objects.filter(models.Q(status__in=["placed", "paid"])).order_by("-placed_at")
     if actor is None:
         return rows
-    if not actor.is_authenticated:
-        return rows.none()
     rows = readable_order_rows(actor, rows)
     return rows
 
@@ -1005,8 +1043,6 @@ def orders_of(of: Account, since: datetime | None = None, actor=None):
     rows = Order.objects.filter((models.Q(customer=of)) & (models.Q(pk__isnull=False) if since is None else models.Q(placed_at__gte=since))).order_by("-placed_at")
     if actor is None:
         return rows
-    if not actor.is_authenticated:
-        return rows.none()
     rows = readable_order_rows(actor, rows)
     return rows
 ",
@@ -1310,7 +1346,7 @@ class OrderSummary(serializers.ModelSerializer):
     <form method="post" action="{{ component.url }}">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.path }}">
-      {% for name, field_label in component.inputs %}<label>{{ field_label }} <input name="{{ name }}"></label>{% endfor %}
+      {% for input in component.inputs %}<label>{{ input.label }} {% if input.widget == "select" %}<select name="{{ input.name }}"><option value=""></option>{% for value, text in input.choices %}<option value="{{ value }}">{{ text }}</option>{% endfor %}</select>{% elif input.widget == "textarea" %}<textarea name="{{ input.name }}"></textarea>{% else %}<input type="{{ input.widget }}" name="{{ input.name }}"{% if input.widget == "number" %} step="any"{% endif %}>{% endif %}</label>{% endfor %}
       <button>{{ component.label }}</button>
     </form>
   {% endif %}
@@ -1445,7 +1481,7 @@ class CancelOrderAnyPolicyTest(TestCase):
         user = get_user_model().objects.create(username="tester")
         user.groups.add(Group.objects.get_or_create(name="Shopper")[0])
         with self.assertRaises(PermissionDenied):
-            cancel_order(order=make_order(), actor=user)
+            cancel_order(order=make_order(), reason=None, actor=user)
 
 
 class ClerkCancelsDraftScenarioTest(TestCase):
@@ -1506,7 +1542,7 @@ from sales.roles import is_customer
 
 
 def checkout(order: Order, *, actor=None, payments: Payments) -> None:
-    if actor is not None and not (actor.is_authenticated and is_customer(actor)):
+    if actor is not None and not is_customer(actor):
         raise PermissionDenied("Checkout")
     place_order(order, actor=actor)
     try:
@@ -1516,7 +1552,7 @@ def checkout(order: Order, *, actor=None, payments: Payments) -> None:
 
 
 def cancel_order(order: Order, reason: str | None, *, actor=None) -> None:
-    if actor is not None and not (actor.is_authenticated and is_clerk(actor)):
+    if actor is not None and not is_clerk(actor):
         raise PermissionDenied("CancelOrder")
     cancel(order, reason=reason, actor=actor)
 ",

@@ -6,8 +6,6 @@
 {% for check in checks %}
 def {{ check.name }}(actor, {{ record }}) -> bool:
 {% if check.condition %}
-    if not getattr(actor, "is_authenticated", False):
-        return False
     return {{ check.condition }}
 {% elif check.untranslated %}
     return False  # see the registry task of {{ check.untranslated }}
@@ -29,7 +27,5 @@ def {{ check.name }}(actor, {{ record }}) -> bool:
 {% block readable %}
 def {{ readable }}(actor, rows):
     """Narrows a queryset of {{ entity }} to the rows the actor may read."""
-    if not getattr(actor, "is_authenticated", False):
-        return rows.none()
     return {{ narrowed }}
 {% endblock %}

@@ -27,7 +27,7 @@ const extension: CodegenExtension = {
 
     steps(node, context) {
         switch (node.kind) {
-            case 'Module': return moduleSteps(node);
+            case 'Module': return moduleSteps(node, context);
             case 'Enum': return enumSteps(node, context);
             case 'ValueType': return valueSteps(node, context);
             case 'Entity': return [...entitySteps(node, context), ...entityPolicySteps(node, context)];
