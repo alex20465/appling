@@ -42,7 +42,7 @@ While only the model exists, apply model changes directly, without asking first.
 
 ## 4. Generate the application
 
-When the model covers what the person wants and there is no generated project yet:
+When the model covers what the person wants, there is no generated project yet and the person agreed (see the flow in section 6):
 
 1. Make sure `appling.config.json` has a `generate` target for the stack. Install the extension (`@appling/codegen-<stack>`) if it is missing.
 2. Run `npx appling generate --plan` and read which elements become `todo` or `partial`.
@@ -56,13 +56,38 @@ Every feature, change request or behavior bug starts in the model:
 1. Find the elements involved with `graph_query`, `read_source` and `code_references`.
 2. Change the model with `edit` (`add`, `rename`, `retype`, `remove`, `set`), one operation at a time. A rejected edit comes back with the errors to fix. Use `write_model_file` only for a new module.
 3. Check the change with `check` and `simulate`. The canvas marks the changed declarations and lists the change with its text differences; show related views with `visualize`.
-4. Carry the change into the code:
+4. Once the person agreed, carry the change into the code (section 6):
    - When code generation covers it, run `npx appling generate --migrate` for renames, type changes and removals, or `npx appling generate --sync` for everything else, then work through the new registry tasks with the `appling-registry` skill.
    - When it does not (code that was not generated, or a target without that element), change the code by hand and mark its declarations with `record_code_references`.
 5. Run the tests.
 
 The direction also runs the other way: when you or the person change behavior in the code, change the model to match, so the model never says something the code does not do.
 
-## 6. Explain how something works
+## 6. The flow after a design or a change
+
+Unless the person or the project's agent instructions (`CLAUDE.md`, `AGENTS.md` and the like) define their own flow for Appling, follow this one after you design a new application or change one. Do the first step directly; propose each later step and go on only when the person agrees. Sections 3 to 5 say how each step is done.
+
+1. Apply the change to the model and `check` it.
+2. Propose to generate it: `npx appling generate` for a new application, `--migrate` or `--sync` for a change.
+3. Propose to work through the new registry tasks with the `appling-registry` skill.
+4. Propose the UI: fine tune the generated UI, or set up a UI stack (below).
+5. Test the result: run the generated tests, then open the application in a browser tool you have (a Playwright or Chrome MCP server, or the stack's own browser tests) and walk the pages of the change as the actors who use them. Report what fails. Without a browser tool, say so and list what to check by hand.
+
+### The UI stack
+
+The model's layouts fix the shell: its areas, which navigation stands where, the main grid, drawers, modals and what changes per screen size. The UI styles that shell and never invents another structure. When the person wants a different shell, change the layout in the model first and generate again.
+
+Once the generated code is finished and its tests pass, ask whether to continue with the UI. Offer the default of the target's stack, its alternatives, or a UI stack the person specifies:
+
+| Stack | Default | Alternatives |
+|---|---|---|
+| Django | Tailwind v4 and daisyUI through django-tailwind-cli, django-cotton components, django-htmx | Oat, which needs no build; crispy forms with Bootstrap 5 for applications full of forms |
+| Phoenix (Ash) | The Tailwind and daisyUI that Phoenix ships, with daisyUI's drawer, modal and tabs | Petal Components; SaladUI |
+| Go | The standard library mux, templ, shadcn-templ, htmx | `html/template` with Oat and htmx; gomponents |
+| Rust | axum, Askama, htmx, daisyUI or Oat | MiniJinja; Maud |
+
+For Go and Rust the pages are registry tasks, so the UI stack is how you implement them. Before you install anything, research the chosen libraries on the web: the current version, whether they are maintained, the license and how they install without a Node build. Prefer light, minimal libraries that are easy to theme, and tell the person what you found. Then apply them to the generated templates (the base and layout templates, the page template, the markup of lists, details and forms), keep the generated structure and its `@appling` markers, and keep the tests passing.
+
+## 7. Explain how something works
 
 Answer from the model, not from the code: find the elements with `graph_query`, read them with `read_source`, ask `simulate` about behavior. Show them with `visualize`, or walk through a workflow with a `visual_playbook` of its steps. Read the code only for how something is implemented, and say so when code and model disagree.

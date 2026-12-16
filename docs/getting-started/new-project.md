@@ -67,7 +67,7 @@ Start the agent in the project folder and describe what you want, such as "I wan
 - Code comes from the model through [code generation](../codegen/overview.md) with the stack in `appling.config.json`, and the [registry skill](../tools/ai.md#registry-skill) finishes what generation leaves open.
 - Every later request, a feature, a change or a bug, starts as a change of the model.
 - While only the model exists, the agent applies model changes directly, without asking.
-- Once the code exists, model and code change together in both directions: the agent carries a model change into the code with `appling generate --migrate` or `--sync` where generation covers it, changes the code by hand otherwise, and brings changes made in the code back into the model.
+- Once the code exists, model and code change together in both directions: the agent proposes to carry a model change into the code and then does it with `appling generate --migrate` or `--sync` where generation covers it, changes the code by hand otherwise, and brings changes made in the code back into the model.
 
 The `appling` skill holds the details: how to find out where the project stands, how to learn the language with `language_reference`, the layer order for a new model, generating and releasing, and how to carry a change through model and code. See [AI tools](../tools/ai.md#appling-skill-and-rules).
 

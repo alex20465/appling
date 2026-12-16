@@ -53,7 +53,7 @@ Agent sessions also get tools that draw on the repo's canvas in the inspector. T
 
 ## Appling skill and rules
 
-`rules/appling.md` is a short, always loaded instruction: the model is the source of truth, every requirement goes through the model first, changes apply directly while only the model exists and go into model and code together once code exists, and in an agent session the work shows on the canvas. `skills/appling/SKILL.md` holds the knowledge: orient in the project, learn the language, design a new application layer by layer, generate it, and carry changes through model and code. `npx @appling/cli init` wires both into Claude Code, Codex, OpenCode, Gemini CLI and Antigravity CLI by reference into `node_modules`, so updating this package updates them.
+`rules/appling.md` is a short, always loaded instruction: the model is the source of truth, every requirement goes through the model first, changes apply directly while only the model exists and go into model and code together once code exists, and in an agent session the work shows on the canvas. `skills/appling/SKILL.md` holds the knowledge: orient in the project, learn the language, design a new application layer by layer, generate it, carry changes through model and code, and follow a default flow after a design or a change (generate, work the tasks, set up the UI stack of the target, test in a browser) unless the project defines its own. `npx @appling/cli init` wires both into Claude Code, Codex, OpenCode, Gemini CLI and Antigravity CLI by reference into `node_modules`, so updating this package updates them.
 
 ## Registry skill
 
