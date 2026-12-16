@@ -126,6 +126,15 @@ module shop core {
     consistency eventual
   }
 
+  action Reassign on Order {
+    input {
+      to: party.Person
+    }
+    effect {
+      set buyer = to
+    }
+  }
+
   action Sell on Product {
     requires { stock > 0 }
     effect {

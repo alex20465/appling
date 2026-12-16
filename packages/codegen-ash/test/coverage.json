@@ -1,7 +1,7 @@
 [
   {
     "kind": "Action",
-    "generated": 1,
+    "generated": 2,
     "partial": 2,
     "todo": 1,
     "tasks": 9,
@@ -217,7 +217,7 @@
   },
   {
     "kind": "Param",
-    "generated": 12,
+    "generated": 13,
     "partial": 0,
     "todo": 0,
     "tasks": 0,
@@ -273,7 +273,7 @@
   },
   {
     "kind": "SetEffect",
-    "generated": 6,
+    "generated": 7,
     "partial": 0,
     "todo": 0,
     "tasks": 0,
@@ -321,7 +321,7 @@
   },
   {
     "kind": "total",
-    "generated": 122,
+    "generated": 125,
     "partial": 19,
     "todo": 18,
     "tasks": 55,
