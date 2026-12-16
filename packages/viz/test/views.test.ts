@@ -736,17 +736,17 @@ const FRAMED = `module shop {
   page Profile route "/profile" { }
   navigation Main { "Carts" icon "shopping-cart" -> CartList }
   layout Settings for Profile in Shell {
-    sider icons
-    main { tabs { navigation Main } }
+    area menu icons
+    area page { area sections as navigation tabs { navigation Main } }
   }
   layout Shell {
-    header
-    sider { navigation Main }
-    main grid 12
+    area top as banner
+    area menu as navigation { navigation Main }
+    area page as main grid 12
     place CartList { list span 8 detail span 4 }
-    when narrow { sider as drawer main grid 1 }
+    when narrow { area menu as drawer area page grid 1 }
   }
-  layout Bare for Login { main }
+  layout Bare for Login { area page as main }
 }
 `;
 

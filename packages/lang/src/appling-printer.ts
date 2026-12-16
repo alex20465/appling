@@ -11,7 +11,7 @@ const INDENT = '  ';
 const BLOCKS = new Set([
     'Module', 'Actor', 'Enum', 'ValueType', 'Entity', 'Event', 'Action', 'Machine', 'Query', 'Projection',
     'External', 'UseCase', 'Interface', 'Page', 'Navigation', 'NavItem', 'Messages', 'Migration', 'ForEffect', 'UpdateEffect', 'Scenario',
-    'Layout', 'LayoutRegion', 'BodyPart', 'Placement', 'LayoutVariant'
+    'Layout', 'Area', 'Arrangement', 'Placement', 'LayoutVariant'
 ]);
 const CLAUSES = new Set(['input', 'effect', 'errors', 'consistency', 'where', 'sort', 'paginate', 'auth', 'limit', 'cors', 'given', 'when', 'then']);
 const INLINE_BRACES_AFTER = new Set(['where']);

@@ -224,7 +224,7 @@ Named elements:
 | `Page`, `Navigation`, `Flow`, `Messages` | `page`, `navigation`, `flow`, `messages` |
 | `Migration` | `migration` |
 | `Scenario` | [`scenario`](../language/scenarios.md); its given rows (`Fixture`), actor (`ScenarioActor`), call (`Call`) and checks (`Expectation`, `Emitted`) fold into its `data`, with `fails`, `error` and `refused` for the other forms of `then` |
-| `Layout` | [`layout`](../language/layout.md); its regions (`LayoutRegion` with `kind`, `drawer`, `columns` and `items`), placements (`Placement` with the `page` and its `parts`, each a `kind` and a `span`) and sizes (`LayoutVariant` with `size` and `regions`) fold into its `data`; edges `pages` and `page` lead to its pages, `navigation` to the navigations of its regions |
+| `Layout` | [`layout`](../language/layout.md); its areas (`Area` with `name`, `role`, `shown`, `edge`, `columns`, `icons`, `items`, the `areas` in it and their `arrangements`), its `arrangements` (`Arrangement` with `rows`, each a string of `cells`), placements (`Placement` with the `page` and its `parts`, each a `kind` and a `span` or an `area`), `shows` (`Show` with `pages` and the `area`) and sizes (`LayoutVariant` with `size`, `areas` and `arrangements`) fold into its `data`; edges `pages` and `page` lead to its pages, `navigation` to the navigations of its areas |
 
 Unnamed elements, which get a key instead of a name:
 

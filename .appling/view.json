@@ -2,6 +2,6 @@
   "lens": "behavior",
   "relevance": "supporting",
   "linkEntities": false,
-  "view": "levels",
+  "view": "screens",
   "hidden": []
 }

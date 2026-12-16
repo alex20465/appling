@@ -2,11 +2,11 @@ import { AstUtils, WorkspaceCache, type AstNode, type ValidationAcceptor, type V
 import {
     isAction, isActor, isBinaryExpr, isBoolExpr, isEntity, isField, isExternal, isRole, isExternalOperation, isMemberExpr, isNameExpr, isEnum, isLayout, isMachine, isMigration, isModule, isValueType,
     type ApplingAstType, type Endpoint, type External, type ExternalKey, type Interface, type Machine, type Migration, type MigrationStep, type Model,
-    type Expr, type Layout, type LayoutRegion, type NavItem, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
+    type Area, type Expr, type Layout, type LayoutVariant, type NavItem, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
 } from './generated/ast.js';
 import { scenarioTarget } from './appling-scenario.js';
 import { icons } from 'lucide';
-import { layoutChain, layoutPages, layoutRegions, mainColumns } from './appling-layout.js';
+import { areasIn, cellsOf, LayoutAreas, layoutChain, layoutPages } from './appling-layout.js';
 import { effectEntity, namedPaths, projectionSourceEntity } from './appling-scope.js';
 import { ExpressionTyper } from './appling-types.js';
 import { doesTargets } from './appling-does.js';
@@ -255,42 +255,77 @@ export class ApplingValidator {
     }
 
     checkLayout(layout: Layout, accept: ValidationAcceptor): void {
-        const once = (regions: LayoutRegion[], where: string) => {
-            const kinds = new Set<string>();
-            for (const region of regions) {
-                if (kinds.has(region.kind)) accept('error', `${where} already has a ${region.kind}.`, { node: region, property: 'kind' });
-                kinds.add(region.kind);
-                if (region.columns !== undefined && !(Number.isInteger(region.columns) && region.columns >= 1)) {
-                    accept('error', 'A grid has one or more whole columns.', { node: region, property: 'columns' });
-                }
-                const parts = new Set<string>();
-                for (const part of region.parts) {
-                    if (parts.has(part.kind)) accept('error', `The main region already has ${part.kind === 'tabs' ? 'tabs' : 'a sider'}.`, { node: part, property: 'kind' });
-                    parts.add(part.kind);
-                }
-                // a sider that lists no navigations shows the ones of the nearest sider that does
-                const shown = region.items.length ? region.items : layoutRegions(layout).find(r => r.kind === 'sider' && r.items.length)?.items ?? [];
-                for (const navigation of region.icons ? shown.flatMap(i => i.navigation.ref ?? []) : []) {
-                    for (const item of navigation.items.filter(i => !i.icon)) {
-                        accept('error', `"${item.label}" of navigation ${navigation.name} needs an icon: this sider shows only icons.`, { node: region, property: 'icons' });
-                    }
+        const areas = new LayoutAreas(layout);
+        /** The areas of one holder, each named once with a whole grid, and one arrangement per level. */
+        const stated = (own: Area[], holders: (Layout | LayoutVariant | Area)[], where: string) => {
+            const names = new Set<string>();
+            for (const area of own) {
+                if (names.has(area.name)) accept('error', `${where} already has an area "${area.name}".`, { node: area, property: 'name' });
+                names.add(area.name);
+                if (area.columns !== undefined && !(Number.isInteger(area.columns) && area.columns >= 1)) {
+                    accept('error', 'A grid has one or more whole columns.', { node: area, property: 'columns' });
                 }
             }
-            return kinds;
+            for (const holder of holders) {
+                if (holder.arrangements[1]) accept('error', 'The areas here are already arranged.', { node: holder.arrangements[1] });
+            }
         };
-        once(layout.regions, `Layout "${layout.name}"`);
+        /** The arrangements a holder states, and the overlays it states that still stand in one it keeps. */
+        const arranged = (at: LayoutAreas, holder: Layout | LayoutVariant, own: Area[]) => {
+            for (const level of [undefined, ...at.names]) {
+                const arrangement = at.arrangement(level);
+                if (!arrangement) continue;
+                const mine = arrangement.$container === holder || own.includes(arrangement.$container as Area);
+                const cells = cellsOf(arrangement);
+                const named = [...new Set(cells.flat())].filter(name => name !== '.');
+                for (const name of named.filter(name => at.floats(name) && at.parent(name) === level)) {
+                    const area = at.of(name)[0];
+                    if (mine) accept('error', `Area "${name}" floats as a ${area.shown} and stands in no arrangement.`, { node: arrangement });
+                    else if (own.includes(area)) accept('error', `Area "${name}" is a ${area.shown} here and still stands in the arrangement: restate "arrange" without it.`, { node: area, property: 'shown' });
+                }
+                if (!mine) continue;
+                arrangement.rows.forEach((row, i) => {
+                    if (cells[i].length !== cells[0].length) accept('error', `Every row of an arrangement has as many cells: this one has ${cells[i].length}, the first ${cells[0].length}.`, { node: row });
+                });
+                for (const name of named) {
+                    if (!at.has(name) || at.parent(name) !== level) {
+                        accept('error', `No area "${name}" here: an arrangement names the areas beside it, or "." for an empty cell.`, { node: arrangement });
+                        continue;
+                    }
+                    const where = cells.flatMap((row, y) => row.flatMap((cell, x) => cell === name ? [{ x, y }] : []));
+                    const xs = where.map(c => c.x), ys = where.map(c => c.y);
+                    if (where.length !== (Math.max(...xs) - Math.min(...xs) + 1) * (Math.max(...ys) - Math.min(...ys) + 1)) {
+                        accept('error', `Area "${name}" is not a rectangle in this arrangement.`, { node: arrangement });
+                    }
+                }
+                if (at.main !== undefined && at.parent(at.main) === level && !named.includes(at.main)) {
+                    accept('error', `The arrangement leaves out "${at.main}", the main area.`, { node: arrangement });
+                }
+            }
+        };
+        const own = areasIn(layout.areas);
+        stated(own, [layout, ...own], `Layout "${layout.name}"`);
         if (layout.parent?.ref && layoutChain(layout.parent.ref).includes(layout)) accept('error', `Layout "${layout.name}" is in itself.`, { node: layout, property: 'parent' });
-        const kinds = new Set(layoutRegions(layout).map(r => r.kind));
-        if (!kinds.has('main')) accept('error', `Layout "${layout.name}" needs a main region, where its pages stand.`, { node: layout, property: 'name' });
+        const mains = areas.names.filter(name => areas.role(name) === 'main');
+        if (!mains.length) accept('error', `Layout "${layout.name}" needs a main area, where its pages stand.`, { node: layout, property: 'name' });
+        for (const area of own.filter(a => a.role === 'main' && a.name !== mains.at(-1))) {
+            accept('error', `Layout "${layout.name}" already has a main area, "${mains.at(-1)}".`, { node: area, property: 'role' });
+        }
+        arranged(areas, layout, own);
+        this.checkAreaIcons(areas, own, accept);
 
         const sizes = new Set<string>();
         for (const variant of layout.variants) {
             if (sizes.has(variant.size)) accept('error', `Layout "${layout.name}" already says what changes when ${variant.size}.`, { node: variant, property: 'size' });
             sizes.add(variant.size);
-            once(variant.regions, `"when ${variant.size}"`);
-            for (const region of variant.regions.filter(r => !kinds.has(r.kind))) {
-                accept('error', `Layout "${layout.name}" has no ${region.kind} to change when ${variant.size}.`, { node: region, property: 'kind' });
+            const restated = areasIn(variant.areas);
+            stated(restated, [variant, ...restated], `"when ${variant.size}"`);
+            for (const area of restated.filter(a => !areas.has(a.name))) {
+                accept('error', `Layout "${layout.name}" has no area "${area.name}" to change when ${variant.size}.`, { node: area, property: 'name' });
             }
+            const sized = new LayoutAreas(layout, variant);
+            arranged(sized, variant, restated);
+            this.checkAreaIcons(sized, restated, accept);
         }
 
         const others = this.layouts.get('all', () => this.services.shared.workspace.LangiumDocuments.all
@@ -305,23 +340,48 @@ export class ApplingValidator {
         });
 
         // a page another layout names after `for` is not one of the pages a layout without `for` arranges
-        const arranged = new Set(layoutPages(layout).filter(page => layout.pages.length || !others.some(l => l.pages.some(p => p.ref === page))));
-        const columns = mainColumns(layoutRegions(layout));
+        const arrangedPages = new Set(layoutPages(layout).filter(page => layout.pages.length || !others.some(l => l.pages.some(p => p.ref === page))));
+        const shown = new Map<AstNode, string>();
+        for (const show of layout.shows) {
+            if (!areas.has(show.area)) accept('error', `Layout "${layout.name}" has no area "${show.area}".`, { node: show, property: 'area' });
+            show.pages.forEach((reference, index) => {
+                const page = reference.ref;
+                if (!page) return;
+                if (!arrangedPages.has(page)) accept('error', `Layout "${layout.name}" does not arrange page ${page.name}: name it after "for".`, { node: show, property: 'pages', index });
+                if (shown.has(page)) accept('error', `Page ${page.name} is already shown in area "${shown.get(page)}".`, { node: show, property: 'pages', index });
+                shown.set(page, show.area);
+            });
+        }
         const placed = new Set<AstNode>();
         for (const placement of layout.placements) {
             const page = placement.page.ref;
             if (!page) continue;
-            if (!arranged.has(page)) accept('error', `Layout "${layout.name}" does not arrange page ${page.name}: name it after "for".`, { node: placement, property: 'page' });
+            if (!arrangedPages.has(page)) accept('error', `Layout "${layout.name}" does not arrange page ${page.name}: name it after "for".`, { node: placement, property: 'page' });
             if (placed.has(page)) accept('error', `Page ${page.name} is already placed in this layout.`, { node: placement, property: 'page' });
             placed.add(page);
+            const stands = shown.get(page) ?? areas.main;
+            const columns = areas.columns(stands);
             placement.parts.forEach((part, i) => {
                 const kind = page.components[i]?.$type.replace('View', '').toLowerCase();
                 if (!kind) accept('error', `Page ${page.name} has ${page.components.length} components, not ${i + 1}.`, { node: part, property: 'kind' });
                 else if (kind !== part.kind) accept('error', `Component ${i + 1} of page ${page.name} is a ${kind}, not a ${part.kind}.`, { node: part, property: 'kind' });
-                if (!(Number.isInteger(part.span) && part.span >= 1 && part.span <= columns)) {
-                    accept('error', `A part spans 1 to ${columns} columns, the grid of main.`, { node: part, property: 'span' });
+                if (part.area !== undefined && !areas.has(part.area)) accept('error', `Layout "${layout.name}" has no area "${part.area}".`, { node: part, property: 'area' });
+                if (part.span !== undefined && !(Number.isInteger(part.span) && part.span >= 1 && part.span <= columns)) {
+                    accept('error', `A part spans 1 to ${columns} columns, the grid of area "${stands}".`, { node: part, property: 'span' });
                 }
             });
+        }
+    }
+
+    /** An area that shows only icons needs one on every entry of its navigations, the ones of its nearest statement that lists any. */
+    private checkAreaIcons(areas: LayoutAreas, own: Area[], accept: ValidationAcceptor): void {
+        for (const area of own.filter(a => a.icons)) {
+            const items = areas.of(area.name).find(a => a.items.length)?.items ?? [];
+            for (const navigation of items.flatMap(i => i.navigation.ref ?? [])) {
+                for (const item of navigation.items.filter(i => !i.icon)) {
+                    accept('error', `"${item.label}" of navigation ${navigation.name} needs an icon: area "${area.name}" shows only icons.`, { node: area, property: 'icons' });
+                }
+            }
         }
     }
 

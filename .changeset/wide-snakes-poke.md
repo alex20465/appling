@@ -9,4 +9,4 @@
 "appling-vscode": patch
 ---
 
-Add the layout construct: regions (header, sider, main with a grid, footer), body siders and tabs, page placements, screen sizes, layouts in layouts and navigation icons, with a Layout view in the inspector and layout code for Django and Ash.
+Add the layout construct: named areas with a WAI-ARIA role (banner, navigation, main, complementary, contentinfo, search), drawers, modals and tabs, areas in areas, an arrangement in rows, pages and components that open in an area, screen sizes, layouts in layouts and navigation icons, with a Layout view in the inspector and layout code for Django and Ash, which both read the classic frame of a layout.

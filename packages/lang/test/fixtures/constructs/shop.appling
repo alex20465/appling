@@ -253,40 +253,66 @@ module shop core {
 
   // Layout, outside the layers
   layout Detail for OrderDetail in Shell {
-    main {
-      tabs
+    area page {
+      area sections as navigation tabs {
+        navigation Main
+      }
+    }
+    area sure as modal
+    place OrderDetail {
+      detail span 8
+      detail span 4
+      form in panel
+      form in sure
     }
   }
 
   layout Shell for Orders title "Shop" describe "The frame around the shop pages" {
-    header {
+    area head as banner {
       navigation Main
     }
-    sider icons {
+    area find as search drawer top
+    area menu as navigation icons {
       navigation Main
     }
-    main grid 12 {
-      sider {
+    area page as main grid 12 {
+      area side as navigation {
         navigation Main
       }
-      tabs {
-        navigation Main
+      area body
+      arrange {
+        "side body"
       }
     }
-    footer
+    area help as complementary
+    area panel as drawer right {
+      area more as drawer bottom
+    }
+    area foot as contentinfo
+    arrange {
+      "head head head"
+      "menu page help"
+      ".    foot foot"
+    }
     place Orders {
       list span 8
       list span 4
     }
+    show Orders in page
     when narrow {
-      sider as drawer
-      main grid 1
+      area menu as drawer left
+      area page grid 1
+      arrange {
+        "head"
+        "page"
+        "foot"
+      }
     }
     when medium {
-      main grid 6
+      area page grid 6
     }
     when wide {
-      footer {
+      area foot {
         navigation Main
       }
     }

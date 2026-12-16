@@ -1,0 +1,9 @@
+{
+  "lens": "access",
+  "relevance": "internal",
+  "view": "screens",
+  "hidden": [
+    "Role",
+    "Tenant"
+  ]
+}

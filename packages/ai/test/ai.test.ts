@@ -10,7 +10,7 @@ import { createMcpServer, MAX_ATTEMPTS, Project, type VisualHost } from '../src/
 
 function workspace(): string {
     const root = mkdtempSync(join(tmpdir(), 'appling-ai-'));
-    cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
+    cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true, filter: source => !source.endsWith('/layouts') });
     return root;
 }
 

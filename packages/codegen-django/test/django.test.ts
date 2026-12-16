@@ -724,10 +724,10 @@ test('a layout becomes the base template of its pages, with its regions, its siz
             page Help route "/help" { }
             navigation Main { "Orders" icon "package" -> Orders }
             layout Shell for Orders {
-                sider icons { navigation Main }
-                main grid 6 { tabs { navigation Main } }
+                area menu as navigation icons { navigation Main }
+                area page as main grid 6 { area sections as navigation tabs { navigation Main } }
                 place Orders { list span 4 }
-                when narrow { sider as drawer main grid 1 }
+                when narrow { area menu as drawer area page grid 1 }
             }
         }`
     });

@@ -2,12 +2,33 @@ import type { Graph, GraphNode } from './graph.js';
 
 export type ScreenSize = 'narrow' | 'medium' | 'wide';
 
+/** A named part of the screen, with the areas that stand in it. */
+export interface LayoutArea {
+    name: string;
+    /** Its WAI-ARIA landmark role. */
+    role?: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search';
+    /** A drawer or a modal floats above the other areas; tabs show its navigations or its areas one at a time. */
+    shown?: 'drawer' | 'modal' | 'tabs';
+    /** The edge a drawer slides in from. */
+    edge?: 'left' | 'right' | 'top' | 'bottom';
+    /** It shows only the icons of its entries. */
+    icons?: boolean;
+    /** The columns of its grid, where it names one. */
+    columns?: number;
+    /** The navigations it holds. */
+    menus: string[];
+    areas: LayoutArea[];
+    /** Where the areas in it stand: rows of area names, `.` for an empty cell. */
+    rows?: string[][];
+}
+
 /** What stands inside the page body: a sider beside the page's components or tabs above them. */
 export interface BodyPart {
     kind: 'sider' | 'tabs';
     menus: string[];
 }
 
+/** An area of the classic frame: a bar above, a column beside, the page and a bar below. */
 export interface LayoutRegion {
     kind: 'header' | 'sider' | 'main' | 'footer';
     /** A sider that slides in over the page. */
@@ -22,34 +43,43 @@ export interface LayoutRegion {
     parts: BodyPart[];
 }
 
-/** A layout: its regions as declared and on each screen size it changes, its pages and the columns their components span. */
-export interface ModelLayout {
-    qn: string;
+interface Arranged {
+    areas: LayoutArea[];
+    /** Where the areas of the layout stand. */
+    rows?: string[][];
+    /** The classic frame among the areas: the first banner, navigation and contentinfo of the layout and its main area. */
     regions: LayoutRegion[];
-    sizes: { size: ScreenSize, regions: LayoutRegion[] }[];
+}
+
+/** A layout: its areas as declared and on each screen size it changes, its pages, where they open and where their components stand. */
+export interface ModelLayout extends Arranged {
+    qn: string;
+    sizes: (Arranged & { size: ScreenSize })[];
     pages: string[];
+    /** Per page that opens in another area than main, that area. */
+    shows: Record<string, string>;
+    /** Per placed page its components in their order: the columns one spans or the area it stands in. */
+    parts: Record<string, { span?: number, area?: string }[]>;
     /** Per placed page the columns of its components, in their order. */
     spans: Record<string, number[]>;
 }
 
-/** The columns of a main region when neither the layout nor a layout it is in names a grid, as in `@appling/lang`. */
+/** The columns of a main area that names no grid, as in `@appling/lang`. */
 const GRID = 12;
 
-interface ItemsData {
-    items?: { navigation: string }[];
+interface Holder {
+    areas?: AreaData[];
+    arrangements?: { rows: { cells: string }[] }[];
 }
 
-interface RegionData extends ItemsData {
-    kind: LayoutRegion['kind'];
-    drawer?: boolean;
+interface AreaData extends Holder {
+    name: string;
+    role?: LayoutArea['role'];
+    shown?: LayoutArea['shown'];
+    edge?: LayoutArea['edge'];
     icons?: boolean;
     columns?: number;
-    parts?: (ItemsData & { kind: BodyPart['kind'] })[];
-}
-
-interface VariantData {
-    size: ScreenSize;
-    regions: RegionData[];
+    items?: { navigation: string }[];
 }
 
 /** The regions of a layout on one screen size. */
@@ -57,26 +87,45 @@ export function regionsOf<L extends Pick<ModelLayout, 'regions' | 'sizes'>>(layo
     return layout.sizes.find(s => s.size === size)?.regions ?? layout.regions;
 }
 
-const menus = (data: ItemsData, base?: { menus: string[] }) => data.items?.map(i => i.navigation) ?? base?.menus ?? [];
+const rowsOf = (holder: Holder) => holder.arrangements?.[0]?.rows.map(row => row.cells.split(/\s+/).filter(Boolean));
+const all = (areas: LayoutArea[]): LayoutArea[] => areas.flatMap(area => [area, ...all(area.areas)]);
 
 /**
- * Regions with some of them restated: a restated region keeps its grid, its navigations and its body parts unless it
- * gives its own, while `icons` and `as drawer` hold only where they are written.
+ * Areas with some of them restated by their name, wherever they stand: a restated area keeps its role, its grid, its
+ * navigations, its areas and their arrangement unless it gives its own, while `shown`, the edge and `icons` hold only
+ * where they are written. An area of a new name is added.
  */
-function restate(base: LayoutRegion[], restated: RegionData[]): LayoutRegion[] {
-    const region = (r: RegionData, old?: LayoutRegion): LayoutRegion => ({
-        kind: r.kind, drawer: r.drawer, icons: r.icons, columns: r.kind === 'main' ? r.columns ?? old?.columns ?? GRID : undefined, menus: menus(r, old),
-        parts: r.parts?.map(part => ({ kind: part.kind, menus: menus(part, old?.parts.find(p => p.kind === part.kind)) })) ?? old?.parts ?? []
+function restate(base: LayoutArea[], stated: AreaData[] = []): LayoutArea[] {
+    const tree = structuredClone(base);
+    const put = (level: LayoutArea[], data: AreaData) => {
+        let area = all(tree).find(a => a.name === data.name);
+        if (!area) level.push(area = { name: data.name, menus: [], areas: [] });
+        Object.assign(area, {
+            role: data.role ?? area.role, shown: data.shown, edge: data.edge, icons: data.icons || undefined, columns: data.columns ?? area.columns,
+            menus: data.items?.length ? data.items.map(i => i.navigation) : area.menus, rows: rowsOf(data) ?? area.rows
+        });
+        for (const inner of data.areas ?? []) put(area.areas, inner);
+    };
+    for (const data of stated) put(tree, data);
+    return tree;
+}
+
+function arranged(areas: LayoutArea[], rows?: string[][]): Arranged {
+    const kinds: Partial<Record<NonNullable<LayoutArea['role']>, LayoutRegion['kind']>> = { banner: 'header', navigation: 'sider', main: 'main', contentinfo: 'footer' };
+    const main = all(areas).find(a => a.role === 'main');
+    const regions = [...areas.filter(a => a !== main), ...(main ? [main] : [])].flatMap((area): LayoutRegion[] => {
+        const kind = area.role && kinds[area.role];
+        return kind ? [{
+            kind, drawer: area.shown === 'drawer' || undefined, icons: area.icons, columns: kind === 'main' ? area.columns ?? GRID : undefined, menus: area.menus,
+            parts: kind === 'main' ? area.areas.filter(a => a.role === 'navigation').map(a => ({ kind: a.shown === 'tabs' ? 'tabs' as const : 'sider' as const, menus: a.menus })) : []
+        }] : [];
     });
-    return [
-        ...base.map(old => { const r = restated.find(r => r.kind === old.kind); return r ? region(r, old) : old; }),
-        ...restated.filter(r => !base.some(old => old.kind === r.kind)).map(r => region(r))
-    ];
+    return { areas, rows, regions: regions.filter((r, i) => regions.findIndex(o => o.kind === r.kind) === i) };
 }
 
 /**
  * Every layout of the graph. A layout without `for` arranges the pages of its module that no other layout names. A
- * layout `in` another starts from that layout's regions and sizes and restates what differs, and so does a size.
+ * layout `in` another starts from that layout's areas, arrangement and sizes and restates what differs, and so does a size.
  */
 export function layoutsOf(graph: Graph): ModelLayout[] {
     const layouts = graph.nodes.filter(n => n.kind === 'Layout');
@@ -87,17 +136,24 @@ export function layoutsOf(graph: Graph): ModelLayout[] {
         return [...(parent && !seen.includes(parent) ? chain(parent, [...seen, layout]) : []), layout];
     };
     return layouts.map(layout => {
-        const line = chain(layout);
-        const regions = line.reduce((base, l) => restate(base, (l.data.regions ?? []) as RegionData[]), [] as LayoutRegion[]);
-        const variants = line.flatMap(l => (l.data.variants ?? []) as VariantData[]);
+        const line = chain(layout).map(l => l.data as Holder & { variants?: (Holder & { size: ScreenSize })[] });
+        const areas = line.reduce((base, l) => restate(base, l.areas), [] as LayoutArea[]);
+        const rows = line.map(rowsOf).findLast(Boolean);
+        const variants = line.flatMap(l => l.variants ?? []);
         const own = (layout.data.pages ?? []) as string[];
+        const main = arranged(areas).regions.find(r => r.kind === 'main')?.columns ?? GRID;
+        const parts = Object.fromEntries(((layout.data.placements ?? []) as { page: string, parts: { span?: number, area?: string }[] }[])
+            .map(p => [p.page, p.parts.map(({ span, area }) => ({ span, area }))]));
         return {
-            qn: layout.qn, regions,
-            sizes: [...new Set(variants.map(v => v.size))].map(size => ({
-                size, regions: variants.filter(v => v.size === size).reduce((base, v) => restate(base, v.regions), regions)
-            })),
+            qn: layout.qn, ...arranged(areas, rows),
+            sizes: [...new Set(variants.map(v => v.size))].map(size => {
+                const of = variants.filter(v => v.size === size);
+                return { size, ...arranged(of.reduce((base, v) => restate(base, v.areas), areas), of.map(rowsOf).findLast(Boolean) ?? rows) };
+            }),
             pages: own.length ? own : graph.nodes.filter(n => n.kind === 'Page' && n.module === layout.module && !named.has(n.qn)).map(n => n.qn),
-            spans: Object.fromEntries(((layout.data.placements ?? []) as { page: string, parts: { span: number }[] }[]).map(p => [p.page, p.parts.map(part => part.span)]))
+            shows: Object.fromEntries(((layout.data.shows ?? []) as { pages: string[], area: string }[]).flatMap(s => s.pages.map(page => [page, s.area]))),
+            parts,
+            spans: Object.fromEntries(Object.entries(parts).map(([page, placed]) => [page, placed.map(p => p.span ?? main)]))
         };
     });
 }

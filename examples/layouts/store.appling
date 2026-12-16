@@ -1,0 +1,95 @@
+// A storefront: search slides down from the top, the cart slides in from the right, and removing an item asks in a
+// modal above the cart. Two navigations stand in the footer.
+module store {
+  entity Product {
+    name: String
+    price: Money
+  }
+
+  entity CartLine {
+    product: Product
+    quantity: Int
+  }
+
+  query Catalog from Product {
+  }
+
+  query CartLines from CartLine {
+  }
+
+  projection ProductCard from Product {
+    name
+    price
+  }
+
+  projection LineRow from CartLine {
+    quantity
+  }
+
+  action AddToCart on CartLine {
+  }
+
+  action RemoveLine on CartLine {
+  }
+
+  page Shop route "/shop" {
+    list Catalog as ProductCard
+  }
+
+  page ProductPage route "/shop/{id}" {
+    detail ProductCard
+    form AddToCart
+  }
+
+  page Cart route "/cart" {
+    list CartLines as LineRow actions RemoveLine
+    form RemoveLine
+  }
+
+  page Search route "/search" {
+    list Catalog as ProductCard
+  }
+
+  navigation Departments {
+    "Shop" -> Shop
+    "Cart" -> Cart
+  }
+
+  navigation Service {
+    "Search" -> Search
+  }
+
+  layout Front {
+    area brand as banner {
+      navigation Departments
+    }
+    area find as search drawer top grid 6
+    area page as main grid 12
+    area cart as complementary drawer right grid 1 {
+      area sure as modal
+    }
+    area foot as contentinfo {
+      navigation Departments
+      navigation Service
+    }
+    arrange {
+      "brand"
+      "page"
+      "foot"
+    }
+    show Search in find
+    show Cart in cart
+    place ProductPage {
+      detail span 8
+      form span 4
+    }
+    place Cart {
+      list span 1
+      form in sure
+    }
+    when narrow {
+      area page grid 2
+      area cart as drawer bottom
+    }
+  }
+}

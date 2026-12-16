@@ -13,7 +13,7 @@ let root: string;
 
 beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'appling-inspect-'));
-    cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
+    cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true, filter: source => !source.endsWith('/layouts') });
     inspect = await startInspect(root);
 });
 

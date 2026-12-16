@@ -1,104 +1,86 @@
 ---
 title: Layouts
-description: "A layout arranges pages for people: the regions around them, the main grid their components stand on and what changes on smaller screens."
+description: A layout arranges pages for people in named areas.
 ---
 
-A layout says how pages are arranged: the regions around them, the grid of the main region, where the components of each page stand on it, and what changes per screen size. It is a module member outside the five layers. A layout names pages and navigations and nothing names a layout, so a model stays valid when you delete its layouts or keep them in a file of their own. Its keywords are `layout`, `header`, `sider`, `main`, `footer`, `grid`, `place`, `span`, `when` and `as drawer`.
+A layout says how pages are arranged: its areas, where they stand, what opens in which area, and what changes per screen size. Nothing names a layout, so a model stays valid without its layouts.
 
-```appling
-layout Shell {
-  header {
-    navigation Main
+```appling check
+module sales {
+  entity Order {
+    reference: String
   }
-  sider {
-    navigation Admin
+
+  projection OrderSummary from Order {
+    reference
   }
-  main grid 12
-  footer
-  place Orders {
-    list span 8
-    detail span 4
+
+  action Cancel on Order {
   }
-  when narrow {
-    sider as drawer
-    main grid 1
+
+  page OrderDetail route "/orders/{id}" {
+    detail OrderSummary
+    form Cancel
+  }
+
+  navigation Main {
+    "Order" -> OrderDetail
+  }
+
+  layout Shell {
+    area top as banner
+    area menu as navigation {
+      navigation Main
+    }
+    area page as main grid 12
+    area panel as drawer right {
+      area sure as modal
+    }
+    arrange {
+      "top  top"
+      "menu page"
+    }
+    show OrderDetail in panel
+    place OrderDetail {
+      detail span 12
+      form in sure
+    }
+    when narrow {
+      area menu as drawer
+      arrange {
+        "top"
+        "page"
+      }
+    }
   }
 }
 ```
 
 ## Pages of a layout
 
-`layout Auth for Login, Register { ... }` arranges the pages after `for`. A layout without `for` arranges every page of its module that no other layout names. A page has at most one layout, and a module has at most one layout without `for`. A layout in another module names exported pages by their module path, such as `sales.Orders`.
+`layout Auth for Login, Register { ... }` arranges the pages after `for`; without `for`, every page of its module that no other layout names. `layout Detail for OrderDetail in Shell { ... }` has the areas, arrangement and sizes of `Shell` and restates what differs.
 
-## Regions
+## Areas
 
-| Region | Form | Is |
+`area <name> as <role> <shown>` names a part of the screen; all after the name is optional.
+
+| Part | Values | Says |
 |---|---|---|
-| `header` | `header { navigation Main }` | The bar above the page |
-| `sider` | `sider { navigation Admin }`, `sider as drawer` | The column beside the page; `as drawer` makes it slide in over the page on demand |
-| `main` | `main grid 12` | Where the page stands, required; `grid` gives its columns, 12 without it |
-| `footer` | `footer { navigation Legal }` | The bar below the page |
+| role | `banner`, `navigation`, `main`, `complementary`, `contentinfo`, `search` | Its WAI-ARIA landmark. One area is `main`, where pages stand |
+| shown | `drawer`, `modal`, `tabs` | A drawer (`left`, `right`, `top` or `bottom`) or modal floats above the other areas; tabs show its navigations or areas one at a time |
+| `grid <n>` | columns, 12 without it | The grid its components stand on |
+| `icons` | | Its navigations show only icons |
 
-A region stands once per layout. `header`, `sider` and `footer` may hold navigations, one `navigation Name` per line.
+An area's block holds `navigation Name` lines and areas, which stand inside it; a drawer or modal in another opens above it. An area named like an existing one restates it, in a size or a layout `in` another: it keeps role, grid, navigations and areas unless it gives its own; shown and `icons` hold only where written.
 
-## Placing components
+## Arrangement
 
-`place Page { ... }` lists the components of a page in their order, each with its kind (`list`, `detail`, `form`) and the columns of the main grid it spans. Components side by side fill a row until the columns run out. A component without a place, and every component of a page without `place`, spans all columns.
+`arrange { ... }` holds one string per row with the names of its areas, `.` for an empty cell. An area in several cells spans them as a rectangle. It names the areas beside it, never a drawer or modal. Without it the areas stand below each other.
+
+## Show and place
+
+`show A, B in <area>` opens those pages in that area, not in main. `place Page { ... }` lists a page's components in their order, each with its kind (`list`, `detail`, `form`) and `span <n>`, its columns on the grid of the page's area, or `in <area>`. Without a place a component spans all columns.
 
 ## Screen sizes
 
-`when narrow`, `when medium` and `when wide` say what changes on a screen of that size; each target sets the widths. A size restates the regions it changes: `sider as drawer`, `main grid 1`. A restated region keeps its navigations unless it lists its own. A component never spans more columns than the grid of the size has.
-
-## Complete example
-
-```appling check
-module sales {
-  entity Order {
-    reference: String unique
-    total: Money
-  }
-
-  query OpenOrders from Order {
-  }
-
-  projection OrderSummary from Order {
-    reference
-    total
-  }
-
-  page Orders route "/orders" {
-    list OpenOrders as OrderSummary
-    detail OrderSummary
-  }
-
-  page Login route "/login" {
-  }
-
-  navigation Main {
-    "Orders" -> Orders
-  }
-
-  layout Shell {
-    header
-    sider {
-      navigation Main
-    }
-    main grid 12
-    footer
-    place Orders {
-      list span 8
-      detail span 4
-    }
-    when narrow {
-      sider as drawer
-      main grid 1
-    }
-  }
-
-  layout Bare for Login {
-    main grid 4
-  }
-}
-```
-
-The inspector draws layouts in its [Layout view](../tools/inspect.md#diagrams) and arranges the [Screens](../tools/inspect.md#diagrams) by them. The code generators do not generate layouts yet: each target lists a layout as a registry task.
+`when narrow`, `medium` or `wide` restates areas and the arrangement for that screen size.

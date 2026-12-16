@@ -1,0 +1,74 @@
+// A portal with two frames: the sign in pages stand alone in a narrow column, every other page in the frame with a
+// menu, and the first visit opens a welcome page as a modal.
+module portal {
+  entity Visitor {
+    email: String unique
+  }
+
+  projection VisitorCard from Visitor {
+    email
+  }
+
+  action SignIn on Visitor {
+  }
+
+  action Register on Visitor {
+  }
+
+  action Greet on Visitor {
+  }
+
+  page Login route "/login" {
+    form SignIn
+  }
+
+  page SignUp route "/signup" {
+    form Register
+  }
+
+  page Home route "/home" {
+    detail VisitorCard
+  }
+
+  page Welcome route "/welcome" {
+    form Greet
+  }
+
+  navigation Menu {
+    "Home" -> Home
+  }
+
+  layout Door for Login, SignUp {
+    area brand as banner
+    area page as main grid 4
+    arrange {
+      ". brand ."
+      ". page  ."
+    }
+    when narrow {
+      arrange {
+        "brand"
+        "page"
+      }
+    }
+  }
+
+  layout Inside {
+    area menu as navigation {
+      navigation Menu
+    }
+    area page as main
+    area hello as modal grid 6
+    arrange {
+      "menu page"
+    }
+    show Welcome in hello
+    when narrow {
+      area menu as navigation tabs
+      arrange {
+        "page"
+        "menu"
+      }
+    }
+  }
+}

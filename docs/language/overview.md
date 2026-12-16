@@ -56,7 +56,7 @@ Identifiers start with a letter or an underscore, followed by letters, digits or
 
 Many keywords are also valid names, so fields such as `state`, `from` or `input` stay legal:
 
-`state`, `input`, `value`, `from`, `to`, `on`, `for`, `step`, `list`, `detail`, `form`, `route`, `run`, `actions`, `fields`, `role`, `event`, `action`, `query`, `page`, `timeout`, `sort`, `when`, `create`, `read`, `update`, `delete`, `per`, `flow`, `actor`, `tenant`, `set`, `op`, `human`, `system`, `thirdparty`, `by`, `asc`, `desc`, `remove`, `rename`, `retype`, `roles`, `second`, `minute`, `hour`, `link`, `core`, `supporting`, `peripheral`, `internal`, `default`, `limit`, `messages`, `migration`, `is`, `does`, `describe`, `holds`, `handles`, `serves`, `shows`, `setting`, `secret`, `scenario`, `given`, `then`, `fails`, `refused`, `layout`, `header`, `footer`, `sider`, `drawer`, `main`, `grid`, `place`, `span`, `narrow`, `medium`, `wide`.
+`state`, `input`, `value`, `from`, `to`, `on`, `for`, `step`, `list`, `detail`, `form`, `route`, `run`, `actions`, `fields`, `role`, `event`, `action`, `query`, `page`, `timeout`, `sort`, `when`, `create`, `read`, `update`, `delete`, `per`, `flow`, `actor`, `tenant`, `set`, `op`, `human`, `system`, `thirdparty`, `by`, `asc`, `desc`, `remove`, `rename`, `retype`, `roles`, `second`, `minute`, `hour`, `link`, `core`, `supporting`, `peripheral`, `internal`, `default`, `limit`, `messages`, `migration`, `is`, `does`, `describe`, `holds`, `handles`, `serves`, `shows`, `setting`, `secret`, `scenario`, `given`, `then`, `fails`, `refused`, `layout`, `area`, `arrange`, `show`, `banner`, `complementary`, `contentinfo`, `search`, `drawer`, `modal`, `main`, `grid`, `place`, `span`, `narrow`, `medium`, `wide`, `icons`, `icon`, `tabs`, `left`, `right`, `top`, `bottom`.
 
 Followed by `:`, such a keyword is always a name, so a field named `state` may follow a field that ends with a modifier: `code: String unique` then `state: Status state`.
 
@@ -185,6 +185,6 @@ Other unnamed parts, such as preconditions, sort clauses, use case steps, page c
 | [Experience](experience.md) | `page`, `list`, `detail`, `form`, `navigation`, `flow`, `messages` |
 | [Expressions](expressions.md) | The CEL subset, typing, name resolution, builtins |
 | [Scenarios](scenarios.md) | `scenario` with `given`, `as`, `when`, `then`, run by the simulator |
-| [Layouts](layout.md) | `layout` with `header`, `sider`, `main`, `footer`, `place`, `when` |
+| [Layouts](layout.md) | `layout` with `area`, `arrange`, `show`, `place`, `when` |
 | [Migrations](migrations.md) | `migration`, `rename`, `retype`, `remove`, release blocks |
 | [Validation](validation.md) | Every rule the validator enforces |

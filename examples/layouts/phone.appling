@@ -1,0 +1,60 @@
+// A phone app first: a title bar, the page and a bar of icons at the bottom. Forms slide up as a sheet. A wide
+// screen moves the icons into a column on the left.
+module phone {
+  entity Trip {
+    destination: String
+    days: Int
+  }
+
+  query Trips from Trip {
+  }
+
+  projection TripRow from Trip {
+    destination
+    days
+  }
+
+  action PlanTrip on Trip {
+  }
+
+  page TripList route "/trips" {
+    list Trips as TripRow
+  }
+
+  page TripDetail route "/trips/{id}" {
+    detail TripRow
+  }
+
+  page NewTrip route "/trips/new" {
+    form PlanTrip
+  }
+
+  navigation Tabs {
+    "Trips" icon "map" -> TripList
+    "Plan" icon "plus" -> NewTrip
+  }
+
+  layout App {
+    area title as banner
+    area page as main grid 1
+    area bar as navigation icons {
+      navigation Tabs
+    }
+    area sheet as drawer bottom
+    arrange {
+      "title"
+      "page"
+      "bar"
+    }
+    show NewTrip in sheet
+    when wide {
+      area page grid 12
+      area bar as navigation
+      area sheet as modal
+      arrange {
+        "bar title"
+        "bar page"
+      }
+    }
+  }
+}

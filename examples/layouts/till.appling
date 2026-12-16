@@ -1,0 +1,63 @@
+// A point of sale screen: no menu at all, the catalog on the left and the ticket on the right at a fixed split.
+// Paying is a modal, and the receipt opens above it.
+module till {
+  entity Item {
+    name: String
+    price: Money
+  }
+
+  entity Ticket {
+    number: String unique
+    total: Money
+  }
+
+  query Items from Item {
+  }
+
+  projection ItemButton from Item {
+    name
+    price
+  }
+
+  projection TicketView from Ticket {
+    number
+    total
+  }
+
+  action AddItem on Ticket {
+  }
+
+  action TakePayment on Ticket {
+  }
+
+  page Register route "/till" {
+    list Items as ItemButton actions AddItem
+    detail TicketView
+    form TakePayment
+    detail TicketView
+  }
+
+  layout Counter {
+    area page as main grid 4
+    area ticket as complementary
+    area pay as modal {
+      area receipt as modal
+    }
+    arrange {
+      "page page ticket"
+    }
+    place Register {
+      list span 4
+      detail in ticket
+      form in pay
+      detail in receipt
+    }
+    when narrow {
+      area ticket as drawer bottom
+      area page grid 2
+      arrange {
+        "page"
+      }
+    }
+  }
+}

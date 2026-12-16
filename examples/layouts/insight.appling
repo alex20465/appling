@@ -1,0 +1,68 @@
+// A dashboard: lists side by side on a grid of twelve columns, the filters in a column on the right that becomes
+// a drawer, and one fewer column of tiles per smaller screen.
+module insight {
+  entity Sale {
+    region: String
+    amount: Money
+  }
+
+  query Recent from Sale {
+  }
+
+  query Largest from Sale {
+    sort amount desc
+  }
+
+  projection SaleRow from Sale {
+    region
+    amount
+  }
+
+  action Filter on Sale {
+  }
+
+  page Overview route "/insight" {
+    list Recent as SaleRow
+    list Largest as SaleRow
+    list Recent as SaleRow
+    form Filter
+  }
+
+  navigation Reports {
+    "Overview" icon "chart-line" -> Overview
+  }
+
+  layout Dashboard {
+    area top as banner {
+      navigation Reports
+    }
+    area page as main grid 12
+    area filters as complementary
+    arrange {
+      "top  top"
+      "page filters"
+    }
+    place Overview {
+      list span 6
+      list span 6
+      list span 12
+      form in filters
+    }
+    when medium {
+      area filters as drawer right
+      area page grid 6
+      arrange {
+        "top"
+        "page"
+      }
+    }
+    when narrow {
+      area filters as drawer bottom
+      area page grid 1
+      arrange {
+        "top"
+        "page"
+      }
+    }
+  }
+}

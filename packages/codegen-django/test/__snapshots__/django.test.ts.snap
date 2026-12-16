@@ -919,16 +919,16 @@ def order_detail(request, id):
         "id": record.pk,
         "fields": [(label("OrderSummary.reference", "Reference"), value(record, "reference")), (label("OrderSummary.status", "Status"), value(record, "status")), (label("OrderSummary.total", "Total"), (value(record, "total") if can_read_order_total(request.user, record) else None)), (label("OrderSummary.customer_name", "Customer name"), value(record, "customer.name"))],
         "actions": [{"label": "PlaceOrder", "url": "/_actions/sales/place_order/"}, {"label": "Cancel", "url": "/_actions/sales/cancel/"}],
-        "span": 8,
+        "span": 12,
     })
     components.append({
         "kind": "form",
         "label": "Cancel",
         "url": "/_actions/sales/cancel/" + str(id) + "/",
         "inputs": [("reason", "Reason")],
-        "span": 4,
+        "span": 12,
     })
-    return render(request, "sales/page.html", {"title": "Order detail", "components": components, "layout": "sales/layouts/detail_tabs.html"})
+    return render(request, "sales/page.html", {"title": "Order detail", "components": components, "layout": "sales/layouts/order_panel.html"})
 
 
 @require_POST
@@ -1065,13 +1065,13 @@ class OrderSummary(serializers.ModelSerializer):
   </body>
 </html>
 ",
-  "sales/templates/sales/layouts/detail_tabs.html": "<!doctype html>
+  "sales/templates/sales/layouts/order_panel.html": "<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{{ title }}{% endblock %}</title>
-{# An order with its tabs #}
+{# An order with its sections as tabs and the cancel form in a drawer #}
     <style>
       .shell { display: grid; min-height: 100vh; }
       .shell-header { grid-area: header; }

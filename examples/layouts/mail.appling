@@ -1,0 +1,74 @@
+// A mail client: folders, the message list and the reading pane side by side. A medium screen drops the folders
+// into a drawer, a phone shows one pane at a time, and writing a message is a modal.
+module mail {
+  entity Message {
+    subject: String
+    sender: String
+    body: Text
+  }
+
+  query Inbox from Message {
+  }
+
+  projection MessageRow from Message {
+    subject
+    sender
+  }
+
+  projection MessageBody from Message {
+    subject
+    sender
+    body
+  }
+
+  action Send on Message {
+  }
+
+  action Archive on Message {
+  }
+
+  page Mailbox route "/mail" {
+    list Inbox as MessageRow actions Archive
+    detail MessageBody actions Archive
+  }
+
+  page Compose route "/mail/new" {
+    form Send
+  }
+
+  navigation Folders {
+    "Inbox" icon "inbox" -> Mailbox
+    "Write" icon "pen" -> Compose
+  }
+
+  layout Client {
+    area folders as navigation {
+      navigation Folders
+    }
+    area page as main grid 12
+    area reader as complementary
+    area writer as modal grid 6
+    arrange {
+      "folders page reader"
+    }
+    show Compose in writer
+    place Mailbox {
+      list span 12
+      detail in reader
+    }
+    when medium {
+      area folders as drawer left
+      arrange {
+        "page reader"
+      }
+    }
+    when narrow {
+      area folders as drawer left
+      area reader as drawer right
+      area page grid 1
+      arrange {
+        "page"
+      }
+    }
+  }
+}

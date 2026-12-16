@@ -9,7 +9,7 @@ import { expect, test } from 'vitest';
 // `pnpm --filter appling-vscode build` writes out/; the extension starts this bundle for each project
 test('the bundled inspect server serves a project, its client for the tab and the implementation marks', { timeout: 60000 }, async () => {
     const root = mkdtempSync(join(tmpdir(), 'appling-vscode-'));
-    cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
+    cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true, filter: source => !source.endsWith('/layouts') });
     let marks: unknown;
     const ide = await startInspectProcess(root, { main: join(import.meta.dirname, '../out/inspect/out/server/main.js'), onImplementation: state => marks = state });
     try {

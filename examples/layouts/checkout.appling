@@ -1,0 +1,78 @@
+// A checkout wizard: no menu, the steps as tabs above the page and the order summary beside it. On a phone the
+// summary slides up from the bottom.
+module checkout {
+  entity Basket {
+    reference: String unique
+    total: Money
+  }
+
+  projection BasketSummary from Basket {
+    reference
+    total
+  }
+
+  action SetAddress on Basket {
+  }
+
+  action Pay on Basket {
+  }
+
+  action Confirm on Basket {
+  }
+
+  page Address route "/checkout/address" {
+    form SetAddress
+    detail BasketSummary
+  }
+
+  page Payment route "/checkout/payment" {
+    form Pay
+    detail BasketSummary
+  }
+
+  page Review route "/checkout/review" {
+    form Confirm
+    detail BasketSummary
+  }
+
+  navigation Steps {
+    "Address" -> Address
+    "Payment" -> Payment
+    "Review" -> Review
+  }
+
+  layout Wizard {
+    area brand as banner
+    area steps as navigation tabs {
+      navigation Steps
+    }
+    area page as main grid 8
+    area summary as complementary
+    arrange {
+      "brand brand"
+      "steps steps"
+      "page  summary"
+    }
+    place Address {
+      form span 8
+      detail in summary
+    }
+    place Payment {
+      form span 8
+      detail in summary
+    }
+    place Review {
+      form span 8
+      detail in summary
+    }
+    when narrow {
+      area summary as drawer bottom
+      area page grid 1
+      arrange {
+        "brand"
+        "steps"
+        "page"
+      }
+    }
+  }
+}

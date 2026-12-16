@@ -1,0 +1,80 @@
+// Settings: the application frame, and inside the page a column of sections beside the form. The danger zone is a
+// layout in the frame that adds a confirming modal.
+module preferences {
+  entity Profile {
+    name: String
+    email: String unique
+  }
+
+  projection ProfileView from Profile {
+    name
+    email
+  }
+
+  action Rename on Profile {
+  }
+
+  action ChangeEmail on Profile {
+  }
+
+  action DeleteAccount on Profile {
+  }
+
+  page General route "/preferences" {
+    detail ProfileView
+    form Rename
+  }
+
+  page Email route "/preferences/email" {
+    form ChangeEmail
+  }
+
+  page Danger route "/preferences/danger" {
+    detail ProfileView
+    form DeleteAccount
+  }
+
+  navigation Sections {
+    "General" -> General
+    "Email" -> Email
+    "Danger zone" -> Danger
+  }
+
+  layout Frame {
+    area top as banner
+    area page as main grid 12 {
+      area sections as navigation {
+        navigation Sections
+      }
+      area body
+      arrange {
+        "sections body"
+      }
+    }
+    arrange {
+      "top"
+      "page"
+    }
+    place General {
+      detail span 4
+      form span 8
+    }
+    when narrow {
+      area sections as navigation tabs
+      area page grid 1 {
+        arrange {
+          "sections"
+          "body"
+        }
+      }
+    }
+  }
+
+  layout DangerZone for Danger in Frame {
+    area sure as modal grid 4
+    place Danger {
+      detail span 12
+      form in sure
+    }
+  }
+}

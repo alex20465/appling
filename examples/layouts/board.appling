@@ -1,0 +1,83 @@
+// A task board: a card opens in a drawer over the board, its comments in a second drawer above the first, and
+// creating a card is a modal.
+module board {
+  entity Card {
+    title: String
+    notes: Text
+  }
+
+  entity Comment {
+    card: Card
+    text: Text
+  }
+
+  query Cards from Card {
+  }
+
+  query Comments from Comment {
+  }
+
+  projection CardTile from Card {
+    title
+  }
+
+  projection CardView from Card {
+    title
+    notes
+  }
+
+  projection CommentRow from Comment {
+    text
+  }
+
+  action CreateCard on Card {
+  }
+
+  action Reply on Comment {
+  }
+
+  page Board route "/board" {
+    list Cards as CardTile
+  }
+
+  page CardPage route "/board/{id}" {
+    detail CardView
+    list Comments as CommentRow
+    form Reply
+  }
+
+  page NewCard route "/board/new" {
+    form CreateCard
+  }
+
+  navigation Boards {
+    "Board" icon "kanban" -> Board
+    "New card" icon "plus" -> NewCard
+  }
+
+  layout Workspace {
+    area top as banner {
+      navigation Boards
+    }
+    area page as main grid 4
+    area card as drawer right grid 6 {
+      area thread as drawer right
+    }
+    area dialog as modal
+    arrange {
+      "top"
+      "page"
+    }
+    show CardPage in card
+    show NewCard in dialog
+    place CardPage {
+      detail span 6
+      list in thread
+      form in thread
+    }
+    when narrow {
+      area page grid 1
+      area card as drawer bottom
+    }
+  }
+}

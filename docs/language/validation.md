@@ -140,16 +140,19 @@ See [migrations](migrations.md#the-replay-rule) for how steps are replayed.
 
 | Rule | Message |
 |---|---|
-| A region stands once per layout and per size | `Layout "<Name>" already has a <region>.` or `"when <size>" already has a <region>.` |
-| A layout has a main region | `Layout "<Name>" needs a main region, where its pages stand.` |
+| An area is named once | `Layout "<Name>" already has an area "<area>".` or `"when <size>" already has an area "<area>".` |
+| A layout has one main area | `Layout "<Name>" needs a main area, where its pages stand.` or `Layout "<Name>" already has a main area, "<area>".` |
 | A grid has one or more whole columns | `A grid has one or more whole columns.` |
-| A size is changed once | `Layout "<Name>" already says what changes when <size>.` |
-| A size restates only regions the layout has | `Layout "<Name>" has no <region> to change when <size>.` |
+| A size is changed once and restates existing areas | `Layout "<Name>" already says what changes when <size>.` or `Layout "<Name>" has no area "<area>" to change when <size>.` |
+| One arrangement, rows of equal length | `The areas here are already arranged.` or `Every row of an arrangement has as many cells: this one has <n>, the first <m>.` |
+| It names the areas beside it, with main, as rectangles | `No area "<area>" here: an arrangement names the areas beside it, or "." for an empty cell.`, `Area "<area>" is not a rectangle in this arrangement.` or `The arrangement leaves out "<area>", the main area.` |
+| No drawer or modal in it | `Area "<area>" floats as a <shown> and stands in no arrangement.` or `Area "<area>" is a <shown> here and still stands in the arrangement: restate "arrange" without it.` |
 | A module has one layout without `for` | `Layout "<First>" already arranges every page of this module: name the pages of "<Name>" after "for".` |
 | A page is named after `for` by one layout | `Page <Page> is already arranged by layout "<Other>".` |
 | `place` names a page the layout arranges, once | `Layout "<Name>" does not arrange page <Page>: name it after "for".` or `Page <Page> is already placed in this layout.` |
 | The parts of `place` follow the page's components in order and kind | `Page <Page> has <n> components, not <m>.` or `Component <n> of page <Page> is a <kind>, not a <kind>.` |
-| A part spans 1 to the columns of main | `A part spans 1 to <columns> columns, the grid of main.` |
+| A part spans its area's columns or stands in an area | `A part spans 1 to <columns> columns, the grid of area "<area>".` or `Layout "<Name>" has no area "<area>".` |
+| `show` names a page once | `Page <Page> is already shown in area "<area>".` |
 
 ## Scenarios
 

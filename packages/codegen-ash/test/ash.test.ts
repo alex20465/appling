@@ -679,11 +679,11 @@ test('a layout becomes a function component that its LiveViews render around the
             page Help route "/help" { }
             navigation Main { "Orders" icon "package" -> Orders }
             layout Shell for Orders {
-                header
-                sider icons { navigation Main }
-                main grid 6
+                area top as banner
+                area menu as navigation icons { navigation Main }
+                area page as main grid 6
                 place Orders { list span 4 }
-                when narrow { sider as drawer main grid 1 }
+                when narrow { area menu as drawer area page grid 1 }
             }
         }`
     });

@@ -1,0 +1,69 @@
+// A documentation site: the chapters on the left, the article in the middle and the related articles on the right.
+// A medium screen drops the right column, a phone turns the chapters into a drawer.
+module handbook {
+  entity Article {
+    title: String
+    body: Text
+  }
+
+  query Articles from Article {
+  }
+
+  projection ArticleLink from Article {
+    title
+  }
+
+  projection ArticleText from Article {
+    title
+    body
+  }
+
+  page Contents route "/handbook" {
+    list Articles as ArticleLink
+  }
+
+  page Reading route "/handbook/{id}" {
+    detail ArticleText
+    list Articles as ArticleLink
+  }
+
+  navigation Chapters {
+    "Contents" -> Contents
+  }
+
+  layout Book {
+    area top as banner
+    area find as search
+    area chapters as navigation {
+      navigation Chapters
+    }
+    area page as main grid 1
+    area related as complementary
+    area foot as contentinfo
+    arrange {
+      "top      top  find"
+      "chapters page related"
+      "foot     foot foot"
+    }
+    place Reading {
+      detail span 1
+      list in related
+    }
+    when medium {
+      arrange {
+        "top      find"
+        "chapters page"
+        "foot     foot"
+      }
+    }
+    when narrow {
+      area chapters as drawer left
+      area find as search drawer top
+      arrange {
+        "top"
+        "page"
+        "foot"
+      }
+    }
+  }
+}

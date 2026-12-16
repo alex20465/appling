@@ -340,68 +340,112 @@ const PAGES = `
   page Help route "/help" { }
   navigation Main { "Orders" -> Orders }`;
 
-test('a layout has each region once and a main region', async () => {
-    expect(await check(`module m { ${PAGES} layout Shell { header header main } }`)).toContain('Layout "Shell" already has a header.');
-    expect(await check(`module m { ${PAGES} layout Shell { header { navigation Main } } }`)).toContain('Layout "Shell" needs a main region, where its pages stand.');
-    expect(await check(`module m { ${PAGES} layout Shell { main grid 0 } }`)).toContain('A grid has one or more whole columns.');
-    expect(await check(`module m { ${PAGES} layout Shell { main grid 2.5 } }`)).toContain('A grid has one or more whole columns.');
+const M = 'area page as main';
+
+test('a layout names each area once and has one main area', async () => {
+    expect(await check(`module m { ${PAGES} layout Shell { area top as banner area top ${M} } }`)).toContain('Layout "Shell" already has an area "top".');
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} area side { area page } } }`)).toContain('Layout "Shell" already has an area "page".');
+    expect(await check(`module m { ${PAGES} layout Shell { area top as banner { navigation Main } } }`)).toContain('Layout "Shell" needs a main area, where its pages stand.');
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} area body as main } }`)).toContain('Layout "Shell" already has a main area, "body".');
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} grid 0 } }`)).toContain('A grid has one or more whole columns.');
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} area cart grid 2.5 } }`)).toContain('A grid has one or more whole columns.');
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} area left as navigation area right as navigation area help as complementary area find as search area legal as contentinfo } }`)).toEqual([]);
 });
 
-test('a layout changes each size once, and only regions it has', async () => {
-    expect(await check(`module m { ${PAGES} layout Shell { main when narrow { main grid 1 } when narrow { main grid 2 } } }`))
+test('a layout changes each size once, and only areas it has', async () => {
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} when narrow { area page grid 1 } when narrow { area page grid 2 } } }`))
         .toContain('Layout "Shell" already says what changes when narrow.');
-    expect(await check(`module m { ${PAGES} layout Shell { main when narrow { sider as drawer } } }`))
-        .toContain('Layout "Shell" has no sider to change when narrow.');
-    expect(await check(`module m { ${PAGES} layout Shell { main when wide { main main } } }`)).toContain('"when wide" already has a main.');
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} when narrow { area menu as drawer } } }`))
+        .toContain('Layout "Shell" has no area "menu" to change when narrow.');
+    expect(await check(`module m { ${PAGES} layout Shell { ${M} when wide { area page area page } } }`)).toContain('"when wide" already has an area "page".');
+});
+
+test('an arrangement names the areas beside it in rows of equal length, each area a rectangle', async () => {
+    const shell = (rest: string) => check(`module m { ${PAGES} layout Shell { area top as banner area menu as navigation ${M} ${rest} } }`);
+    expect(await shell('arrange { "top top" "menu page" }')).toEqual([]);
+    expect(await shell('arrange { ". top" "menu page" }')).toEqual([]);
+    expect(await shell('arrange { "top top" "menu page" } arrange { "page" }')).toContain('The areas here are already arranged.');
+    expect(await shell('arrange { "top top" "menu" }')).toContain('Every row of an arrangement has as many cells: this one has 1, the first 2.');
+    expect(await shell('arrange { "top side" "menu page" }')).toContain('No area "side" here: an arrangement names the areas beside it, or "." for an empty cell.');
+    expect(await shell('arrange { "top menu" "menu page" }')).toContain('Area "menu" is not a rectangle in this arrangement.');
+    expect(await shell('arrange { "top" "menu" }')).toContain('The arrangement leaves out "page", the main area.');
+    // the areas in an area are arranged inside it, never beside it
+    expect(await shell('area body { area one area two arrange { "one two" } } arrange { "top top" "menu page" "body body" }')).toEqual([]);
+    expect(await shell('area body { area one arrange { "one top" } }')).toContain('No area "top" here: an arrangement names the areas beside it, or "." for an empty cell.');
+    expect(await shell('area body { area one } arrange { "top one" "menu page" }')).toContain('No area "one" here: an arrangement names the areas beside it, or "." for an empty cell.');
+});
+
+test('a drawer or a modal floats and stands in no arrangement', async () => {
+    const shell = (rest: string) => check(`module m { ${PAGES} layout Shell { area menu as navigation ${M} ${rest} } }`);
+    expect(await shell('area panel as drawer right { area sure as modal } area find as search drawer top arrange { "menu page" }')).toEqual([]);
+    expect(await shell('area panel as drawer arrange { "menu page" "panel panel" }')).toContain('Area "panel" floats as a drawer and stands in no arrangement.');
+    expect(await shell('arrange { "menu page" } when narrow { area menu as drawer }'))
+        .toContain('Area "menu" is a drawer here and still stands in the arrangement: restate "arrange" without it.');
+    expect(await shell('arrange { "menu page" } when narrow { area menu as modal arrange { "page" } }')).toEqual([]);
+    expect(await shell('arrange { "menu page" } when narrow { arrange { "menu" } }')).toContain('The arrangement leaves out "page", the main area.');
+    // an edge belongs to a drawer
+    expect((await check(`module m { ${PAGES} layout Shell { ${M} area sure as modal left } }`)).length).toBeGreaterThan(0);
 });
 
 test('a page is arranged by one layout', async () => {
-    expect(await check(`module m { ${PAGES} layout A { main } layout B { main } }`))
+    expect(await check(`module m { ${PAGES} layout A { ${M} } layout B { ${M} } }`))
         .toContain('Layout "A" already arranges every page of this module: name the pages of "B" after "for".');
-    expect(await check(`module m { ${PAGES} layout A for Help { main } layout B for Help { main } }`))
+    expect(await check(`module m { ${PAGES} layout A for Help { ${M} } layout B for Help { ${M} } }`))
         .toContain('Page Help is already arranged by layout "A".');
-    expect(await check(`module m { ${PAGES} layout A { main } layout B for Help { main } }`)).toEqual([]);
+    expect(await check(`module m { ${PAGES} layout A { ${M} } layout B for Help { ${M} } }`)).toEqual([]);
 });
 
-test('a layout places the components of its pages on the main grid', async () => {
-    expect(await check(`module m { ${PAGES} layout A for Help { main place Orders { list span 8 } } }`))
+test('a layout places the components of its pages on the grid of their area, or in an area', async () => {
+    expect(await check(`module m { ${PAGES} layout A for Help { ${M} place Orders { list span 8 } } }`))
         .toContain('Layout "A" does not arrange page Orders: name it after "for".');
-    expect(await check(`module m { ${PAGES} layout A { main place Help { } } layout B for Help { main } }`))
+    expect(await check(`module m { ${PAGES} layout A { ${M} place Help { } } layout B for Help { ${M} } }`))
         .toContain('Layout "A" does not arrange page Help: name it after "for".');
-    expect(await check(`module m { ${PAGES} layout A { main place Orders { list span 8 } place Orders { list span 8 } } }`))
+    expect(await check(`module m { ${PAGES} layout A { ${M} place Orders { list span 8 } place Orders { list span 8 } } }`))
         .toContain('Page Orders is already placed in this layout.');
-    expect(await check(`module m { ${PAGES} layout A { main place Orders { list span 8 form span 4 } } }`))
+    expect(await check(`module m { ${PAGES} layout A { ${M} place Orders { list span 8 form span 4 } } }`))
         .toContain('Component 2 of page Orders is a detail, not a form.');
-    expect(await check(`module m { ${PAGES} layout A { main place Orders { list span 8 detail span 4 form span 1 } } }`))
+    expect(await check(`module m { ${PAGES} layout A { ${M} place Orders { list span 8 detail span 4 form span 1 } } }`))
         .toContain('Page Orders has 2 components, not 3.');
-    expect(await check(`module m { ${PAGES} layout A { main grid 6 place Orders { list span 8 } } }`))
-        .toContain('A part spans 1 to 6 columns, the grid of main.');
-    expect(await check(`module m { ${PAGES} layout A { header { navigation Main } sider as drawer main grid 12 footer place Orders { list span 8 detail span 4 } when narrow { main grid 1 } } }`))
+    expect(await check(`module m { ${PAGES} layout A { ${M} grid 6 place Orders { list span 8 } } }`))
+        .toContain('A part spans 1 to 6 columns, the grid of area "page".');
+    expect(await check(`module m { ${PAGES} layout A { ${M} place Orders { list span 8 detail in panel } } }`)).toContain('Layout "A" has no area "panel".');
+    expect(await check(`module m { ${PAGES} layout A { area top as banner { navigation Main } area menu as navigation drawer ${M} grid 12 area panel as drawer right area legal as contentinfo place Orders { list span 12 detail in panel } when narrow { area page grid 1 } } }`))
         .toEqual([]);
 });
 
+test('a layout shows pages in an area, each once, on the grid of that area', async () => {
+    expect(await check(`module m { ${PAGES} layout A { ${M} show Help in dialog } }`)).toContain('Layout "A" has no area "dialog".');
+    expect(await check(`module m { ${PAGES} layout A for Orders { ${M} area dialog as modal show Help in dialog } }`))
+        .toContain('Layout "A" does not arrange page Help: name it after "for".');
+    expect(await check(`module m { ${PAGES} layout A { ${M} area dialog as modal area panel as drawer show Help in dialog show Orders, Help in panel } }`))
+        .toContain('Page Help is already shown in area "dialog".');
+    expect(await check(`module m { ${PAGES} layout A { ${M} area dialog as modal grid 4 show Orders in dialog place Orders { list span 6 } } }`))
+        .toContain('A part spans 1 to 4 columns, the grid of area "dialog".');
+    expect(await check(`module m { ${PAGES} layout A { ${M} area dialog as modal grid 4 show Orders, Help in dialog place Orders { list span 4 detail span 4 } } }`)).toEqual([]);
+});
+
 test('a layout is for pages', async () => {
-    expect(await check(`module m { ${PAGES} layout A for Open { main } }`)).toContain("Could not resolve reference to Page named 'Open'.");
+    expect(await check(`module m { ${PAGES} layout A for Open { ${M} } }`)).toContain("Could not resolve reference to Page named 'Open'.");
 });
 
-test('a layout in another has its regions, and never itself', async () => {
+test('a layout in another has its areas, and never itself', async () => {
     expect(await check(`module m { ${PAGES} layout A for Help in B { } layout B for Orders in A { } }`)).toContain('Layout "A" is in itself.');
-    expect(await check(`module m { ${PAGES} layout A for Help in B { } layout B for Orders { header } }`)).toContain('Layout "A" needs a main region, where its pages stand.');
-    expect(await check(`module m { ${PAGES} layout A for Orders in B { place Orders { list span 8 } when narrow { sider as drawer } } layout B for Help { sider main grid 6 } }`))
-        .toEqual(['A part spans 1 to 6 columns, the grid of main.']);
+    expect(await check(`module m { ${PAGES} layout A for Help in B { } layout B for Orders { area top as banner } }`)).toContain('Layout "A" needs a main area, where its pages stand.');
+    expect(await check(`module m { ${PAGES} layout A for Orders in B { place Orders { list span 8 } when narrow { area menu as drawer } } layout B for Help { area menu as navigation ${M} grid 6 } }`))
+        .toEqual(['A part spans 1 to 6 columns, the grid of area "page".']);
+    // it restates an area by its name, keeps the arrangement and may add areas
+    expect(await check(`module m { ${PAGES} layout A for Orders in B { area menu icons area page { area sections as navigation tabs { navigation Main } } } layout B for Help { area menu as navigation ${M} arrange { "menu page" } } }`))
+        .toEqual([]);
+    expect(await check(`module m { ${PAGES} layout A for Orders in B { area menu as drawer } layout B for Help { area menu as navigation ${M} arrange { "menu page" } } }`))
+        .toContain('Area "menu" is a drawer here and still stands in the arrangement: restate "arrange" without it.');
 });
 
-test('the main region holds one sider and one tabs bar', async () => {
-    expect(await check(`module m { ${PAGES} layout A { main { sider tabs sider } } }`)).toContain('The main region already has a sider.');
-    expect(await check(`module m { ${PAGES} layout A { main { tabs { navigation Main } tabs } } }`)).toContain('The main region already has tabs.');
-});
-
-test('a sider of icons needs an icon on every item, and an icon is one of Lucide', async () => {
-    expect(await check(`module m { ${PAGES} layout A { sider icons { navigation Main } main } }`))
-        .toContain('"Orders" of navigation Main needs an icon: this sider shows only icons.');
-    expect(await check(`module m { ${PAGES} layout A { sider { navigation Main } main when narrow { sider icons } } }`))
-        .toContain('"Orders" of navigation Main needs an icon: this sider shows only icons.');
+test('an area of icons needs an icon on every item, and an icon is one of Lucide', async () => {
+    expect(await check(`module m { ${PAGES} layout A { area menu as navigation icons { navigation Main } ${M} } }`))
+        .toContain('"Orders" of navigation Main needs an icon: area "menu" shows only icons.');
+    expect(await check(`module m { ${PAGES} layout A { area menu as navigation { navigation Main } ${M} when narrow { area menu icons } } }`))
+        .toContain('"Orders" of navigation Main needs an icon: area "menu" shows only icons.');
     expect(await check(`module m { ${PAGES} navigation Rail { "Orders" icon "pakage" -> Orders } }`))
         .toContain('No Lucide icon "pakage". Names are those of lucide.dev, in lower case with hyphens.');
-    expect(await check(`module m { ${PAGES} navigation Rail { "Orders" icon "shopping-cart" -> Orders } layout A { sider icons { navigation Rail } main } }`)).toEqual([]);
+    expect(await check(`module m { ${PAGES} navigation Rail { "Orders" icon "shopping-cart" -> Orders } layout A { area menu as navigation icons { navigation Rail } ${M} } }`)).toEqual([]);
 });

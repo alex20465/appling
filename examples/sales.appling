@@ -138,28 +138,39 @@ module sales {
   }
 
   layout Shell for Orders, crm.Leads, crm.LeadDetail describe "The frame around every page" {
-    header
-    sider icons {
+    area top as banner
+    area menu as navigation icons {
       navigation Main
       navigation crm.Office
     }
-    main grid 12
-    footer
+    area page as main grid 12
+    area legal as contentinfo
+    arrange {
+      "top  top"
+      "menu page"
+      "menu legal"
+    }
     when narrow {
-      sider as drawer
-      main grid 1
+      area menu as drawer
+      area page grid 1
+      arrange {
+        "top"
+        "page"
+        "legal"
+      }
     }
   }
 
-  layout DetailTabs for OrderDetail in Shell describe "An order with its tabs" {
-    main {
-      tabs {
+  layout OrderPanel for OrderDetail in Shell describe "An order with its sections as tabs and the cancel form in a drawer" {
+    area page {
+      area sections as navigation tabs {
         navigation Main
       }
     }
+    area panel as drawer right
     place OrderDetail {
-      detail span 8
-      form span 4
+      detail span 12
+      form in panel
     }
   }
 

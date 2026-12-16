@@ -332,8 +332,8 @@ end
     open_api: "/open_api"
 end
 ",
-  "lib/shop_web/components/detail_tabs_layout.ex": "defmodule ShopWeb.DetailTabsLayout do
-  @moduledoc "An order with its tabs"
+  "lib/shop_web/components/order_panel_layout.ex": "defmodule ShopWeb.OrderPanelLayout do
+  @moduledoc "An order with its sections as tabs and the cancel form in a drawer"
 
   use ShopWeb, :html
 
@@ -638,9 +638,9 @@ end
   @impl true
   def render(assigns) do
     ~H"""
-    <ShopWeb.DetailTabsLayout.shell flash={@flash}>
+    <ShopWeb.OrderPanelLayout.shell flash={@flash}>
       <.header>Order detail</.header>
-      <div class="span-8">
+      <div class="span-12">
       <.list>
         <:item title="Reference">{to_string(@record_1.reference)}</:item>
         <:item title="Status">{to_string(@record_1.status)}</:item>
@@ -648,13 +648,13 @@ end
       </.list>
       <.button phx-click="run_place_order" phx-value-id={@record_1.id}>PlaceOrder</.button> <.button phx-click="run_cancel" phx-value-id={@record_1.id}>Cancel</.button>
       </div>
-      <div class="span-4">
+      <div class="span-12">
       <.form for={@form_2} phx-submit="submit_cancel">
         <.input field={@form_2[:reason]} label="Reason" />
         <.button>Cancel</.button>
       </.form>
       </div>
-    </ShopWeb.DetailTabsLayout.shell>
+    </ShopWeb.OrderPanelLayout.shell>
     """
   end
 end
@@ -894,7 +894,7 @@ exports[`examples plan domains, enums, embedded resources, resources and relatio
   "sales.Customer: lib/shop/sales/checks/customer.ex",
   "sales.Shopper: lib/shop/sales/shopper.ex",
   "sales.Shell: lib/shop_web/components/shell_layout.ex",
-  "sales.DetailTabs: lib/shop_web/components/detail_tabs_layout.ex",
+  "sales.OrderPanel: lib/shop_web/components/order_panel_layout.ex",
   "crm.Contact: lib/shop/crm/lead.ex",
   "crm.Contact.policy[]: lib/shop/crm/lead.ex",
   "crm.Win: lib/shop/crm/lead.ex",

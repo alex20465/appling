@@ -277,35 +277,52 @@ Message:
 
 // Layout, outside the five layers: how pages are arranged for people. It names pages and navigations; only a layout
 // `in` it names it, so a model stays valid without its layouts. Without `for` it arranges every page of its module.
-// A layout `in` another has that layout's regions and sizes and restates what differs.
+// A layout `in` another has that layout's areas, arrangement and sizes and restates what differs.
 
 Layout:
     'layout' name=Ident ('for' pages+=[Page:QualifiedName] (',' pages+=[Page:QualifiedName])*)? ('in' parent=[Layout:QualifiedName])? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? '{'
-        (regions+=LayoutRegion | placements+=Placement | variants+=LayoutVariant)*
+        (areas+=Area | arrangements+=Arrangement | placements+=Placement | shows+=Show | variants+=LayoutVariant)*
     '}';
 
-LayoutRegion:
-    kind=('header' | 'footer') ('{' items+=LayoutItem* '}')?
-    | kind='sider' icons?='icons'? ('as' drawer?='drawer')? ('{' items+=LayoutItem* '}')?
-    | kind='main' ('grid' columns=NUMBER)? ('{' parts+=BodyPart* '}')?;
+// A named part of the screen. Its role is a WAI-ARIA landmark; a drawer or a modal floats above the others, tabs show
+// its navigations or the areas in it one at a time. An area in it stands inside it, an overlay in an overlay above it.
+// An area named like one of the layout, in a size or in a layout `in` another, restates that area.
+Area:
+    'area' name=Ident ('as' (role=AreaRole Shown? | Shown))? ('grid' columns=NUMBER)? icons?='icons'?
+    ('{' (items+=LayoutItem | areas+=Area | arrangements+=Arrangement)* '}')?;
 
-// What stands inside the page body, beside or above the page's components.
-BodyPart:
-    kind=('sider' | 'tabs') ('{' items+=LayoutItem* '}')?;
+AreaRole returns string:
+    'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search';
+
+// A drawer names the edge it slides in from, left without one.
+fragment Shown:
+    shown=('modal' | 'tabs') | shown='drawer' edge=('left' | 'right' | 'top' | 'bottom')?;
 
 LayoutItem:
     'navigation' navigation=[Navigation:QualifiedName];
 
-// The parts follow the page's components in their order; each spans that many columns of the main grid.
+// Where the areas stand: one row per line, each a string of area names, `.` for an empty cell. An area named in
+// several cells spans them.
+Arrangement:
+    'arrange' '{' rows+=ArrangedRow* '}';
+
+ArrangedRow:
+    cells=STRING;
+
+// The parts follow the page's components in their order; each spans that many columns of the grid or stands in an area.
 Placement:
     'place' page=[Page:QualifiedName] '{' parts+=PlacedPart* '}';
 
 PlacedPart:
-    kind=('list' | 'detail' | 'form') 'span' span=NUMBER;
+    kind=('list' | 'detail' | 'form') ('span' span=NUMBER | 'in' area=Ident);
 
-// The layout on a screen of that size: each region replaces the layout's region of the same kind.
+// The pages that open in that area and not in main.
+Show:
+    'show' pages+=[Page:QualifiedName] (',' pages+=[Page:QualifiedName])* 'in' area=Ident;
+
+// The layout on a screen of that size: each area restates the layout's area of that name.
 LayoutVariant:
-    'when' size=('narrow' | 'medium' | 'wide') '{' regions+=LayoutRegion* '}';
+    'when' size=('narrow' | 'medium' | 'wide') '{' (areas+=Area | arrangements+=Arrangement)* '}';
 
 // Evolution
 
@@ -401,7 +418,8 @@ Ident returns string:
     | 'desc' | 'remove' | 'rename' | 'retype' | 'roles' | 'second' | 'minute' | 'hour' | 'link'
     | 'core' | 'supporting' | 'peripheral' | 'internal' | 'default' | 'limit' | 'messages' | 'migration' | 'is' | 'does' | 'title' | 'describe' | 'holds' | 'handles' | 'serves' | 'shows'
     | 'setting' | 'secret' | 'scenario' | 'given' | 'then' | 'fails' | 'refused'
-    | 'layout' | 'header' | 'footer' | 'sider' | 'drawer' | 'main' | 'grid' | 'place' | 'span' | 'narrow' | 'medium' | 'wide' | 'icons' | 'icon' | 'tabs';
+    | 'layout' | 'area' | 'arrange' | 'show' | 'banner' | 'complementary' | 'contentinfo' | 'search' | 'drawer' | 'modal' | 'main' | 'grid' | 'place' | 'span'
+    | 'narrow' | 'medium' | 'wide' | 'icons' | 'icon' | 'tabs' | 'left' | 'right' | 'top' | 'bottom';
 
 hidden terminal WS: /\s+/;
 terminal ID: /[_a-zA-Z][\w]*/;

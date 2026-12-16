@@ -1,0 +1,70 @@
+// An admin console: a bar on top, a rail of icons beside the page and a footer. On a phone the rail is a drawer.
+module backoffice {
+  entity Member {
+    name: String
+    email: String unique
+  }
+
+  query Members from Member {
+  }
+
+  projection MemberRow from Member {
+    name
+    email
+  }
+
+  action Invite on Member {
+  }
+
+  action Suspend on Member {
+  }
+
+  page MemberList route "/backoffice/members" {
+    list Members as MemberRow actions Suspend
+  }
+
+  page MemberDetail route "/backoffice/members/{id}" {
+    detail MemberRow actions Suspend
+  }
+
+  page NewMember route "/backoffice/members/new" {
+    form Invite
+  }
+
+  navigation Sections {
+    "Members" icon "users" -> MemberList
+    "Invite" icon "user-plus" -> NewMember
+  }
+
+  navigation Legal {
+    "Members" -> MemberList
+  }
+
+  layout Console {
+    area top as banner
+    area rail as navigation icons {
+      navigation Sections
+    }
+    area page as main grid 12
+    area legal as contentinfo {
+      navigation Legal
+    }
+    arrange {
+      "top  top"
+      "rail page"
+      "rail legal"
+    }
+    when medium {
+      area page grid 8
+    }
+    when narrow {
+      area rail as drawer left
+      area page grid 1
+      arrange {
+        "top"
+        "page"
+        "legal"
+      }
+    }
+  }
+}
