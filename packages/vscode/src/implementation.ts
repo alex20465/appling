@@ -83,7 +83,8 @@ export function modelOf(state: ImplementationState | undefined, qn: string): { p
 
 /** The qualified name of an `@appling <qn>` marker on a line of code when the character (from 0) is on it. */
 export function markerAt(text: string, character: number): { qn: string, start: number, end: number } | undefined {
-    const match = /@appling\s+(\S+)/.exec(text);
+    // the qualified name has no spaces, but for quoted labels such as invariant["title not empty"]
+    const match = /@appling\s+((?:[^\s"]|"(?:[^"\\]|\\.)*")+)/.exec(text);
     if (!match) return undefined;
     const start = match.index + match[0].length - match[1].length;
     const end = start + match[1].length;

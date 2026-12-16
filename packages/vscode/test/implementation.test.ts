@@ -42,4 +42,6 @@ test('go to implementation finds the element of a model line, go to definition t
     expect(markerAt(line, line.indexOf('Order'))).toEqual({ qn: 'sales.Order', start: 15, end: 26 });
     expect(markerAt(line, line.indexOf('3fa9'))).toBeUndefined();
     expect(markerAt('class Order:', 3)).toBeUndefined();
+    const quoted = '    # @appling tasks.Task.invariant["title not empty"] 3fa9c2e1';
+    expect(markerAt(quoted, quoted.indexOf('empty'))?.qn).toBe('tasks.Task.invariant["title not empty"]');
 });
