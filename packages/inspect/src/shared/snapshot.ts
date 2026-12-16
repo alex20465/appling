@@ -38,6 +38,8 @@ export interface Snapshot {
     anchors: Record<string, ElementImplementation>;
     /** The generate targets of `appling.config.json`. */
     targets: TargetState[];
+    /** Whether the project has layout support (`layout.enabled` of `appling.config.json`): without it no Layout view, and screens without a layout. */
+    layouts: boolean;
     /** The registry tasks of every target, open and done, in plan order. */
     tasks: TargetTask[];
     errors: string[];

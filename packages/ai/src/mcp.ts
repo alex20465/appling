@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Project } from './project.js';
-import { MCP_INSTRUCTIONS, REGISTRY_PROMPT, REVERSE_PROMPT } from './prompts.js';
+import { MCP_INSTRUCTIONS, NO_LAYOUT_INSTRUCTIONS, REGISTRY_PROMPT, REVERSE_PROMPT } from './prompts.js';
 import { AUTHORING_TOOLS, diskContext, MODEL_TOOLS, REFERENCE_TOOLS, REGISTRY_TOOLS, VIEW_TOOLS, type Tools } from './tools.js';
 import { VISUAL_INSTRUCTIONS, visualTools, type VisualHost } from './visual.js';
 import { conflictWarning, SESSION_INSTRUCTIONS, sessionTools, touchedBy, type SessionScope } from './session-tools.js';
@@ -24,8 +24,9 @@ export interface McpServerOptions {
  */
 export function createMcpServer(root: string, options: McpServerOptions = {}): McpServer {
     const { visualizer, session, onToolCall } = options;
-    const context = { ...diskContext(new Project(root)), session: session?.id };
-    const instructions = [MCP_INSTRUCTIONS, visualizer && VISUAL_INSTRUCTIONS, session && SESSION_INSTRUCTIONS].filter(Boolean).join('\n\n');
+    const project = new Project(root);
+    const context = { ...diskContext(project), session: session?.id };
+    const instructions = [MCP_INSTRUCTIONS, !project.layouts && NO_LAYOUT_INSTRUCTIONS, visualizer && VISUAL_INSTRUCTIONS, session && SESSION_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const server = new McpServer({ name: 'appling', version: '0.1.0' }, { instructions });
     const visual = visualizer ? visualTools(visualizer) : {};
     const sessions = session ? sessionTools(session) : {};

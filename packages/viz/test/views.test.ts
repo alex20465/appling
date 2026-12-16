@@ -772,4 +772,9 @@ test('a layout arranges the pages no other layout names, places their components
         ['header', false, undefined, []], ['sider', true, undefined, ['shop.Main']], ['main', false, 1, []]
     ]);
     expect(regionsOf(shell, 'wide')).toBe(shell.regions);
+    // the screens stand in their layouts, and in none for a project without layout support
+    const framed = (on?: boolean) => screenFlow(index, 'shop.Customer', undefined, on);
+    expect(framed().layouts.length).toBe(3);
+    expect(framed(false).layouts).toEqual([]);
+    expect(framed(false).screens.every(s => s.layout === undefined && s.parts.every(p => p.span === undefined))).toBe(true);
 });

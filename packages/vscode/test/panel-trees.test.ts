@@ -60,6 +60,8 @@ test('a project lists its views, then its modules split by level down to the mem
     const listed = sales.children!.flatMap(group => group.children!.map(n => n.tooltip));
     expect(listed.sort()).toEqual(index.children('sales').filter(n => n.kind !== 'Module').map(n => n.qn).sort());
     expect(projectTree('/p', undefined)).toHaveLength(4);
+    // a project without layout support has no Layout view
+    expect(projectTree('/p', undefined, false).map(n => n.label)).toEqual(['Levels', 'Use cases', 'Screens']);
 });
 
 test('the filters list every property with its values, ticked as the view settings say', () => {

@@ -45,7 +45,7 @@ export interface ViewSettings {
 /** The views of the model: the level canvas, the use case diagram, the state diagrams, the screens and the layouts. */
 export type ModelView = 'levels' | 'usecases' | 'screens' | 'layout';
 
-export const DEFAULT_VIEW: ViewSettings = { lens: 'domain', relevance: 'core' };
+export const DEFAULT_VIEW: ViewSettings = { lens: 'domain' };
 
 /** Whether a declaration is relevant enough for the views: its score reaches the level they draw down to. */
 export function relevantFor(index: GraphIndex, qn: string, level?: RelevanceLevel): boolean {
@@ -792,10 +792,10 @@ interface ComponentData {
  * with only the actions it may run, the navigations cut to those pages, the page a list row opens, and the steps of
  * the flows of the use cases it starts.
  */
-export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLevel): ScreenFlow {
+export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLevel, framed = true): ScreenFlow {
     const access = new Map(index.simulator.access(actor).filter(a => !a.operation).map(a => [a.target, a.verdict]));
     const may = (qn: string) => (access.get(qn) ?? 'no') !== 'no';
-    const layouts = layoutViews(index);
+    const layouts = framed ? layoutViews(index) : [];
     const layoutOf = (page: string) => layouts.find(l => l.pages.some(p => p.qn === page));
     const parts = (page: GraphNode) => ((page.data.components ?? []) as ComponentData[]).map((c, i): ScreenPart => ({
         kind: partKind(c.$type), span: layoutOf(page.qn)?.pages.find(p => p.qn === page.qn)!.parts[i].span,

@@ -21,6 +21,8 @@ interface DiagramProps {
     /** The actor whose screens the Screens view shows, held by the workspace. */
     actor?: string;
     onActor?(actor: string): void;
+    /** Whether the project has layout support: without it the screens stand in no layout. */
+    layouts?: boolean;
 }
 
 /** One of the views beside the level canvas. */
@@ -47,10 +49,10 @@ function UseCases({ index, name, level, icons, selected, onSelect }: DiagramProp
     return <UseCaseCanvas diagram={diagram} name={name} icons={icons} selected={selected} onSelect={onSelect} />;
 }
 
-function Screens({ index, name, level, selected, onSelect, actor: picked, onActor: setPicked = () => undefined }: DiagramProps) {
+function Screens({ index, name, level, selected, onSelect, actor: picked, onActor: setPicked = () => undefined, layouts }: DiagramProps) {
     const actors = useMemo(() => byRelevance(index, 'Actor'), [index]);
     const actor = actors.find(a => a.qn === picked) ?? actors[0];
-    const flow = useMemo(() => actor && screenFlow(index, actor.qn, level), [index, actor, level]);
+    const flow = useMemo(() => actor && screenFlow(index, actor.qn, level, layouts), [index, actor, level, layouts]);
     if (!actor || !flow) return <Empty>No actors yet. Declare an <code>actor</code> to see the screens it reaches.</Empty>;
     if (!flow.screens.length) return (
         <>
@@ -63,7 +65,7 @@ function Screens({ index, name, level, selected, onSelect, actor: picked, onActo
 
 function Layouts({ index, selected, onSelect }: DiagramProps) {
     const layouts = useMemo(() => layoutViews(index), [index]);
-    if (!layouts.length) return <Empty>No layouts yet. Declare a <code>layout</code> with the regions around its pages: <code>header</code>, <code>sider</code>, <code>main</code> and <code>footer</code>.</Empty>;
+    if (!layouts.length) return <Empty>No layouts yet. Declare a <code>layout</code> with the areas around its pages, such as <code>area menu as navigation</code> and <code>area page as main</code>.</Empty>;
     return <LayoutCanvas layouts={layouts} selected={selected} onSelect={onSelect} />;
 }
 

@@ -26,6 +26,8 @@ interface Project {
     error?: string;
     /** The model, once the server has it: the Projects view lists it. */
     index?: GraphIndex;
+    /** Whether the project has layout support, as its snapshot says. */
+    layouts?: boolean;
     errors?: number;
     marks?: CodeMarks;
     /** Whether it has an `appling.config.json`, which `appling init` writes; without one the extension suggests init. */
@@ -242,8 +244,9 @@ export class Workbench implements Disposable {
     private async loadModules(project: Project): Promise<void> {
         if (!project.ide) return;
         try {
-            const snapshot = await (await fetch(`${project.ide.url}/api/snapshot`)).json() as { graph: GraphIndex['graph'], errors: unknown[] };
+            const snapshot = await (await fetch(`${project.ide.url}/api/snapshot`)).json() as { graph: GraphIndex['graph'], errors: unknown[], layouts: boolean };
             project.index = new GraphIndex(snapshot.graph);
+            project.layouts = snapshot.layouts;
             project.errors = snapshot.errors.length;
         } catch {
             // the server ended meanwhile; onExit reports it
@@ -319,7 +322,7 @@ class ProjectsTree implements TreeDataProvider<Project | ProjectNode> {
 
     getChildren(element?: Project | ProjectNode): (Project | ProjectNode)[] {
         if (!element) return this.workbench.list();
-        const [project, nodes] = 'root' in element ? [element, projectTree(element.root, element.index)] : [element.project, element.node.children ?? []];
+        const [project, nodes] = 'root' in element ? [element, projectTree(element.root, element.index, element.layouts)] : [element.project, element.node.children ?? []];
         return nodes.map(node => ({ project, node }));
     }
 

@@ -13,6 +13,7 @@ One JSON file in the project folder, every key optional:
 {
   "root": "app",
   "codegen": { "enabled": true },
+  "layout": { "enabled": true },
   "generate": [
     { "extension": "@appling/codegen-django", "out": "build/shop", "options": { "name": "shop" } },
     { "extension": "@appling/codegen-ash", "out": "build/shop_ash" }
@@ -26,8 +27,8 @@ Each tool looks for the file in a specific place:
 |---|---|---|
 | `appling check`, `fmt`, `graph`, `release`, `simulate` and `refs` without paths | `root` | `./appling.config.json` in the current folder |
 | `appling generate` | `root`, `codegen`, `generate` | `./appling.config.json` in the current folder |
-| The MCP server | `root`, `generate` | `appling.config.json` in the server's workspace folder |
-| The [inspector](../tools/inspect.md#the-task-board), for the model, the implementation marks and the task board | `root`, `codegen`, `generate` | `appling.config.json` in the repo's workspace folder |
+| The MCP server | `root`, `layout`, `generate` | `appling.config.json` in the server's workspace folder |
+| The [inspector](../tools/inspect.md#the-task-board), for the model, the implementation marks and the task board | `root`, `codegen`, `layout`, `generate` | `appling.config.json` in the repo's workspace folder |
 
 Keep the file in the folder you run the CLI from and open in your editor, so all tools agree.
 
@@ -56,6 +57,19 @@ Everything else stays relative to the folder of `appling.config.json`: the `.app
 | `enabled` | boolean, optional | `false` disables code generation. Default: `true` |
 
 With code generation disabled, `appling generate` in every mode refuses with exit code 1 and no element counts as outstanding for a generation. The `generate` targets stay in the file, so you can enable it again; registries and code references of targets generated before still count. `appling init --no-codegen` writes `"codegen": { "enabled": false }`.
+
+### layout
+
+| Key | Type | Meaning |
+|---|---|---|
+| `enabled` | boolean, optional | `false` disables layout support. Default: `true` |
+
+With layout support disabled:
+
+- the [inspector](../tools/inspect.md) has no **Layout** view, in its rail and in the Projects view of VS Code, and its **Screens** view draws every page without a layout,
+- the [MCP server](../tools/ai.md) tells the assistant in its instructions to write no layouts, `language_reference` lists and serves no `layout` page, and `write_model_file` and `edit` refuse a model that would hold more layouts than it has: `Layouts are disabled: "layout": { "enabled": false } in appling.config.json. Leave the layout declarations out.`
+
+Layouts the model already holds stay valid: `appling check` and the code generators read them as before.
 
 ### generate
 

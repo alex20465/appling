@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { AstUtils, URI } from 'langium';
 import { buildSources, type Model, type Workspace } from '@appling/lang';
-import { codeFolders, projectRoot, readConfig, readRegistry, workspaceImplementation, workspaceReferences, writeRegistry, type Registry, type RegistryEntry, type Status } from '@appling/codegen';
+import { codeFolders, LAYOUT_DISABLED, layoutEnabled, projectRoot, readConfig, readRegistry, workspaceImplementation, workspaceReferences, writeRegistry, type Registry, type RegistryEntry, type Status } from '@appling/codegen';
 import {
     applyEdit, buildGraph, checkScenarios, findApplingFiles, latestRelease, qualifiedNames, readReleases, recordReferences,
     type CodeReference, type EditOperation, type EditResult, type Graph, type ResolvedReference
@@ -61,8 +61,21 @@ export class Project {
         return node && `${relative(this.root, AstUtils.getDocument(node).uri.fsPath)}:\n${node.$cstNode!.text}`;
     }
 
+    /** Whether the project has layout support: `layout.enabled` of `appling.config.json`. */
+    get layouts(): boolean {
+        return layoutEnabled(readConfig(this.root));
+    }
+
+    /** With layouts disabled, whether these sources declare more layouts than the model has. */
+    private async addsLayout(sources: Sources): Promise<boolean> {
+        if (this.layouts) return false;
+        const count = async (of: Sources) => (await this.graph(of)).nodes.filter(n => n.kind === 'Layout').length;
+        return await count(sources) > await count(this.sources());
+    }
+
     async edit(operation: EditOperation, sources = this.sources()): Promise<EditResult> {
-        return applyEdit(sources, operation, { release: latestRelease(readReleases(this.root)) });
+        const result = await applyEdit(sources, operation, { release: latestRelease(readReleases(this.root)) });
+        return result.ok && await this.addsLayout(result.sources) ? { ok: false, errors: [LAYOUT_DISABLED] } : result;
     }
 
     /** Writes one model file when the workspace validates with it; paths stay inside the project root. */
@@ -73,6 +86,7 @@ export class Project {
         const before = new Set(await this.check());
         const errors = (await this.check(sources)).filter(e => !before.has(e));
         if (errors.length) return { ok: false, errors };
+        if (await this.addsLayout(sources)) return { ok: false, errors: [LAYOUT_DISABLED] };
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, source);
         return { ok: true, written: relative(this.root, file) };

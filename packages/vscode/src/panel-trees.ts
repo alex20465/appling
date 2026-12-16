@@ -103,8 +103,8 @@ function elementNode(prefix: string, index: GraphIndex, node: GraphNode, member:
  * Domain to L5 Access, then what stands outside the levels) and their members under them. A click on a view shows it,
  * one on a module, a declaration or a member shows that element on the canvas.
  */
-export function projectTree(prefix: string, index: GraphIndex | undefined): PanelNode[] {
-    const views = VIEWS.map((v): PanelNode => ({ id: `${prefix}/view/${v.id}`, label: v.label, description: v.question, icon: v.icon, run: { type: 'action', action: { type: 'show', view: v.id } } }));
+export function projectTree(prefix: string, index: GraphIndex | undefined, layouts = true): PanelNode[] {
+    const views = VIEWS.filter(v => layouts || v.id !== 'layout').map((v): PanelNode => ({ id: `${prefix}/view/${v.id}`, label: v.label, description: v.question, icon: v.icon, run: { type: 'action', action: { type: 'show', view: v.id } } }));
     if (!index) return views;
     const modules = index.graph.nodes.filter(n => n.kind === 'Module').sort((a, b) => a.qn.localeCompare(b.qn)).map((module): PanelNode => {
         const declarations = index.children(module.qn).filter(n => n.kind !== 'Module').sort((a, b) => a.qn.localeCompare(b.qn));

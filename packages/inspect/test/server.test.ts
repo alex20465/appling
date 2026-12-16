@@ -27,6 +27,14 @@ test('the snapshot has files, graph and locations', async () => {
     expect(snapshot.dependencies).toContainEqual({ from: 'sales', to: 'crm', count: 21 });
 });
 
+test('the snapshot says whether the project has layout support', async () => {
+    const layouts = async () => (await (await fetch(`${inspect.url}/api/snapshot`)).json()).layouts;
+    expect(await layouts()).toBe(true);
+    writeFileSync(join(root, 'appling.config.json'), JSON.stringify({ layout: { enabled: false } }));
+    expect(await layouts()).toBe(false);
+    rmSync(join(root, 'appling.config.json'));
+});
+
 test('the snapshot has the code references with their lines', async () => {
     writeFileSync(join(root, 'models.py'), 'import x\n\n# @appling sales.Order\nclass Order(models.Model):\n    pass\n');
     const snapshot = await (await fetch(`${inspect.url}/api/snapshot`)).json();

@@ -29,7 +29,9 @@ function useWorkspaceState() {
     const selected = search.select;
     const setSelected = useCallback((qn?: string) => void navigate({ to: '.', search: prev => ({ ...prev, select: qn, trail: undefined, diagrams: undefined }), replace: true }), [navigate]);
     const [ready, setReady] = useState(false);
-    const modelView = MODEL_VIEWS.find(v => path === `/${v.id}`)?.id ?? 'levels';
+    /** The views of the rail: without layout support there is no Layout view. */
+    const views = useMemo(() => MODEL_VIEWS.filter(v => v.id !== 'layout' || snapshot?.layouts !== false), [snapshot?.layouts]);
+    const modelView = views.find(v => path === `/${v.id}`)?.id ?? 'levels';
     const [release, setRelease] = useState<{ version: string } | null>(null);
     const [view, setView] = useState<ViewSettings>(DEFAULT_VIEW);
     const [sessions, setSessions] = useState<AgentSession[]>([]);
@@ -180,11 +182,13 @@ function useWorkspaceState() {
     };
     const showRef = useRef(showView);
     showRef.current = showView;
+    const viewsRef = useRef(views);
+    viewsRef.current = views;
     // the keys 1 to 3 switch the view, except while typing or choosing in a field
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             const target = event.target as HTMLElement;
-            const next = MODEL_VIEWS[Number(event.key) - 1];
+            const next = viewsRef.current[Number(event.key) - 1];
             if (!next || event.ctrlKey || event.metaKey || event.altKey || target.closest('input, select, textarea, [contenteditable]')) return;
             showRef.current(next.id);
         };
@@ -271,7 +275,7 @@ function useWorkspaceState() {
     const openTasks = snapshot.tasks.filter(t => t.status !== 'done').length;
     const name = decodeURIComponent(snapshot.root).split('/').pop() ?? 'model';
     return {
-        snapshot, index, canvasIndex, canvasChanges, view, modelView, name, release, pending, steps, sessions, sessionMarks, openTasks,
+        snapshot, index, canvasIndex, canvasChanges, view, views, modelView, name, release, pending, steps, sessions, sessionMarks, openTasks,
         selected, element, anchor, selectedChange, inspecting, chain, diagrams, board, watched, watching, agentViews, step,
         actor, setActor, select, open, close, collapse, toggleDiagram, setSelected, setBoard, setStep, watch, find, showView, openSource, openFile,
         changeView: (next: ViewSettings) => { setView(next); saveView(next); }

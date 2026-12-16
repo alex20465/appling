@@ -99,7 +99,7 @@ export const AUTHORING_TOOLS = {
     language_reference: define({
         description: 'The complete Appling language documentation: syntax, every keyword of the five layers, expressions, access, modules, migrations and the validation rules, with examples. Without page: the list of pages with their titles and descriptions. With page: that page as Markdown. Read overview first, then the pages for what you write, before writing or editing Appling source.',
         input: { page: z.string().optional().describe('Page name from the list, such as overview, domain or expressions') },
-        run: async (_, input) => languageReference(input.page)
+        run: async (context, input) => languageReference(input.page, context.project.layouts)
     }),
     write_model_file: define({
         description: 'Create or replace one .appling file of the workspace, such as a new module. The file is written only when the whole workspace still validates with it; otherwise the errors come back. Paths are relative to the workspace folder.',

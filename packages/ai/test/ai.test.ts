@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -155,4 +155,31 @@ test('the MCP server without a visualizer has no visual tools', async () => {
     expect(client.getInstructions()).toContain('The model is the source of truth for business logic.');
     expect(client.getInstructions()).not.toContain('visual_bubble');
     expect((await client.listTools()).tools.map(t => t.name)).not.toContain('visualize');
+});
+
+test('a project that disables layouts offers no layout page and refuses a model that adds a layout', async () => {
+    const root = workspace();
+    writeFileSync(join(root, 'appling.config.json'), JSON.stringify({ layout: { enabled: false } }));
+    const client = new Client({ name: 'test', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([createMcpServer(root).connect(serverTransport), client.connect(clientTransport)]);
+    const text = async (name: string, args: Record<string, unknown>) => JSON.parse(((await client.callTool({ name, arguments: args })).content as { text: string }[])[0].text);
+    expect(client.getInstructions()).toContain('Layouts are disabled in this project');
+    expect((await text('language_reference', {})).pages.map((p: { page: string }) => p.page)).not.toContain('layout');
+    expect((await text('language_reference', { page: 'layout' })).error).toContain('No page layout');
+    const disabled = { ok: false, errors: ['Layouts are disabled: "layout": { "enabled": false } in appling.config.json. Leave the layout declarations out.'] };
+    const frame = 'module frame {\n  page Home route "/home" {\n  }\n  layout Shell {\n    area page as main\n  }\n}\n';
+    expect(await text('write_model_file', { path: 'frame.appling', source: frame })).toEqual(disabled);
+    expect(existsSync(join(root, 'frame.appling'))).toBe(false);
+    // the layouts the model already has stay, and so does every other change
+    expect(await text('write_model_file', { path: 'frame.appling', source: frame.replace(/  layout[\s\S]*?\n  }\n/, '') })).toEqual({ ok: true, written: 'frame.appling' });
+    expect(await text('edit', { operation: { op: 'add', parent: 'frame', source: 'layout Shell {\n  area page as main\n}' } })).toEqual(disabled);
+    expect(readFileSync(join(root, 'frame.appling'), 'utf8')).not.toContain('layout');
+    expect(await text('edit', { operation: { op: 'rename', target: 'crm.Account.email', name: 'mail' } })).toMatchObject({ ok: true });
+    // with layouts the same server offers the page
+    const [otherClient, otherServer] = InMemoryTransport.createLinkedPair();
+    const enabled = new Client({ name: 'test', version: '1' });
+    await Promise.all([createMcpServer(workspace()).connect(otherServer), enabled.connect(otherClient)]);
+    expect(JSON.parse(((await enabled.callTool({ name: 'language_reference', arguments: {} })).content as { text: string }[])[0].text).pages.map((p: { page: string }) => p.page)).toContain('layout');
+    expect(enabled.getInstructions()).not.toContain('Layouts are disabled');
 });

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { URI } from 'langium';
-import { projectRoot, workspaceImplementation, workspaceReferences } from '@appling/codegen';
+import { layoutEnabled, projectRoot, readConfig, workspaceImplementation, workspaceReferences } from '@appling/codegen';
 import { findApplingFiles, lineMarks, type LineMark } from '@appling/model';
 import { buildSnapshot } from '../shared/model.js';
 import type { CodeLocation, Snapshot, ViewSettings } from '../shared/snapshot.js';
@@ -14,7 +14,7 @@ export async function snapshot(root: string): Promise<Snapshot> {
         ...r, text: existsSync(resolve(root, r.file)) ? readFileSync(resolve(root, r.file), 'utf8').split('\n').slice(r.start - 1, r.end).join('\n') : ''
     })), r => r.qn) as Record<string, CodeLocation[]>;
     const { states, anchors, targets, tasks } = await workspaceImplementation(root, snapshot.graph, references);
-    return { ...snapshot, code, implementation: states, anchors, targets, tasks };
+    return { ...snapshot, code, implementation: states, anchors, targets, tasks, layouts: layoutEnabled(readConfig(root)) };
 }
 
 /** The implementation marks of the model files, by absolute path, for the editor of the app around the inspector (VS Code's gutter marks). */

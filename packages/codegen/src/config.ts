@@ -18,6 +18,8 @@ export interface Config {
     /** The folder of the model files and the application code, relative to the config file. Default: the config file's folder. */
     root?: string;
     codegen?: { enabled?: boolean };
+    /** `enabled: false` takes layouts out of the inspector and of what the MCP server offers and accepts. */
+    layout?: { enabled?: boolean };
     generate?: Target[];
 }
 
@@ -27,6 +29,12 @@ export const CODEGEN_DISABLED = 'Code generation is disabled: "codegen": { "enab
 
 export function codegenEnabled(config: Config): boolean {
     return config.codegen?.enabled !== false;
+}
+
+export const LAYOUT_DISABLED = 'Layouts are disabled: "layout": { "enabled": false } in appling.config.json. Leave the layout declarations out.';
+
+export function layoutEnabled(config: Config): boolean {
+    return config.layout?.enabled !== false;
 }
 
 /** The folder of the model files and the code: `root` of `appling.config.json` in this folder, else the folder itself. */
