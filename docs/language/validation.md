@@ -3,7 +3,7 @@ title: Validation rules
 description: Every rule the validator and the expression typer enforce, with the message each one reports.
 ---
 
-`appling check`, the language server and every tool that edits the model run the same validation. A model with errors is not graphed, released or generated, and an edit that adds an error is rejected. This page lists every rule, grouped, with the message it reports. Rules marked as a warning are reported but do not block anything. In the messages, names in angle brackets stand for the actual names.
+`appling check`, the language server and every tool that edits the model run the same validation. A model with errors is not graphed, released or generated, and an edit that adds an error is rejected. Below is every rule with its message. Warnings block nothing. Angle brackets stand for actual names.
 
 Messages show types the way you write them: `Int`, `Order`, `Line[]`, `DateTime?`. The type of an expression that already failed shows as `unknown`, and the current actor as `actor`. An actor field declared with different types shows as their union, `Customer | Vendor`.
 
@@ -35,6 +35,7 @@ module sales {
 | Rule | Message |
 |---|---|
 | An exported name must be a direct member of the module | `Could not resolve reference to Member named '<name>'.` |
+| Member names are unique | `"<name>" already names the <kind> of module <module>; rename one.` |
 
 ```appling
 module m {
@@ -209,7 +210,7 @@ The expression typer checks every expression and every call. See [expressions](e
 
 | Rule | Message |
 |---|---|
-| A call in a use case or a scenario passes as many arguments as the target takes: an action on an entity takes the entity and its inputs, a query takes its inputs, optional inputs and parameters may be left out | `<Target> takes <n> argument(s), got <m>.` or `<Target> takes <n> to <m> argument(s), got <k>.` |
+| A call in a use case or a scenario passes as many arguments as the target takes: an action on an entity takes the entity and its inputs, a query its inputs; optional inputs and parameters may be left out | `<Target> takes <n> argument(s), got <m>.` or `<Target> takes <n> to <m> argument(s), got <k>.` |
 | Each argument fits its parameter | `<Type> is not assignable to <Type>.` |
 
 ## Not checked

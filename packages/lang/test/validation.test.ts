@@ -325,6 +325,12 @@ test('a use case names who starts it', async () => {
     expect(await check('module m { role Clerk actor human A actor thirdparty Bank usecase U by A, Bank, Clerk { step "count the stock" } }')).toEqual([]);
 });
 
+test('two declarations of a module never share a name', async () => {
+    expect(await check('module m { role Admin layout Admin { area page as main } }'))
+        .toContain('"Admin" already names the role of module m; rename one.');
+    expect(await check('module m { role Admin layout AdminShell { area page as main } }')).toEqual([]);
+});
+
 test('the application acts as one system actor', async () => {
     expect(await check('module m { actor system System actor system Worker }'))
         .toContain('The application acts on its own as one system actor; "System" is already declared.');

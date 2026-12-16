@@ -110,6 +110,7 @@ actor human Shopper roles Customer {
 - The keyword decides the layer. References follow the layer order: lower layers never reference higher ones, and interfaces and pages never reference each other.
 - Interfaces and pages reach entity data only through projections.
 - A query's `input { ... }` names may not hide fields of its entity. A query endpoint takes the inputs from the request: every `{name}` in its path names an input, and the inputs have types a URL can carry (no value types, no `File`).
+- The declarations of a module have distinct names, whatever their kinds, since an element is identified by its qualified name.
 - Other modules can only reference what a module lists in `export`, by its module path such as `crm.Account`. Export names are references to the module's members, so rename and find references cover them.
 - Only a `machine` changes a `state` field, and each state field has at most one machine.
 - Action effects `set` fields, `create` records (`as name` for later effects), `emit` events, loop with `for x in <collection relationship>`, change a related record with `update <path> { set ... }` and delete with `delete self` or `delete <path>`; a path starts at a field, a loop variable or an `as` name and leads to one record.

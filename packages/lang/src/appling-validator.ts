@@ -2,7 +2,7 @@ import { AstUtils, WorkspaceCache, type AstNode, type ValidationAcceptor, type V
 import {
     isAction, isActor, isBinaryExpr, isBoolExpr, isEntity, isField, isExternal, isRole, isExternalOperation, isMemberExpr, isNameExpr, isEnum, isLayout, isMachine, isMigration, isModule, isValueType,
     type ApplingAstType, type Endpoint, type External, type ExternalKey, type Interface, type Machine, type Migration, type MigrationStep, type Model,
-    type Area, type Expr, type Layout, type LayoutVariant, type NavItem, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
+    type Area, type Expr, type Layout, type LayoutVariant, type NavItem, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type Module, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
 } from './generated/ast.js';
 import { scenarioTarget } from './appling-scenario.js';
 import { icons } from 'lucide';
@@ -35,7 +35,8 @@ export function registerValidationChecks(services: ApplingServices): void {
         Layout: validator.checkLayout,
         NavItem: validator.checkIcon,
         UseCase: validator.checkStartedBy,
-        Actor: validator.checkOneSystem
+        Actor: validator.checkOneSystem,
+        Module: validator.checkUniqueNames
     };
     services.validation.ValidationRegistry.register(checks, validator);
 }
@@ -59,6 +60,19 @@ export class ApplingValidator {
 
     checkStartedBy(useCase: UseCase, accept: ValidationAcceptor): void {
         if (!useCase.by.length) accept('error', `Use case "${useCase.name}" must name who starts it: by <actor>.`, { node: useCase, property: 'name' });
+    }
+
+    /** An element is identified by its qualified name, so two declarations of a module may not share one. */
+    checkUniqueNames(module: Module, accept: ValidationAcceptor): void {
+        const kind = (node: AstNode) => node.$type.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+        const seen = new Map<string, AstNode>();
+        for (const member of module.members) {
+            const name = (member as { name?: unknown }).name;
+            if (typeof name !== 'string') continue;
+            const first = seen.get(name);
+            if (!first) seen.set(name, member);
+            else accept('error', `"${name}" already names the ${kind(first)} of module ${module.name}; rename one.`, { node: member, property: 'name' });
+        }
     }
 
     checkOneSystem(actor: Actor, accept: ValidationAcceptor): void {
