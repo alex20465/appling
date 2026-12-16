@@ -108,7 +108,7 @@ Modules are named `<App>.<Module>`, with nested modules as `<App>.<A>.<B>`; a ty
 
 ### Actions
 
-An action on an entity becomes an update action of its resource with `require_atomic? false`; one that deletes its own record (`delete self`) without a transition becomes a destroy action. Its inputs become `argument`s (the id for an entity, `{:array, :uuid}` for a list of them). Preconditions and guards become `validate` lines when they translate to builtin validations. `set` effects become `set_attribute` for constants and `now`, or `atomic_update` with an expression; a `set` of a relationship writes its `<field>_id` attribute with the id of the record (`set list = to` becomes `atomic_update(:list_id, expr(^arg(:to)))`). A transition of the state machine adds `change transition_state(:<state>)`.
+An action on an entity becomes an update action of its resource with `require_atomic? false`; one that deletes its own record (`delete self`) without a transition becomes a destroy action. Its inputs become `argument`s (the id for an entity, `{:array, :uuid}` for a list of them). Preconditions and guards become `validate` lines when they translate to builtin validations. `set` effects become `set_attribute` for constants and `now`, or `atomic_update` with an expression; a `set` of a relationship writes its `<field>_id` attribute with the id of the record (`set list = to` becomes `atomic_update(:list_id, expr(^arg(:to)))`). A `set` of a list of records stays a task, like the many to many relationship of its field. A transition of the state machine adds `change transition_state(:<state>)`.
 
 ### State machines
 
@@ -306,7 +306,7 @@ Each [scenario](../language/scenarios.md) becomes one test in the module's scena
 | `given` row | `Ash.Seed.seed!(<Resource>, %{...})`, which writes the row without actions, validations or policies and sets the attribute defaults. The given values come first, then a sample for every required attribute the scenario does not give (`"<attribute>-<row>"` for strings, the row number for a unique integer, a map of samples for a value type, otherwise the samples of the invariant tests), and `[]` for lists. A relationship is the related row's id (`customer_id: acme.id`), so it names an earlier row. A row of a partitioned resource is seeded with `tenant:` |
 | binding name | a variable holding the seeded row |
 | `as` | the actor: a role means the first actor that holds it. A resource actor is seeded with its field values, samples and its declared `roles`; a struct actor is `%<Module>{...}` with its roles |
-| `when` | `Ash.update(row, %{inputs}, action: :<action>, actor: actor)` on the update action of the action, with the row's tenant; without `as`, `authorize?: false`, as a system calls it. |
+| `when` | `Ash.update(row, %{inputs}, action: :<action>, actor: actor)` on the update action of the action, with the row's tenant; without `as`, `authorize?: false`, as a system calls it. An input that names an entity takes the given row's id (`to: done.id`), a list of them the ids |
 | `then { ... }` | `assert {:ok, _}`, then every row the checks read is read back with `Ash.reload!` (loading the calculations they name), and each check becomes an `assert`: attributes, relationships compared by id, enum values as atoms, decimals through `Decimal.compare` |
 | `then fails E` | `assert {:error, error}` and that the error message contains the name of `E`, the message of the precondition's validation |
 | `then fails` | `assert {:error, _}` |

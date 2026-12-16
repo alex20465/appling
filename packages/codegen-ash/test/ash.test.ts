@@ -582,6 +582,7 @@ test('action inputs that name an entity take its id, and set on a relationship w
             entity Task {
                 list: TaskList?
                 title: String
+                watched: TaskList[]
             }
             action MoveTask on Task {
                 input {
@@ -594,8 +595,22 @@ test('action inputs that name an entity take its id, and set on a relationship w
             action Detach on Task {
                 effect { set list = null }
             }
+            action Watch on Task {
+                input { lists: TaskList[] }
+                effect { set watched = lists }
+            }
+            scenario Moves {
+                given {
+                    inbox = create TaskList { name = "Inbox" }
+                    done = create TaskList { name = "Done" }
+                    task = create Task { list = inbox, title = "a" }
+                }
+                when MoveTask(task, done, inbox, [inbox, done])
+                then { task.list == done }
+            }
         }`
     });
+    const scenarios = result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === 'test/shop/shop/scenarios_test.exs' ? step.write(current) : current, undefined);
     const text = result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === 'lib/shop/shop/task.ex' ? step.write(current) : current, 'defmodule Shop.Shop.Task do\n  use Ash.Resource\nend\n')!;
     expect(text).toContain([
         '      argument :to, :uuid, allow_nil?: true',
@@ -607,6 +622,12 @@ test('action inputs that name an entity take its id, and set on a relationship w
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
     expect(entries['shop.MoveTask'].missing).toEqual([]);
     expect(entries['shop.Detach'].missing).toEqual([]);
+    // A list of records is a many to many relationship, which neither the field nor the set generates yet.
+    expect(text).not.toContain(':watched');
+    expect(entries['shop.Watch'].missing.map(m => m.what)).toEqual(['apply the effect effect[set watched] in Watch, for example with an Ash notifier or a change']);
+    // A scenario passes the given rows' ids to the arguments.
+    expect(scenarios).toContain('    assert {:ok, _} = Ash.update(task, %{to: done.id, owner: inbox.id, others: [inbox.id, done.id]}, action: :move_task, authorize?: false)\n    task = Ash.reload!(task, authorize?: false)\n    assert task.list_id == done.id\n');
+    expect(entries['shop.Moves'].status).toBe('generated');
 });
 
 test('scenarios become ExUnit tests that seed the given rows, run the action as the actor and assert the outcome', async () => {

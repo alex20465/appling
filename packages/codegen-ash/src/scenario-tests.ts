@@ -150,7 +150,7 @@ function scenarioBody(scenario: GraphNode, context: MapContext): string[] {
     const inputs = children(action, context, 'Param').flatMap((param, i): [string, string][] => {
         const arg = call.args[i + 1];
         if (!arg) return [];
-        if (relationTarget(param, context)) fail(`the input ${lastOf(param.qn)} of ${lastOf(action.qn)} is a ${lastOf(relationTarget(param, context)!.qn)} row, which the generated argument does not take`);
+        if (relationTarget(param, context)) return [[lastOf(param.qn), rowIds(lastOf(param.qn), arg, bindings)]];
         return [[lastOf(param.qn), elixirValue(arg, param.data.type as TypeData, context) ?? fail(`the input ${lastOf(param.qn)} does not translate`)]];
     });
     const options = [`action: :${snake(lastOf(action.qn))}`, persona ? `actor: ${actorVariable}` : 'authorize?: false', ...(target.tenant ? [`tenant: ${target.tenant}`] : [])];
@@ -321,11 +321,16 @@ function attribute(field: GraphNode, value: ExprData, bindings: Map<string, Bind
     const target = relationTarget(field, context);
     if (target) {
         if (type.many) fail(`${name} lists ${lastOf(target.qn)} rows, a relationship the generated project does not model yet`);
-        if (value.$type === 'NullExpr') return [`${name}_id`, 'nil'];
-        const related = bindingOf(value, bindings) ?? fail(`${name} is not a given row`);
-        return [`${name}_id`, `${related.variable}.id`];
+        return [`${name}_id`, rowIds(name, value, bindings)];
     }
     return [name, elixirValue(value, type, context) ?? fail(`the value of ${name} does not translate`)];
+}
+
+/** Given rows, null or a list of them as the ids Ash stores and the generated arguments take. */
+function rowIds(name: string, value: ExprData, bindings: Map<string, Binding>): string {
+    if (value.$type === 'NullExpr') return 'nil';
+    if (value.$type === 'ListExpr') return `[${(value.items ?? []).map(item => rowIds(name, item, bindings)).join(', ')}]`;
+    return `${(bindingOf(value, bindings) ?? fail(`${name} is not a given row`)).variable}.id`;
 }
 
 /** A literal, an enum value, `now` or a list of them as an Elixir value of the type; undefined for anything else. */

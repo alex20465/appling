@@ -56,8 +56,10 @@ export function actionSteps(action: GraphNode, context: MapContext): Step[] {
 export function effectChange(effect: GraphNode, context: MapContext): string | undefined {
     if (effect.kind !== 'SetEffect') return undefined;
     const target = context.node(effect.data.field as string);
+    const relation = target && relationTarget(target, context);
+    // A list of records is a many to many relationship, which is a registry task of its own.
+    if (relation && (target.data.type as TypeData).many) return undefined;
     // A belongs_to relationship is written through its source attribute, with the id of the record.
-    const relation = target && relationTarget(target, context) && !(target.data.type as TypeData).many;
     const field = `${lastOf(effect.data.field as string)}${relation ? '_id' : ''}`;
     const value = effect.data.value as ExprData;
     if (value.$type === 'NameExpr' && value.name === 'now' && !value.target) return `set_attribute(:${field}, &DateTime.utc_now/0)`;
