@@ -89,7 +89,7 @@ The `operation` of `edit` is one of the five [edit operations](../reference/edit
 
 | `op` | Fields |
 |---|---|
-| `add` | `parent`: qualified name of the element to add to, such as `sales.Order`; `source`: Appling source of the new member, such as `note: Text?` |
+| `add` | `parent`: qualified name of the element to add to, such as `sales.Order`; `source`: Appling source of the new member, such as `note: Text?`, or an error of an action (`errors Closed`), which joins its errors |
 | `rename` | `target`, `name` |
 | `retype` | `target`: a field or parameter; `type`: Appling type, such as `Money` or `crm.Account[]` |
 | `remove` | `target` |

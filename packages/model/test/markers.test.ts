@@ -74,6 +74,24 @@ test('a marker is written above a declaration with its indentation, renewed in p
     await expect(writeMarker(path, 3, 'sales.Order', 'x')).rejects.toThrow('Line 3 of models.py is empty');
 });
 
+test('a marker names an invariant by its quoted label, spaces included, and is renewed in place', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'appling-')), 'models.py');
+    writeFileSync(path, 'class Task:\n    def clean(self):\n        pass\n');
+    const qn = 'tasks.Task.invariant["title not empty"]';
+    expect(await writeMarker(path, 2, qn, '0000000a')).toEqual({ start: 3, end: 4 });
+    expect(await writeMarker(path, 3, qn, '0000000b')).toEqual({ start: 3, end: 4 });
+    expect(readFileSync(path, 'utf8')).toBe(`class Task:\n    # @appling ${qn} 0000000b\n    def clean(self):\n        pass\n`);
+    expect(await ranges(readFileSync(path, 'utf8'), '.py')).toEqual([[qn, 2, 3, 4, '0000000b']]);
+});
+
+test('an HTML template is marked with an HTML comment above the element it marks', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'appling-')), 'shell.html');
+    writeFileSync(path, '<!doctype html>\n<body>\n  <nav>\n    <a href="/">Home</a>\n  </nav>\n</body>\n');
+    expect(await writeMarker(path, 3, 'shop.Main', '0000000a')).toEqual({ start: 4, end: 6 });
+    expect(readFileSync(path, 'utf8')).toContain('<body>\n  <!-- @appling shop.Main 0000000a -->\n  <nav>\n');
+    expect(await ranges(readFileSync(path, 'utf8'), '.html')).toEqual([['shop.Main', 3, 4, 6, '0000000a']]);
+});
+
 test('generated code is marked at its largest declaration; a marker with nothing after it marks its own line', async () => {
     const text = 'import os\n\ndef helper(x):\n    return x\n\n\ndef orders(request):\n    rows = []\n    return rows\n';
     expect(await largestDeclaration(text, '.py', 1, 9)).toBe(7);

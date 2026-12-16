@@ -13,6 +13,8 @@ The model is the seed, code generation the water, the code the plant. Every elem
 | partial | An open registry task, next to code that exists (a reference, or generated code that is not complete), or a [stale](references.md#status) code reference: the element changed since its code was written | dashed outline |
 | unimplemented | No code: no reference and nothing generated, or the element is new or changed since the last generation and has no reference | dotted outline |
 
+An empty module, such as the starter module of a new project, has nothing to implement and gets no state, so it counts in no total.
+
 A reference beats generated code: an element an agent linked to existing code counts as implemented even when no generator covers it. A member without code of its own, such as a field that its entity's class declares, is implemented as long as the generation that wrote its parent covered it and it has not changed since.
 
 An element is **outstanding** when it is new or changed since the last generation of a target: generation would write it. A line you add to the model is outstanding and unimplemented as soon as you save it. Without targets in `appling.config.json` nothing is outstanding.

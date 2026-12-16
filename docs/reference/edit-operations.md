@@ -80,6 +80,8 @@ The source goes at the last position inside the parent where it parses as one mo
   }
 ```
 
+An item of a comma list joins the list or starts it with its keyword, whether the source names the keyword or not. Adding `errors Closed` or `Closed` to an action gives `errors EmptyOrder, Closed` when it declares `EmptyOrder`, and `errors Closed` after its effects when it declares none.
+
 When no position fits, the edit is rejected with `"<source>" does not fit into <parent>.`, for example for `entity X {}` inside an entity.
 
 ## rename
@@ -163,7 +165,7 @@ Set covers three cases:
 |---|---|---|
 | present | not empty | Replaces the property's text: `default draft` becomes `default placed` |
 | present | empty | Removes the property with its keyword: `status: OrderStatus state default draft` becomes `status: OrderStatus state` |
-| absent | not empty | Inserts it with its keyword where it parses: `set` of `modifiers` to `unique` on `total` gives `total: Money unique` |
+| absent | not empty | Inserts it with its keyword where it parses: `set` of `modifiers` to `unique` on `total` gives `total: Money unique`; a property in braces gets them both: `set` of `condition` to `actor.active` on `role Operator` gives `role Operator { actor.active }` |
 
 The element is printed canonically afterwards. Set is rejected with `Cannot set <property> on <kind>.` when the value cannot be placed. For a list property such as `modifiers` or `preconditions`, the value replaces the whole list, from its first to its last item. A [`describe` or annotation](../language/descriptions.md) value is a string with its quotes, `'"Someone who buys"'`, or a text block.
 

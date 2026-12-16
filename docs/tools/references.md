@@ -15,7 +15,7 @@ A marker is a line of its own in a comment or docstring, right above or inside t
 @appling <qualified name> <fingerprint>
 ```
 
-The qualified name is an element, or the [sub-anchor](../reference/graph.md#sub-anchors) of a declaring line that is no element, such as a use case step (`sales.Checkout#step[2]`) or a `requires` (`sales.PlaceOrder#requires[1]`). The fingerprint is a short hash of the element as it was when the code was written; it is optional when you write a marker by hand.
+The qualified name is an element, or the [sub-anchor](../reference/graph.md#sub-anchors) of a declaring line that is no element, such as a use case step (`sales.Checkout#step[2]`) or a `requires` (`sales.PlaceOrder#requires[1]`). A qualified name holds no spaces, except inside the quoted label of an invariant: `tasks.Task.invariant["title not empty"]`. The fingerprint is a short hash of the element as it was when the code was written; it is optional when you write a marker by hand.
 
 Only the comment differs per language:
 
@@ -50,6 +50,11 @@ end
 func PlaceOrder(order Order) error {
 ```
 
+```html
+<!-- @appling sales.Shell 4e1d7a20 -->
+<!doctype html>
+```
+
 A line that holds more than the marker, such as code that mentions `@appling`, is no marker.
 
 ## The range
@@ -62,7 +67,7 @@ The code a marker stands for is the declaration it belongs to, found by parsing 
 | A docstring or a module doc (`@moduledoc`) | The definition the docstring belongs to |
 | An Elixir `@doc` or `@typedoc` | The function or type after it |
 
-Python, Elixir, Go, Rust, TypeScript and JavaScript are parsed. In other code files with comments (YAML, TOML, Ruby, shell, Java, Kotlin, C and the like) the range is the first code line after the marker and every line indented deeper below it.
+Python, Elixir, Go, Rust, TypeScript and JavaScript are parsed. In other code files with comments (YAML, TOML, Ruby, shell, Java, Kotlin, C, HTML templates and the like) the range is the first code line after the marker and every line indented deeper below it, with the line that closes it.
 
 Since a marker moves with its code, adding or removing lines anywhere in the file changes nothing: no line numbers are stored.
 

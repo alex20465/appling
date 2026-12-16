@@ -23,6 +23,8 @@ export interface Marker {
 interface Syntax {
     /** The line comment a marker is written with. */
     comment: string;
+    /** What closes the comment on the marker's line, for a language without line comments. */
+    close?: string;
     /** The tree-sitter grammar, as a package path. Without one the range follows the indentation. */
     grammar?: string;
     /** Node types that hold statements: a string marker belongs to the declaration around its statement. */
@@ -41,6 +43,7 @@ const JAVASCRIPT: Syntax = { comment: '//', grammar: 'tree-sitter-javascript/tre
 const HASH: Syntax = { comment: '#' };
 const SLASHES: Syntax = { comment: '//' };
 const DASHES: Syntax = { comment: '--' };
+const HTML: Syntax = { comment: '<!--', close: '-->' };
 
 /** The code files markers are looked for in, by extension. */
 export const MARKER_LANGUAGES: Record<string, Syntax> = {
@@ -48,13 +51,15 @@ export const MARKER_LANGUAGES: Record<string, Syntax> = {
     '.ts': TYPESCRIPT, '.mts': TYPESCRIPT, '.cts': TYPESCRIPT, '.tsx': TSX, '.js': JAVASCRIPT, '.mjs': JAVASCRIPT, '.cjs': JAVASCRIPT, '.jsx': JAVASCRIPT,
     '.rb': HASH, '.sh': HASH, '.toml': HASH, '.yaml': HASH, '.yml': HASH,
     '.java': SLASHES, '.kt': SLASHES, '.swift': SLASHES, '.c': SLASHES, '.h': SLASHES, '.cpp': SLASHES, '.cs': SLASHES, '.php': SLASHES, '.dart': SLASHES, '.scala': SLASHES,
-    '.sql': DASHES, '.lua': DASHES
+    '.sql': DASHES, '.lua': DASHES, '.html': HTML, '.htm': HTML
 };
 
+/** A qualified name in a marker: without spaces, but for quoted labels such as `invariant["title not empty"]`. */
+const QN = String.raw`(?:[^\s"]|"(?:[^"\\]|\\.)*")+`;
 /** A line that is a marker and nothing else, after a comment prefix or inside a docstring. */
-const MARKER = /^\s*(?:#+|\/\/+!?|--|\/?\*+|;+)?\s*@appling\s+(\S+)(?:\s+([0-9a-f]{8}))?\s*(?:\*\/)?\s*$/;
-const COMMENT_LINE = /^\s*(?:#|\/\/|--|\/\*|\*)/;
-const CLOSING = /^\s*(?:[}\])]|end\b)/;
+const MARKER = new RegExp(String.raw`^\s*(?:#+|\/\/+!?|<!--|--|\/?\*+|;+)?\s*@appling\s+(${QN})(?:\s+([0-9a-f]{8}))?\s*(?:\*\/|-->)?\s*$`);
+const COMMENT_LINE = /^\s*(?:#|\/\/|<!--|--|\/\*|\*)/;
+const CLOSING = /^\s*(?:[}\])]|end\b|<\/)/;
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -206,7 +211,7 @@ export async function scanMarkers(folders: string[]): Promise<{ path: string, ma
 export function markerLine(path: string, qn: string, fingerprint: string | undefined, indent: string): string {
     const syntax = MARKER_LANGUAGES[extname(path)];
     if (!syntax) throw new Error(`${basename(path)}: no comment syntax known for ${extname(path) || 'files without an extension'}.`);
-    return `${indent}${syntax.comment} @appling ${qn}${fingerprint ? ` ${fingerprint}` : ''}`;
+    return `${indent}${syntax.comment} @appling ${qn}${fingerprint ? ` ${fingerprint}` : ''}${syntax.close ? ` ${syntax.close}` : ''}`;
 }
 
 /**
@@ -220,7 +225,7 @@ export async function writeMarker(path: string, line: number, qn: string, finger
     if (!lines[line - 1].trim()) throw new Error(`Line ${line} of ${basename(path)} is empty; give the line that declares the code.`);
     const own = (await findMarkers(text, extname(path))).find(m => m.qn === qn && m.start === line);
     if (own) {
-        lines[own.line - 1] = lines[own.line - 1].replace(/(@appling\s+\S+)(?:\s+[0-9a-f]{8})?/, `$1${fingerprint ? ` ${fingerprint}` : ''}`);
+        lines[own.line - 1] = lines[own.line - 1].replace(new RegExp(String.raw`(@appling\s+${QN})(?:\s+[0-9a-f]{8})?`), `$1${fingerprint ? ` ${fingerprint}` : ''}`);
         write(path, lines.join('\n'));
         return { start: own.start, end: own.end };
     }

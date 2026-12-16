@@ -126,26 +126,55 @@ async function appendStep(sources: Sources, step: PendingStep): Promise<Sources>
         : add(workspace, sources, find(step.module), step.module, `migration ${step.block} { ${step.text} }`);
 }
 
-/** Inserts the source at the last position inside the parent where it parses as one more child of the parent. */
+/**
+ * Inserts the source at the last position inside the parent where it parses as one more child of the parent. An item
+ * of a comma list, such as an error of an action, joins the list when it has one and starts it with its keyword when
+ * not, whether the source names the keyword (`errors NotFound`) or not (`NotFound`).
+ */
 function add(workspace: Workspace, sources: Sources, parent: AstNode, parentQn: string, source: string): Sources {
     const uri = uriOf(parent);
     const text = sources[uri];
     const children = AstUtils.streamContents(parent).count();
-    for (const offset of insertionPoints(parent)) {
-        const candidate = text.slice(0, offset) + ' ' + source + text.slice(offset);
-        const document = parse(workspace, uri, candidate);
-        const updated = nodeAt(document, parent.$cstNode!.offset, parent.$type);
-        if (!hasSyntaxErrors(document) && updated && AstUtils.streamContents(updated).count() === children + 1) {
-            return canonical(workspace, { ...sources, [uri]: candidate }, uri, offset + 1);
+    // the source as it is at every place first; the list variants only when it fits nowhere
+    for (const variant of listVariants(workspace, parent.$type, source)) {
+        for (const offset of insertionPoints(parent)) {
+            const candidate = text.slice(0, offset) + variant + text.slice(offset);
+            const document = parse(workspace, uri, candidate);
+            const updated = nodeAt(document, parent.$cstNode!.offset, parent.$type);
+            if (!hasSyntaxErrors(document) && updated && AstUtils.streamContents(updated).count() === children + 1) {
+                return canonical(workspace, { ...sources, [uri]: candidate }, uri, offset + 1);
+            }
         }
     }
     throw new Rejected(`"${source}" does not fit into ${parentQn}.`);
 }
 
+/** After the parent's opening braces, its children and the closing braces of its own blocks (such as `effect { }`). */
 function insertionPoints(parent: AstNode): number[] {
-    const braces = ownLeaves(parent).filter(l => l.text === '{').map(l => l.end);
+    const braces = ownLeaves(parent).filter(l => l.text === '{' || l.text === '}').map(l => l.end);
     const children = AstUtils.streamContents(parent).map(c => c.$cstNode!.end).toArray();
-    return [...new Set([...braces, ...children])].sort((a, b) => b - a);
+    return [...new Set([...braces, ...children])].filter(at => at < parent.$cstNode!.end).sort((a, b) => b - a);
+}
+
+/** The texts to insert for a source: as it is, and per comma list of the type with its keyword and after a comma. */
+function listVariants(workspace: Workspace, type: string, source: string): string[] {
+    const variants = [` ${source}`];
+    for (const keyword of listKeywords(workspace, type)) {
+        variants.push(source.startsWith(`${keyword} `) ? `, ${source.slice(keyword.length + 1)}` : ` ${keyword} ${source}`, `, ${source}`);
+    }
+    return [...new Set(variants)];
+}
+
+/** The keywords that open a comma list of a type, such as `errors` in an action. */
+function listKeywords(workspace: Workspace, type: string): string[] {
+    return workspace.services.Grammar.rules.filter(GrammarAST.isParserRule).filter(rule => GrammarUtils.getTypeName(rule) === type)
+        .flatMap(rule => AstUtils.streamAllContents(rule).filter(GrammarAST.isAssignment).filter(a => a.operator === '+=').toArray())
+        .flatMap(assignment => {
+            const group = assignment.$container;
+            const previous = GrammarAST.isGroup(group) ? group.elements[group.elements.indexOf(assignment) - 1] : undefined;
+            const repeated = GrammarAST.isGroup(group) && group.elements.some(e => GrammarAST.isGroup(e) && e.elements.some(i => GrammarAST.isKeyword(i) && i.value === ','));
+            return GrammarAST.isKeyword(previous) && /^[a-z]+$/.test(previous.value) && repeated ? [previous.value] : [];
+        });
 }
 
 /** Renames an element and everything that names it: references (exports included), names in expressions, `describe` and annotation texts, transitions, message keys. */
@@ -240,7 +269,9 @@ function set(workspace: Workspace, sources: Sources, node: AstNode, property: st
     }
     if (!value) return sources;
     const keyword = keywordBefore(workspace, node.$type, property);
-    const text = ` ${keyword ? `${keyword} ` : ''}${value}`;
+    // a property in brackets, such as the condition of a role in `{ }`, gets its closing bracket too
+    const closing = keyword && ({ '{': '}', '(': ')', '[': ']' } as Record<string, string>)[keyword];
+    const text = ` ${keyword ? `${keyword} ` : ''}${value}${closing ? ` ${closing}` : ''}`;
     for (const at of [...new Set(ownLeaves(node).map(l => l.end))].sort((a, b) => b - a)) {
         const candidate = sources[uri].slice(0, at) + text + sources[uri].slice(at);
         const document = parse(workspace, uri, candidate);

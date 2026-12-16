@@ -72,8 +72,9 @@ export interface ImplementationInput {
 export function implementationStates(graph: Graph, input: ImplementationInput): Record<string, ElementImplementation> {
     const references = Map.groupBy(input.references.filter(r => r.status !== 'orphaned'), r => r.qn);
     const tasks = Map.groupBy(input.tasks, t => t.qn);
+    const empty = emptyModules(graph);
     const result: Record<string, ElementImplementation> = {};
-    for (const node of graph.nodes) {
+    for (const node of graph.nodes.filter(n => !empty.has(n.qn))) {
         const own = references.get(node.qn) ?? [];
         const entries = tasks.get(node.qn) ?? [];
         const open = entries.filter(e => e.status !== 'done' && e.missing.length > 0);
@@ -88,6 +89,12 @@ export function implementationStates(graph: Graph, input: ImplementationInput): 
         result[node.qn] = { state, references: current, tasks: open.reduce((sum, e) => sum + e.missing.length, 0), outstanding };
     }
     return result;
+}
+
+/** Modules that contain nothing, such as the starter module of a new project: there is nothing to implement in them. */
+export function emptyModules(graph: Graph): Set<string> {
+    const holders = new Set(graph.edges.filter(e => e.kind === 'contains').map(e => e.from));
+    return new Set(graph.nodes.filter(n => n.kind === 'Module' && !holders.has(n.qn)).map(n => n.qn));
 }
 
 /**

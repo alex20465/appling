@@ -79,6 +79,12 @@ test('add an enum value', async () => {
     expect((await edit({ op: 'add', parent: 'sales.OrderStatus', source: 'refunded' }))[SALES]).toContain('    cancelled\n    refunded\n  }');
 });
 
+test('add an error to an action joins its errors, or starts them after the blocks before', async () => {
+    expect((await edit({ op: 'add', parent: 'sales.PlaceOrder', source: 'errors Closed' }))[SALES]).toContain('    errors EmptyOrder, Closed\n');
+    expect((await edit({ op: 'add', parent: 'sales.PlaceOrder', source: 'Closed' }))[SALES]).toContain('    errors EmptyOrder, Closed\n');
+    expect((await edit({ op: 'add', parent: 'sales.Cancel', source: 'TooLate' }))[SALES]).toContain('      reason: String?\n    }\n    errors TooLate\n    policy');
+});
+
 test('add rejects what does not fit', async () => {
     expect(await rejected({ op: 'add', parent: 'sales.OrderStatus', source: 'x: Int' })).toEqual(['"x: Int" does not fit into sales.OrderStatus.']);
 });
@@ -109,6 +115,7 @@ test('set replaces, inserts and removes a property', async () => {
     expect((await edit({ op: 'set', target: 'crm.Account.email', property: 'modifiers', value: 'unique' }))[CRM]).toContain('email: String unique\n');
     expect((await edit({ op: 'set', target: 'sales.Order.status', property: 'default', value: '' }))[SALES]).toContain('status: OrderStatus state\n');
     expect((await edit({ op: 'set', target: 'sales.Cancel', property: 'consistency', value: 'eventual' }))[SALES]).toContain('    consistency eventual\n');
+    expect((await edit({ op: 'set', target: 'sales.Customer', property: 'condition', value: 'has(actor.account)' }))[SALES]).toContain('  role Customer { has(actor.account) }\n');
 });
 
 test('describe and does: set inserts, replaces and removes it, rename follows its @names', async () => {
