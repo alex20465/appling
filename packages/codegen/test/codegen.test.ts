@@ -40,7 +40,7 @@ async function graph() {
 
 test('plan orders steps by layer and records a registry entry per node', async () => {
     const result = plan(await graph(), fake, 'shop');
-    expect(result.steps.map(s => s.node)).toEqual(['shop', 'shop.Status', 'shop.Item', 'shop.Item.invariant["x"]']);
+    expect(result.steps.map(s => s.node)).toEqual(['shop', 'shop.Status', 'shop.Item', 'shop.Item.invariant["x"]', '(project)']);
     const status = Object.fromEntries(result.entries.map(e => [e.qn, e.status]));
     expect(status).toEqual({
         'shop': 'generated',
@@ -60,7 +60,22 @@ test('setup runs first and later phases run after every earlier step', async () 
         steps: n => n.kind === 'Entity' ? [{ kind: 'command', run: ['late'], phase: 1 }] : n.kind === 'Enum' ? [{ kind: 'command', run: ['early'] }] : []
     };
     expect(plan(await graph(), phased, 'shop').steps.map(s => `${s.node} ${s.step.kind === 'command' && s.step.run[0]}`))
-        .toEqual(['(project) setup', 'shop.Status early', 'shop.Item late']);
+        .toEqual(['(project) setup', 'shop.Status early', 'shop.Item late', '(project) false']);
+});
+
+test('AGENTS.md comes last, from the extension\'s stack section, and keeps the rest of an existing file', async () => {
+    const steps = plan(await graph(), fake, 'shop').steps;
+    const agents = steps.at(-1)!.step;
+    expect(agents.kind === 'template' && agents.file).toBe('AGENTS.md');
+    if (agents.kind !== 'template') return;
+    const fresh = agents.write(undefined);
+    expect(fresh).toMatch(/^<!-- appling:agents -->\n# shop: instructions for coding agents\n/);
+    expect(fresh).toContain('No stack section for this target');
+    expect(fresh).toContain('The model declares no pages yet.');
+    const framework = '# Rules of the framework\n';
+    const merged = agents.write(framework);
+    expect(merged).toBe(`${framework}\n${fresh}`);
+    expect(agents.write(merged.replace('instructions for coding agents', 'old'))).toBe(merged);
 });
 
 test('coverage counts entries and tasks per kind', async () => {

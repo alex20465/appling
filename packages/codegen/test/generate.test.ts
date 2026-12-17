@@ -5,6 +5,7 @@ import { expect, test } from 'vitest';
 import type { Model } from '@appling/lang';
 import { buildGraph, fingerprint, type Graph } from '@appling/model';
 import { buildWorkspace } from '../../lang/test/workspace.js';
+import { markWritten } from '../src/markers.js';
 import { addedRuns, codeFolders, generateElements, projectRoot, locateWritten, mainRun, readGenerations, readRegistry, workspaceImplementation, workspaceReferences, type CodegenExtension, type GenerationEvent } from '../src/index.js';
 
 /** A header line that every step rewrites, so the code each step adds moves down; one class per entity, fields inside. */
@@ -174,4 +175,14 @@ test('the project root of the config holds the models and the code the reference
     expect(codeFolders(root)).toEqual([resolve(root, 'app'), resolve(root, 'out')]);
     writeFileSync(join(root, 'appling.config.json'), '{}');
     expect(projectRoot(root)).toBe(resolve(root));
+});
+
+test('a template that extends another gets no marker above its extends, which must come first', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'appling-extends-'));
+    writeFileSync(join(out, 'page.html'), '{% extends "base.html" %}\n{% block content %}<p>page</p>{% endblock content %}\n');
+    writeFileSync(join(out, 'base.html'), '<main>\n  <p>base</p>\n</main>\n');
+    const count = await markWritten(out, [{ node: 'm.Page', file: 'page.html' }, { node: 'm.Base', file: 'base.html' }], { 'm.Page': 'aaaaaaaa', 'm.Base': 'bbbbbbbb' });
+    expect(count).toBe(1);
+    expect(readFileSync(join(out, 'page.html'), 'utf8').startsWith('{% extends')).toBe(true);
+    expect(readFileSync(join(out, 'base.html'), 'utf8')).toContain('@appling m.Base bbbbbbbb');
 });

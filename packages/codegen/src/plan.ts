@@ -1,6 +1,7 @@
 import { annotationOf } from '@appling/lang/layers';
 import { emptyModules, fingerprints, type Graph, type GraphNode } from '@appling/model';
 import type { CodegenExtension, MapContext, Step } from './contract.js';
+import { agentsStep } from './agents.js';
 import { templateRenderer, type Render } from './templates.js';
 
 export type Status = 'generated' | 'partial' | 'todo' | 'done';
@@ -56,7 +57,7 @@ export function plan(graph: Graph, extension: CodegenExtension, name: string, op
     const ordered = graph.nodes.filter(node => !empty.has(node.qn)).map((node, index) => ({ node, index }))
         .sort((a, b) => rank(a.node) - rank(b.node) || a.index - b.index)
         .map(({ node }) => node);
-    const steps: PlannedStep[] = (extension.setup?.(context) ?? []).map(step => ({ node: PROJECT, step }));
+    const steps: PlannedStep[] = [...extension.setup?.(context) ?? [], agentsStep(context, extension)].map(step => ({ node: PROJECT, step }));
     const entries = ordered.map(node => {
         const nodeSteps = extension.steps(node, context);
         steps.push(...(nodeSteps ?? []).filter(s => s.kind !== 'task').map(step => ({ node: node.qn, step })));

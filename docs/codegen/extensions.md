@@ -160,11 +160,24 @@ const extension: CodegenExtension = {
 };
 ```
 
-`context.render('tables/entity.sql.njk', data)` renders a template without the blank lines around it. It looks the path up in the project's override folder first (`.appling/templates/<target>/`, or the target option `templates`), then in yours, and `original:<path>` always names yours, so a project can [override a template](templates.md) or extend it and replace single blocks. Keep translation, imports and file patches in code and hand the template data and finished code strings; name its sections as blocks so an override can replace one of them. An unknown name in a template throws.
+`context.render('tables/entity.sql.njk', data)` renders a template without the blank lines around it. It looks the path up in the project's override folder first (`.appling/templates/<target>/`, or the target option `templates`), then in yours, then in the templates of `@appling/codegen` itself, and `original:<path>` always names yours, so a project can [override a template](templates.md) or extend it and replace single blocks. Keep translation, imports and file patches in code and hand the template data and finished code strings; name its sections as blocks so an override can replace one of them. An unknown name in a template throws.
 
 ### setup
 
-`setup(context)` returns steps that run once, before any node, such as creating the project. They appear in the plan under the node name `(project)`.
+`setup(context)` returns steps that run once, before any node, such as creating the project. They appear in the plan under the node name `(project)`, together with the step that writes [`AGENTS.md`](overview.md#agentsmd) after every other step.
+
+### AGENTS.md
+
+The core writes `AGENTS.md` for every extension from the template `agents/AGENTS.md.njk`. Without one of your own it renders the core's, whose stack section says that the target has none. Add `templates/agents/AGENTS.md.njk` to your package to describe your stack:
+
+```njk
+{% extends "agents/base.md.njk" %}
+{% block stack %}
+Pages are SQL views in `views/`. Style them with ...
+{% endblock %}
+```
+
+The template gets `name` (the project), `target` (your extension's name), `test` (your test command), `screens` (the widths of the narrow and medium sizes), `layouts` (each layout of the model with its regions, sizes and pages), `loose` (the pages without a layout) and `pages` (whether the model has pages).
 
 ### Phases
 

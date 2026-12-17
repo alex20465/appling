@@ -33,7 +33,7 @@ async function written(root: string, options: Record<string, unknown> = {}) {
     writeFileSync(join(own, 'base.njk'), '{% block head %}{{ kind }}{% endblock %} {{ name }}\n');
     writeFileSync(join(own, 'enum.njk'), '{% set kind = "enum" %}{% extends "base.njk" %}\n');
     writeFileSync(join(own, 'entity.njk'), '{% set kind = "entity" %}{% extends "base.njk" %}\n');
-    return plan(graph, extension(own), 'shop', options, root).steps.map(s => s.step.kind === 'template' ? s.step.write(undefined) : '');
+    return plan(graph, extension(own), 'shop', options, root).steps.flatMap(s => s.step.kind === 'template' && s.step.file !== 'AGENTS.md' ? [s.step.write(undefined)] : []);
 }
 
 test('renders the extension templates without their final newline', async () => {

@@ -16,6 +16,8 @@ $ ls node_modules/@appling/codegen-django/templates/models
 actor-user.py.njk  entity.py.njk  enum.py.njk  value.py.njk
 ```
 
+The core package `@appling/codegen` has a `templates/` folder too: `agents/AGENTS.md.njk` and its base `agents/base.md.njk` write the [`AGENTS.md`](overview.md#agentsmd) of every target. An extension's own `agents/AGENTS.md.njk` extends that base and fills its `stack` block.
+
 Every template starts with a comment that says what it renders and which file the code lands in. Shared pieces, such as the docstring of a Python class, are macros in a folder named after the language: `python/` in Django, `go/` in Go and `rust/` in Rust. The Ash templates have no shared macros.
 
 ## Override a template

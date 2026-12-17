@@ -6,11 +6,13 @@ import { locateWritten, type Written } from './written.js';
 const COMMENT_LINE = /^\s*(?:#|\/\/|<!--|--|\/\*|\*)/;
 /** A line that closes a block or an element: a marker above it would mark nothing. */
 const CLOSING = /^\s*(?:[}\])]|end\b|<\/)/;
+/** A template that extends another: Tera and Jinja want nothing before it, so it takes no marker. */
+const EXTENDS = /^\s*\{%-?\s*extends\b/;
 
 /**
  * Puts an `@appling <qn> <fingerprint>` marker above the code each element got: the largest declaration of what its steps
  * wrote, once every step ran. A marker that would not mark that code (it landed in a string or above a closing line, or the
- * file's language has no comments) is left out. Returns the number of markers.
+ * file's language has no comments) is left out, and so is one above the `{% extends %}` of a template. Returns the number of markers.
  */
 export async function markWritten(out: string, written: Written[], fingerprints: Record<string, string>): Promise<number> {
     const byFile = Map.groupBy(Object.entries(locateWritten(out, written)).flatMap(([qn, ranges]) => fingerprints[qn] ? ranges.map(r => ({ qn, ...r })) : []), r => r.file);
@@ -38,7 +40,7 @@ export async function markWritten(out: string, written: Written[], fingerprints:
             if (!marker) return true;
             let code = line + 1;
             while (markers.has(code) || (code < marker.start && COMMENT_LINE.test(lines[code - 1]))) code++;
-            return marker.start !== code || CLOSING.test(lines[code - 1]);
+            return marker.start !== code || CLOSING.test(lines[code - 1]) || EXTENDS.test(lines[code - 1]);
         });
         const drop = new Set(failed);
         writeFileSync(path, lines.filter((_, i) => !drop.has(i + 1)).join('\n'));

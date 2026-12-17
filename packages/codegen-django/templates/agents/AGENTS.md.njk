@@ -1,0 +1,14 @@
+{# AGENTS.md of a generated Django project: the core text with where the UI lives in Django and its UI stack. #}
+{% extends "agents/base.md.njk" %}
+{% block stack %}
+
+Django 6 with server rendered templates. Each Appling module is a Django app:
+
+- `<app>/pages.py`: one view per page, which collects its list, detail and form components, and one `run_<action>` view per action a page offers.
+- `<app>/templates/<app>/page.html`: the one template every page renders. Change the markup of lists, details and forms here, once for all pages.
+- `<app>/templates/<app>/layouts/<layout>.html`: a layout of the model. Its block `structure` is the shell from the model; its block `look` holds the design tokens (`--ink`, `--muted`, `--line`, `--surface`, `--raised`, `--accent`) and the styles. Restyle in `look`, never in `structure`.
+- `<app>/templates/<app>/base.html`: the template of pages without a layout.
+- `<app>/messages.py`: the labels of the model's `messages`, per language.
+
+The UI stack, when the generated markup is not enough: Tailwind v4 and daisyUI through django-tailwind-cli, django-cotton components and django-htmx. Alternatives: Oat, which needs no build; crispy forms with Bootstrap 5 for an application full of forms. Map the tokens of `look` to the theme of the chosen library, and keep the shell classes.
+{% endblock %}

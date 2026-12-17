@@ -12,7 +12,7 @@ Generation goes through installable extensions. Each extension is a map from mod
 | [`@appling/codegen-django`](django.md) | Django 6.1 with uv, REST framework for interfaces |
 | [`@appling/codegen-ash`](ash.md) | Ash 3 on Elixir with AshPostgres, created through Igniter |
 | [`@appling/codegen-go`](go.md) | Plain Go packages for the domain and behavior layers |
-| [`@appling/codegen-rust`](rust.md) | A Rust library crate for the domain and behavior layers |
+| [`@appling/codegen-rust`](rust.md) | Loco 1.4 on Rust with SeaORM and SQLite, Tera views for pages |
 
 You can write your own; see [writing an extension](extensions.md).
 
@@ -161,6 +161,16 @@ Steps run in a fixed order:
 2. The steps of every node, by layer: modules first, then domain, cross cutting (roles, actors, tenants), behavior, application, interfaces and experience. Within a layer, nodes keep their order in the model.
 
 A step can carry a `phase`. All steps of phase 0 run first, then phase 1, and so on; within a phase the order above holds. Later phases are for work that needs every element of an earlier one: Ash adds relationships in phase 1, once every resource exists, and the Django and Ash extensions create the initial database migrations in the last phase, after every model file is complete.
+
+## AGENTS.md
+
+Every target ends with an `AGENTS.md` in the output folder, the instructions file that coding agents such as Claude Code, Codex or opencode read. It says:
+
+- that the model is the source of truth for business logic, how to carry a model change into the code (`--sync`, `--migrate`), to keep the generated markers, where the task registry is and which command runs the tests;
+- how the UI is built: the shell classes every layout uses (`shell`, `shell-header`, `shell-sider`, `shell-main` and the rest), the screen sizes, each layout of the model with its regions and pages, and one set of rules for a consistent UI (design tokens, one markup per kind of content, labels from the messages, empty, loading and error states, Lucide icons, WCAG AA);
+- the stack of the target: where its pages, layouts and styles live and which UI library to use, written by the extension.
+
+The section stands between `<!-- appling:agents -->` and `<!-- /appling:agents -->`. A later run replaces only that section, and a file that has none, such as the `AGENTS.md` that `loco new` writes, keeps its text with the section added at the end. The text comes from the template `agents/AGENTS.md.njk`; override it like any other [template](templates.md), for example to fill the `stack` block with your own UI library.
 
 ## What each element becomes
 

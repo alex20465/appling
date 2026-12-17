@@ -1,0 +1,8 @@
+{# AGENTS.md of a generated Go project: the core text with the UI stack the pages are implemented with. #}
+{% extends "agents/base.md.njk" %}
+{% block stack %}
+
+A Go module with one package per Appling module for the domain and behavior layers. Pages, layouts and navigations are registry tasks: implement them with this stack so every page looks and works the same.
+
+The UI stack: the standard library `net/http` mux, templ components, shadcn-templ and htmx. Alternatives: `html/template` with Oat and htmx; gomponents. Write one templ component per layout of the model with the shell classes and the structure above, one shared component each for a list, a record and a form, and one stylesheet with the design tokens.
+{% endblock %}
