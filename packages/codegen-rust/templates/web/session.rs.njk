@@ -1,0 +1,59 @@
+{# src/controllers/session.rs: signing in for the pages, with the JWT of Loco's users in the cookie the config reads it from. #}
+//! Signing in for the pages: the JWT of a user, in the cookie `auth_token`.
+#![allow(clippy::unused_async)]
+use loco_rs::prelude::*;
+
+use crate::models::users;
+
+#[derive(Debug, serde::Deserialize)]
+pub struct Notice {
+    #[serde(default)]
+    pub notice: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct SignIn {
+    pub email: String,
+    pub password: String,
+}
+
+/// GET /_session/sign-in: the sign in form.
+#[debug_handler]
+async fn form(ViewEngine(v): ViewEngine<TeraView>, Query(input): Query<Notice>) -> Result<Response> {
+    format::render().view(&v, "appling/sign_in.html", data!({ "title": "Sign in", "notice": input.notice }))
+}
+
+/// POST /_session/sign-in: checks the password and keeps the user's token in a cookie.
+#[debug_handler]
+async fn sign_in(State(ctx): State<AppContext>, Form(input): Form<SignIn>) -> Result<Response> {
+    let user = match users::Model::find_by_email(&ctx.db, &input.email).await {
+        Ok(user) if user.verify_password(&input.password) => user,
+        _ => return format::redirect(&crate::views::appling::back(Some("/_session/sign-in"), "Wrong email or password")),
+    };
+    let jwt = ctx.config.get_jwt_config()?;
+    let token = user
+        .generate_jwt(&jwt.secret, jwt.expiration)
+        .map_err(|_| Error::Unauthorized("unauthorized!".to_string()))?;
+    let cookie = cookie::Cookie::build(("auth_token", token))
+        .path("/")
+        .http_only(true)
+        .same_site(cookie::SameSite::Lax)
+        .build();
+    format::render().cookies(&[cookie])?.redirect({{ home | dump }})
+}
+
+/// POST /_session/sign-out: forgets the token.
+#[debug_handler]
+async fn sign_out() -> Result<Response> {
+    let mut cookie = cookie::Cookie::build(("auth_token", "")).path("/").build();
+    cookie.make_removal();
+    format::render().cookies(&[cookie])?.redirect("/_session/sign-in")
+}
+
+pub fn routes() -> Routes {
+    Routes::new()
+        .prefix("/_session")
+        .add("/sign-in", get(form))
+        .add("/sign-in", post(sign_in))
+        .add("/sign-out", post(sign_out))
+}

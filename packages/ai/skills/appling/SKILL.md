@@ -84,9 +84,9 @@ Once the generated code is finished and its tests pass, ask whether to continue 
 | Django | Tailwind v4 and daisyUI through django-tailwind-cli, django-cotton components, django-htmx | Oat, which needs no build; crispy forms with Bootstrap 5 for applications full of forms |
 | Phoenix (Ash) | The Tailwind and daisyUI that Phoenix ships, with daisyUI's drawer, modal and tabs | Petal Components; SaladUI |
 | Go | The standard library mux, templ, shadcn-templ, htmx | `html/template` with Oat and htmx; gomponents |
-| Rust | axum, Askama, htmx, daisyUI or Oat | MiniJinja; Maud |
+| Rust (Loco) | The Tera views Loco renders, htmx and daisyUI loaded from `assets/static/` | Oat, which needs no build; MiniJinja |
 
-For Go and Rust the pages are registry tasks, so the UI stack is how you implement them. Before you install anything, research the chosen libraries on the web: the current version, whether they are maintained, the license and how they install without a Node build. Prefer light, minimal libraries that are easy to theme, and tell the person what you found. Then apply them to the generated templates (the base and layout templates, the page template, the markup of lists, details and forms), keep the generated structure and its `@appling` markers, and keep the tests passing.
+For Go the pages are registry tasks, so the UI stack is how you implement them. Before you install anything, research the chosen libraries on the web: the current version, whether they are maintained, the license and how they install without a Node build. Prefer light, minimal libraries that are easy to theme, and tell the person what you found. Then apply them to the generated templates (the base and layout templates, the page template, the markup of lists, details and forms), keep the generated structure and its `@appling` markers, and keep the tests passing.
 
 ## 7. Explain how something works
 

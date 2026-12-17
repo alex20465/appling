@@ -55,6 +55,8 @@ const TARGETS = {
         ]
     },
     rust: {
+        // `loco new` creates the project; the extension checks for the CLI first.
+        prepare: [['cargo', 'install', 'loco', '--version', '1.4.0', '--locked']],
         checks: [
             ['cargo', 'check', '--all-targets'],
             ['cargo', 'test']

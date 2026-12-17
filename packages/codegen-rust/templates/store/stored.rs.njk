@@ -1,0 +1,32 @@
+{# src/models/stored.rs: what the model files of the entities share to store the domain records. #}
+//! How the domain records are stored: JSON columns, enum values as text and loads that follow references.
+
+use std::{future::Future, pin::Pin};
+
+use sea_orm::DbErr;
+
+/// A boxed load, so records that reference each other can load each other.
+pub type Loading<'a, T> = Pin<Box<dyn Future<Output = Result<T, DbErr>> + Send + 'a>>;
+
+/// A value object or a list as the JSON of its column.
+pub fn to_json<T: serde::Serialize>(value: &T) -> Result<serde_json::Value, DbErr> {
+    serde_json::to_value(value).map_err(|error| DbErr::Custom(error.to_string()))
+}
+
+/// The value object or list a JSON column holds.
+pub fn from_json<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T, DbErr> {
+    serde_json::from_value(value).map_err(|error| DbErr::Custom(error.to_string()))
+}
+
+/// The enum value a text column holds.
+pub fn parse<T: std::str::FromStr<Err = String>>(text: &str) -> Result<T, DbErr> {
+    text.parse().map_err(DbErr::Custom)
+}
+
+/// The record a controller looks up by id, or 404 when there is none.
+pub fn found<T>(result: Result<T, DbErr>) -> loco_rs::Result<T> {
+    match result {
+        Err(DbErr::RecordNotFound(_)) => Err(loco_rs::Error::NotFound),
+        other => Ok(other?),
+    }
+}

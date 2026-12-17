@@ -93,7 +93,7 @@ The built in extensions read two options:
 | `@appling/codegen-django` | The name becomes the uv project name (`uv init --bare --name <name>`). Needs `uv` |
 | `@appling/codegen-ash` | The project is created with `mix igniter.new <name>` next to the output folder, so the name must equal the `out` folder's name; leave `name` out. Needs Elixir 1.17 or later and the `igniter_new` archive, plus the `phx_new` archive when the model has pages |
 | `@appling/codegen-go` | The name becomes the Go module path (`go mod init <name>`). Needs Go 1.22 or later |
-| `@appling/codegen-rust` | The name, lowercased and with every character other than a letter, a digit or `_` replaced by `_`, becomes the crate name (`cargo init --lib`). Needs Rust 1.85 or later |
+| `@appling/codegen-rust` | The name, lowercased and with every character other than a letter, a digit or `_` replaced by `_`, becomes the crate name (`loco new`), and the last part of `out` must equal it. Needs Rust 1.94 or later and the Loco CLI 1.4 |
 
 What each extension generates is described in [Django](../codegen/django.md), [Ash](../codegen/ash.md), [Go](../codegen/go.md) and [Rust](../codegen/rust.md). Third party extensions may read more options; see [Writing extensions](../codegen/extensions.md).
 

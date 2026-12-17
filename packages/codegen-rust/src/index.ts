@@ -1,8 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { aboutOf, type CodegenExtension, type MapContext, type Step } from '@appling/codegen';
 import { coveredByScenarios, scenarioCall, Simulator, throughPath, UNKNOWN, type Actor as SimActor, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type TypeData, type Value } from '@appling/model';
-import { accessFile, accessOf, accessSteps, actorFields, actorFieldType, crateHead, durationAttribute, durationSteps, libStep, PRIMITIVES, roleCondition, tenantOf, tenantPaths } from './access.js';
-import { enumVariant, pascal, qualify, rustExpr, rustTerm, snake, type RustScope } from './rust.js';
+import { accessFile, accessOf, accessSteps, actorFields, actorFieldType, declareStep, durationAttribute, durationSteps, PRIMITIVES, roleCondition, tenantOf, tenantPaths } from './access.js';
+import { storeSteps, tableOf } from './store.js';
+import { interfaceSteps } from './web.js';
+import { layoutSteps, messagesSteps, navigationSteps, pageSteps } from './pages.js';
+import { enumVariant, moduleFile, modulePath, pascal, qualify, rustExpr, rustTerm, snake, type RustScope } from './rust.js';
 
 const OPERATIONS = ['read', 'create', 'update', 'delete'];
 
@@ -10,14 +13,17 @@ const extension: CodegenExtension = {
     name: '@appling/codegen-rust',
     templates: fileURLToPath(new URL('../templates', import.meta.url)),
     test: ['cargo', 'test'],
-    syncExclude: ['target/**', 'Cargo.lock'],
-    prerequisites: [{ name: 'Rust', command: ['cargo', '--version'], expect: /cargo 1\.(8[5-9]|9\d|\d{3})/, hint: 'install Rust 1.85 or later' }],
+    syncExclude: ['target/**', 'Cargo.lock', '*.sqlite', '*.sqlite-*'],
+    prerequisites: [
+        { name: 'Rust', command: ['cargo', '--version'], expect: /cargo 1\.(9[4-9]|\d{3})/, hint: 'install Rust 1.94 or later' },
+        { name: 'Loco', command: ['loco', '--version'], expect: /\b1\.4\./, hint: 'install the Loco CLI: cargo install loco --version 1.4.0 --locked' }
+    ],
 
+    // `loco new` writes the SaaS starter (SQLite, async workers, server side views) into the out folder, named by the crate.
     setup: context => [
-        { kind: 'command', run: ['cargo', 'init', '--lib', '--vcs', 'none', '--name', crate(context)], creates: ['Cargo.toml', 'src/lib.rs'] },
-        { kind: 'command', run: ['cargo', 'add', 'serde', '--features', 'derive'] },
-        { kind: 'command', run: ['cargo', 'add', 'rust_decimal', '--features', 'serde'] },
-        { kind: 'command', run: ['cargo', 'add', 'chrono', '--features', 'serde'] }
+        { kind: 'command', run: ['loco', 'new', '-p', '.', '-n', crate(context), '--db', 'sqlite', '--bg', 'async', '--assets', 'serverside', '-a'], cwd: '..', creates: ['Cargo.toml', 'src/', 'migration/', 'config/', 'assets/', 'tests/'] },
+        { kind: 'command', run: ['cargo', 'add', 'chrono', '--features', 'serde'] },
+        { kind: 'command', run: ['cargo', 'add', 'rust_decimal', '--features', 'serde'] }
     ],
 
     steps(node, context) {
@@ -31,7 +37,7 @@ const extension: CodegenExtension = {
                 rustFile(node.module, text => text.replace(/(pub enum Event \{[\s\S]*?)(\n\})/, (_, head, end) => `${head}\n    ${last(node.qn)}(${last(node.qn)}),${end}`))
             ];
             case 'ErrorDecl': return [rustFile(node.module, text => text.includes(`    ${last(node.qn)},\n`) ? text : text.replace(/(pub enum Error \{[\s\S]*?)(\n\})/, (_, head, end) => `${head}\n    ${last(node.qn)},${end}`))];
-            case 'Entity': return [append(node.module, entityBlock(node, context)), ...storedDurations(node, context), ...guardSteps(node, context)];
+            case 'Entity': return [append(node.module, entityBlock(node, context)), ...storedDurations(node, context), ...storeSteps(node, context), ...guardSteps(node, context)];
             case 'Field': return fieldSteps(node, context);
             case 'Invariant': return [...(validation(node, context) ? [] : [task(`check the invariant "${node.data.label}" in validate: ${node.props.condition}`)]), ...invariantTestSteps(node, context)];
             case 'Policy': return [...policySteps(node, context), ...policyTestSteps(node, context)];
@@ -55,18 +61,19 @@ const extension: CodegenExtension = {
             case 'ProjectionField':
             case 'Endpoint':
                 return [];
-            case 'Query': return [...guardSteps(node, context), ...queryFilterSteps(node, context), task(`implement the query ${last(node.qn)} on top of the generated domain module, with the storage, HTTP and scheduling crates of your choice`)];
+            case 'Query': return [...guardSteps(node, context), ...queryFilterSteps(node, context), ...queryLoadSteps(node, context)];
             case 'UseCase':
                 return [...guardSteps(node, context), task(`implement the use case ${last(node.qn)} on top of the generated domain module, with the storage, HTTP and scheduling crates of your choice`)];
             case 'External':
                 return [leftToCode(`implement a client for ${last(node.qn)} with the HTTP library of your choice`)];
+            case 'Projection': return projectionSteps(node, context);
+            case 'Interface': return interfaceSteps(node, context);
+            case 'Page': return pageSteps(node, context);
+            case 'Layout': return layoutSteps(node, context);
+            case 'Navigation': return navigationSteps(node, context);
+            case 'Messages': return messagesSteps(node, context);
+            case 'Flow': return [task(`guide people through ${((node.data.pages ?? []) as string[]).map(last).join(', ')} for the use case ${last(String(node.data.usecase))}, for example with links between the pages`)];
             case 'Job':
-            case 'Projection':
-            case 'Interface':
-            case 'Page':
-            case 'Navigation':
-            case 'Flow':
-            case 'Messages':
                 return [task(`implement the ${node.kind.toLowerCase()} ${last(node.qn)} on top of the generated domain module, with the storage, HTTP and scheduling crates of your choice`)];
             default: return undefined;
         }
@@ -75,15 +82,11 @@ const extension: CodegenExtension = {
 
 export default extension;
 
-/** A module becomes `src/<module>.rs` with its error and event enums and a test module, declared by its parent. */
+/** A module becomes `src/models/<module>.rs` with its error and event enums and a test module, declared by its parent. */
 function moduleSteps(module: GraphNode, context: MapContext): Step[] {
-    const parent = module.qn.includes('.') ? `src/${module.qn.slice(0, module.qn.lastIndexOf('.')).replaceAll('.', '/')}.rs` : 'src/lib.rs';
-    const declare = `pub mod ${last(module.qn)};`;
+    const parent = module.qn.includes('.') ? moduleFile(module.qn.slice(0, module.qn.lastIndexOf('.'))) : 'src/models/mod.rs';
     const start = `${context.render('domain/module.rs.njk', { qn: module.qn })}\n`;
-    return [
-        parent === 'src/lib.rs' ? libStep(context, declare) : { kind: 'template', file: parent, write: existing => !existing || existing.includes('pub fn add(') ? `${crateHead(context)}\n\n${declare}\n` : existing.includes(declare) ? existing : `${existing.trimEnd()}\n${declare}\n` },
-        rustFile(module.qn, existing => existing || start)
-    ];
+    return [declareStep(parent, `pub mod ${last(module.qn)};`), rustFile(module.qn, existing => existing || start)];
 }
 
 function enumBlock(node: GraphNode, context: MapContext): string {
@@ -92,7 +95,7 @@ function enumBlock(node: GraphNode, context: MapContext): string {
 }
 
 /** A node's `describe` text and annotation as doc comment lines, trimmed so an indented line does not become a doctest. */
-function about(node: GraphNode): string[] {
+export function about(node: GraphNode): string[] {
     return aboutOf(node)?.split('\n').map(line => line.trim()) ?? [];
 }
 
@@ -182,7 +185,7 @@ function actionSteps(action: GraphNode, context: MapContext): Step[] {
 }
 
 /** The function of an action, the tasks for what Rust cannot say in it, and the entities it creates through `create_<entity>`. */
-function actionCode(action: GraphNode, context: MapContext): { code: string, tasks: Step[], creating: Creating } {
+export function actionCode(action: GraphNode, context: MapContext): { code: string, tasks: Step[], creating: Creating } {
     const entity = action.data.entity ? context.node(action.data.entity as string) : undefined;
     const self = entity ? snake(last(entity.qn)) : undefined;
     const scope = { ...rustScope(action, context), self };
@@ -222,7 +225,7 @@ function actionCode(action: GraphNode, context: MapContext): { code: string, tas
 }
 
 /** Whether an action's function takes the actor: when a check guards it or the model has any policy. */
-function takesActor(action: GraphNode, context: MapContext): boolean {
+export function takesActor(action: GraphNode, context: MapContext): boolean {
     return !!guardOf(action, context) || enforced(context);
 }
 
@@ -246,6 +249,110 @@ function queryFilterSteps(query: GraphNode, context: MapContext): Step[] {
     return [append(query.module, context.render('application/query-filter.rs.njk', { qn: query.qn, name: snake(last(query.qn)), about: about(query), inputs: inputs.length > 0, params, condition }))];
 }
 
+/**
+ * A query as a finder on its entity in the entity's model file: loads every record, keeps those the filter and
+ * the query's check let through, sorts and pages them. A task when the filter or a sort does not translate.
+ */
+function queryLoadSteps(query: GraphNode, context: MapContext): Step[] {
+    const entity = context.node(query.data.entity as string)!;
+    const self = snake(last(entity.qn));
+    const scope = { ...rustScope(query, context), self };
+    const inputs = context.children(query.qn).filter(c => c.kind === 'Param');
+    const { filter, sorts } = finderParts(query, context);
+    if (!hasFinder(query, context)) {
+        return [task(`implement the query ${last(query.qn)} as a finder on ${last(entity.qn)}; its filter or a sort does not translate`)];
+    }
+    const args = inputs.map(p => borrowed(p, context) ? last(p.qn) : `${last(p.qn)}.clone()`);
+    const guard = guardOf(query, context);
+    const keep = [
+        ...(filter ? [`${modulePath(query.module)}::in_${snake(last(query.qn))}(${[self, ...args].join(', ')})`] : []),
+        ...(guard ? [`${modulePath(query.module)}::${guard.name}(${guardArgs(guard, 'check', context)})`] : [])
+    ];
+    const size = query.data.pageSize as number | undefined;
+    const params = [
+        'db: &C',
+        ...(guard ? [`actor: &${accessPath(scope, 'Actor')}`] : []),
+        ...inputs.map(p => `${last(p.qn)}: ${borrowed(p, context) ? `&${qualify(context.node((p.data.type as TypeData).decl!)!, { ...scope, module: '' })}` : typeOf(p.data.type as TypeData, { ...scope, module: '' })}`),
+        ...(size ? ['page: usize'] : [])
+    ];
+    const code = context.render('application/query.rs.njk', {
+        qn: query.qn, about: about(query), record: `${modulePath(entity.module)}::${last(entity.qn)}`, name: snake(last(query.qn)),
+        params, self, keep: keep.join(' && '), order: (sorts as string[]).reduce((all, key) => all ? `${all}.then_with(|| ${key})` : key, ''), size
+    });
+    return [{ kind: 'template', file: `src/models/${tableOf(entity)}.rs`, write: existing => `${existing!.trimEnd()}\n\n${code}\n` }];
+}
+
+/** The filter and the sort keys of a query's finder in Rust, undefined where they do not translate. */
+function finderParts(query: GraphNode, context: MapContext): { filter?: string, sorts: (string | undefined)[] } {
+    const scope = { ...rustScope(query, context), self: snake(last(query.data.entity as string)) };
+    const filter = query.data.filter ? rustExpr(query.data.filter as ExprData, scope) : undefined;
+    const sorts = ((query.data.sorts ?? []) as { field: string, direction: string }[]).map(sort => sortKey(context.node(sort.field)!, sort.direction === 'desc', context));
+    return { filter, sorts };
+}
+
+/** Whether the query gets a finder on its entity, which an endpoint can call. */
+export function hasFinder(query: GraphNode, context: MapContext): boolean {
+    const { filter, sorts } = finderParts(query, context);
+    return !(query.data.filter && !filter) && !sorts.includes(undefined);
+}
+
+/** How two records compare by a field for a sort: enums by their literal, records by their id, values by their order. */
+function sortKey(field: GraphNode, desc: boolean, context: MapContext): string | undefined {
+    const type = field.data.type as TypeData;
+    if (type.many || field.data.derived) return undefined;
+    const name = last(field.qn);
+    const [first, second] = desc ? ['b', 'a'] : ['a', 'b'];
+    const decl = type.decl ? context.node(type.decl) : undefined;
+    const key = decl?.kind === 'Enum' ? (type.optional ? '.map(|v| v.as_str())' : '.as_str()') : decl?.kind === 'Entity' ? (type.optional ? '.as_ref().map(|v| v.id)' : '.id') : '';
+    if (decl && !key) return undefined;
+    return `${first}.${name}${key}.cmp(&${second}.${name}${key})`;
+}
+
+/** The entity a projection shows: its source, or the entity of its source query. */
+export function projectedEntity(projection: GraphNode, context: MapContext): GraphNode {
+    const source = context.node(projection.data.source as string)!;
+    return source.kind === 'Query' ? context.node(source.data.entity as string)! : source;
+}
+
+/**
+ * A projection becomes a struct with `From<&Entity>`: a field of the entity is copied (a record as its id), a
+ * derived field calls its method, a computed field translates its expression. A task for a field Rust cannot say.
+ */
+function projectionSteps(projection: GraphNode, context: MapContext): Step[] {
+    const entity = projectedEntity(projection, context);
+    const scope = { ...rustScope(projection, context), self: 'record' };
+    const tasks: Step[] = [];
+    const fields = context.children(projection.qn).filter(c => c.kind === 'ProjectionField').flatMap(field => {
+        const name = last(field.qn);
+        const shown = projectedField(field, entity, scope, context);
+        if (!shown) tasks.push(task(`add the field ${name} to the projection ${last(projection.qn)}: ${field.props.value ?? name}`));
+        return shown ? [{ name, ...shown }] : [];
+    });
+    const code = context.render('application/projection.rs.njk', { qn: projection.qn, source: entity.qn, about: about(projection), name: last(projection.qn), entity: qualify(entity, scope), fields });
+    return [append(projection.module, code), ...tasks];
+}
+
+function projectedField(field: GraphNode, entity: GraphNode, scope: RustScope, context: MapContext): { type: string, value: string } | undefined {
+    const value = field.data.value as ExprData | undefined;
+    if (value) {
+        const primitive = /^(\w+)(\?)?$/.exec(value.type ?? '');
+        if (!primitive || !PRIMITIVES[primitive[1]]) return undefined;
+        const type: TypeData = { $type: 'TypeRef', primitive: primitive[1], optional: !!primitive[2] };
+        const code = assigned({ ...field, data: { type } }, value, scope);
+        return code ? { type: typeOf(type, scope), value: code } : undefined;
+    }
+    const source = context.node(`${entity.qn}.${last(field.qn)}`);
+    if (source?.kind !== 'Field') return undefined;
+    const type = source.data.type as TypeData;
+    const name = last(source.qn);
+    if (source.data.derived) return rustExpr(source.data.derived as ExprData, { ...scope, self: 'self' }) ? { type: typeOf(type, scope), value: `record.${name}()` } : undefined;
+    if (type.decl && context.node(type.decl)?.kind === 'Entity') {
+        if (type.many) return { type: 'Vec<i64>', value: `record.${name}.iter().map(|item| item.id).collect()` };
+        return type.optional ? { type: 'Option<i64>', value: `record.${name}.as_ref().map(|item| item.id)` } : { type: 'i64', value: `record.${name}.id` };
+    }
+    return { type: typeOf(type, scope), value: `record.${name}.clone()` };
+}
+
 /** What the policy checks of an element receive besides the actor: the record they guard and the inputs. */
 interface Guard {
     /** The guarded record's entity: the entity itself, or the entity of the action or query. */
@@ -262,7 +369,7 @@ interface Guard {
  * and every query `can_<query>` (its entity's read check and its own policies); what no policy covers is
  * denied. A use case gets `can_<use case>` for its own policies. Without policies, only the tenant guards actions.
  */
-function guardOf(owner: GraphNode, context: MapContext): Guard | undefined {
+export function guardOf(owner: GraphNode, context: MapContext): Guard | undefined {
     const own = policiesOf(owner, context);
     const entityQn = owner.kind === 'Entity' ? owner.qn : owner.data.entity as string | undefined;
     const entity = entityQn ? context.node(entityQn) : undefined;
@@ -271,11 +378,22 @@ function guardOf(owner: GraphNode, context: MapContext): Guard | undefined {
         : owner.kind === 'Action' && !!entity && tenantPaths(context).has(entity.qn));
     if (!applies) return undefined;
     const params = owner.kind === 'Action' || owner.kind === 'UseCase' || owner.kind === 'Query' ? context.children(owner.qn).filter(c => c.kind === 'Param') : [];
-    return { entity, params, name: `can_${snake(last(owner.qn))}` };
+    return { entity, params, name: checkName(owner, context) };
+}
+
+/**
+ * `can_<element>`, or `can_run_<element>` for an action, query or use case whose name would be the check of an
+ * entity of its module, such as the action `CreateCard` and `can_create_card` of the entity `Card`.
+ */
+export function checkName(owner: GraphNode, context: MapContext): string {
+    const name = `can_${snake(last(owner.qn))}`;
+    if (owner.kind === 'Entity') return name;
+    const taken = context.children(owner.module).some(n => n.kind === 'Entity' && OPERATIONS.some(op => name === `can_${op}_${snake(last(n.qn))}`));
+    return taken ? `can_run_${snake(last(owner.qn))}` : name;
 }
 
 /** Whether the model has any policy: then an operation that no policy covers is denied. */
-function enforced(context: MapContext): boolean {
+export function enforced(context: MapContext): boolean {
     return context.graph.nodes.some(n => n.kind === 'Policy');
 }
 
@@ -290,7 +408,7 @@ function policiesOf(owner: GraphNode, context: MapContext): GraphNode[] {
 }
 
 /** A parameter that a check borrows: a single, required record. Everything else is passed by value. */
-function borrowed(param: GraphNode, context: MapContext): boolean {
+export function borrowed(param: GraphNode, context: MapContext): boolean {
     const type = param.data.type as TypeData;
     return !!type.decl && !type.many && !type.optional && context.node(type.decl)?.kind === 'Entity';
 }
@@ -352,7 +470,7 @@ function guardSteps(owner: GraphNode, context: MapContext): Step[] {
         const op = owner.kind === 'Query' ? 'read' : 'update';
         const entity = guard.entity;
         const inherited = entity && owner.kind !== 'UseCase' && enforced(context)
-            ? [`${entity.module === owner.module ? '' : `crate::${entity.module.replaceAll('.', '::')}::`}can_${op}_${snake(last(entity.qn))}(actor, ${record})`]
+            ? [`${entity.module === owner.module ? '' : `${modulePath(entity.module)}::`}can_${op}_${snake(last(entity.qn))}(actor, ${record})`]
             : tenant ? [tenant] : [];
         const what = owner.kind === 'Query' ? `read a record through ${owner.qn}` : `run ${owner.qn}`;
         const parts = [...inherited, ...policies.map(call)];
@@ -379,14 +497,21 @@ function policyName(policy: GraphNode, context: MapContext): string {
     return `${snake(last(owner))}_policy${words}${same.length > 1 ? `_${same.indexOf(policy) + 1}` : ''}`;
 }
 
+/** The fields of an entity that a policy narrows for reading, each with its check `can_read_<entity>_<field>(actor, record)`. */
+export function readGuardedFields(entity: GraphNode, context: MapContext): Map<string, string> {
+    if (!guardOf(entity, context)) return new Map();
+    const fields = policiesOf(entity, context).filter(p => covers(p, 'read')).flatMap(p => (p.data.fields ?? []) as string[]);
+    return new Map(fields.map(field => [last(field), `${modulePath(entity.module)}::can_read_${snake(last(entity.qn))}_${last(field)}`]));
+}
+
 function covers(policy: GraphNode, op: string): boolean {
     const operations = policy.data.operations as string[] | undefined;
     return !operations?.length || operations.includes(op);
 }
 
 /** A path into the access module. */
-function accessPath(scope: RustScope, name: string): string {
-    return `crate::${scope.access!.module}::${name}`;
+export function accessPath(scope: RustScope, name: string): string {
+    return `${modulePath(scope.access!.module)}::${name}`;
 }
 
 function transitionMatch(transitions: GraphNode[], self: string, label: string, scope: RustScope, context: MapContext, tasks: Step[], creating?: Creating): string[] {
@@ -427,7 +552,7 @@ function storing(action: GraphNode): Creating {
 }
 
 /** The store functions an action takes, in order: creates, updates, deletes. */
-function storeFunctions(creating: Creating): [string, GraphNode, 'create' | 'update' | 'delete'][] {
+export function storeFunctions(creating: Creating): [string, GraphNode, 'create' | 'update' | 'delete'][] {
     return ([['create', creating.entities], ['update', creating.updates], ['delete', creating.deletes]] as const)
         .flatMap(([verb, map]) => [...map.values()].map(e => [`${verb}_${snake(last(e.qn))}`, e, verb] as [string, GraphNode, 'create' | 'update' | 'delete']));
 }
@@ -472,7 +597,7 @@ function effectLines(effect: GraphNode, self: string | undefined, scope: RustSco
             tasks.push(task(`emit ${last(event.qn)} with its fields ${missing.join(', ')}, which the model does not give or Rust cannot say`));
             return [];
         }
-        const path = event.module === scope.module ? 'Event' : `crate::${event.module.replaceAll('.', '::')}::Event`;
+        const path = event.module === scope.module ? 'Event' : `${modulePath(event.module)}::Event`;
         return [`events.push(${path}::${last(event.qn)}(${qualify(event, scope)} { ${values.join(', ')} }));`];
     }
     if (effect.kind === 'CreateEffect') {
@@ -480,7 +605,7 @@ function effectLines(effect: GraphNode, self: string | undefined, scope: RustSco
         const lines = creating && createLines(effect, entity, scope, context, creating);
         if (lines) return lines;
         const check = enforced(context) && runByActor(effect, context)
-            ? `, after checking ${entity.module === scope.module ? '' : `crate::${entity.module.replaceAll('.', '::')}::`}can_create_${snake(last(entity.qn))}(actor, &record)`
+            ? `, after checking ${entity.module === scope.module ? '' : `${modulePath(entity.module)}::`}can_create_${snake(last(entity.qn))}(actor, &record)`
             : '';
         tasks.push(task(`create the ${last(entity.qn)} through your storage layer${check}`));
         return [];
@@ -547,7 +672,7 @@ function recordLines(effect: GraphNode, self: string | undefined, scope: RustSco
     const named = !optional && target?.$type === 'NameExpr' && !target.target && !effect.qn.includes(`.effect[for ${target.name}].`);
     const record = named ? `&${code}` : `&*${code}`;
     const check = enforced(context) ? [
-        `if !${entity.module === effect.module ? '' : `crate::${entity.module.replaceAll('.', '::')}::`}can_${operation}_${snake(last(entity.qn))}(actor, ${record}) {`,
+        `if !${entity.module === effect.module ? '' : `${modulePath(entity.module)}::`}can_${operation}_${snake(last(entity.qn))}(actor, ${record}) {`,
         `    return Err(Error::Forbidden { action: ${JSON.stringify(creating.action)} });`,
         '}'
     ] : [];
@@ -587,7 +712,7 @@ function createLines(effect: GraphNode, entity: GraphNode, scope: RustScope, con
         sets.push(`${record}.${last(field.qn)} = ${value};`);
     }
     const check = enforced(context) ? [
-        `if !${entity.module === effect.module ? '' : `crate::${entity.module.replaceAll('.', '::')}::`}can_create_${snake(last(entity.qn))}(actor, &${record}) {`,
+        `if !${entity.module === effect.module ? '' : `${modulePath(entity.module)}::`}can_create_${snake(last(entity.qn))}(actor, &${record}) {`,
         `    return Err(Error::Forbidden { action: ${JSON.stringify(creating.action)} });`,
         '}'
     ] : [];
@@ -1005,7 +1130,7 @@ function scenarioTest(scenario: GraphNode, name: string, context: MapContext): {
     });
     if (subject && inputs.some(i => new RegExp(`\\b${subject}\\b`).test(i))) throw new Unsupported(`an input of ${fn} reads ${subject}, which the call borrows mutably`);
     rustArgs.push(...inputs, ...storeArgs(action, scope, context));
-    const path = local ? '' : `crate::${action.module.replaceAll('.', '::')}::`;
+    const path = local ? '' : `${modulePath(action.module)}::`;
     lines.push(`let outcome = ${path || (named.has(fn) ? 'super::' : '')}${fn}(${rustArgs.join(', ')});`);
 
     // then
@@ -1312,7 +1437,7 @@ function coerce(code: string, field: GraphNode): string {
     return code.includes('.') ? `rust_decimal::Decimal::from_str_exact(${JSON.stringify(code)}).unwrap()` : `rust_decimal::Decimal::from(${code})`;
 }
 
-function typeOf(type: TypeData, scope: RustScope): string {
+export function typeOf(type: TypeData, scope: RustScope): string {
     let base = 'String';
     if (type.primitive) base = PRIMITIVES[type.primitive];
     else if (type.decl) {
@@ -1329,10 +1454,10 @@ function append(module: string, block: string): Step {
 }
 
 function rustFile(module: string, write: (text: string) => string): Step {
-    return { kind: 'template', file: `src/${module.replaceAll('.', '/')}.rs`, write: existing => write(existing ?? '') };
+    return { kind: 'template', file: moduleFile(module), write: existing => write(existing ?? '') };
 }
 
-function rustScope(node: GraphNode, context: MapContext): RustScope {
+export function rustScope(node: GraphNode, context: MapContext): RustScope {
     return { node: context.node, module: node.module || node.qn, access: accessOf(context) };
 }
 
@@ -1340,7 +1465,7 @@ function fieldsOf(node: GraphNode, context: MapContext): GraphNode[] {
     return context.children(node.qn).filter(c => c.kind === 'Field');
 }
 
-function crate(context: MapContext): string {
+export function crate(context: MapContext): string {
     return context.name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
 }
 
@@ -1348,15 +1473,15 @@ function parentOf(qn: string): string {
     return qn.slice(0, qn.lastIndexOf('.'));
 }
 
-function last(qn: string): string {
+export function last(qn: string): string {
     return qn.slice(qn.lastIndexOf('.') + 1);
 }
 
-function task(what: string): Step {
+export function task(what: string): Step {
     return { kind: 'task', what };
 }
 
 /** A registry task the model leaves to the code by design (`docs/concept.md` section 8): it does not lower the coverage. */
-function leftToCode(what: string): Step {
+export function leftToCode(what: string): Step {
     return { kind: 'task', what, leftToCode: true };
 }

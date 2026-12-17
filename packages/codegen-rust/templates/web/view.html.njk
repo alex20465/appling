@@ -1,0 +1,6 @@
+{# The view of a page, assets/views/<module>/<page>.html: its layout around the components every page shows the same way. #}
+{% raw %}{% extends {% endraw %}{{ layout | dump }}{% raw %} %}
+{% block title %}{% endraw %}{{ title }}{% raw %}{% endblock title %}
+{% block content %}
+{% include "appling/components.html" %}
+{% endblock content %}{% endraw %}

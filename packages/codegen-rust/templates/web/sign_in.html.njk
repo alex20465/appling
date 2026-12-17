@@ -1,0 +1,12 @@
+{# assets/views/appling/sign_in.html: the form that signs a user in for the pages. #}
+{% raw %}{% extends "appling/base.html" %}
+{% block content %}
+<h1>{{ title }}</h1>
+<section>
+  <form method="post" action="/_session/sign-in">
+    <label>Email <input type="email" name="email" autocomplete="username" required></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+  </form>
+</section>
+{% endblock content %}{% endraw %}

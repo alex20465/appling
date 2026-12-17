@@ -1,0 +1,38 @@
+{# assets/views/appling/components.html: the components of a page, each in a section that spans its columns of the layout's grid. #}
+{% raw %}
+<h1>{{ title }}</h1>
+{% for component in components %}
+<section{% if component.span %} class="span-{{ component.span }}"{% endif %}>
+  {% if component.kind == "list" %}
+    <table>
+      <thead><tr>{% for column in component.columns %}<th>{{ column }}</th>{% endfor %}<th></th></tr></thead>
+      <tbody>
+        {% for row in component.rows %}
+          <tr>
+            {% for value in row.values %}<td>{{ value }}</td>{% endfor %}
+            <td>{% for action in component.actions %}<form method="post" action="{{ action.url }}{{ row.id }}"><input type="hidden" name="next" value="{{ path }}"><button>{{ action.label }}</button></form>{% endfor %}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="{{ component.width }}">Nothing here yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if component.page > 0 or component.more %}
+      <p>
+        {% if component.page > 0 %}<a href="?page={{ component.page - 1 }}">Previous</a>{% endif %}
+        {% if component.more %}<a href="?page={{ component.page + 1 }}">Next</a>{% endif %}
+      </p>
+    {% endif %}
+  {% elif component.kind == "detail" %}
+    <dl>{% for field in component.fields %}<dt>{{ field[0] }}</dt><dd>{{ field[1] }}</dd>{% endfor %}</dl>
+    {% for action in component.actions %}<form method="post" action="{{ action.url }}"><input type="hidden" name="next" value="{{ path }}"><button>{{ action.label }}</button></form>{% endfor %}
+  {% elif component.kind == "form" %}
+    <form method="post" action="{{ component.url }}">
+      <input type="hidden" name="next" value="{{ path }}">
+      {% for input in component.inputs %}<label>{{ input.label }} {% if input.widget == "select" %}<select name="{{ input.name }}">{% if input.optional %}<option value=""></option>{% endif %}{% for choice in input.choices %}<option value="{{ choice }}">{{ choice }}</option>{% endfor %}</select>{% elif input.widget == "textarea" %}<textarea name="{{ input.name }}"></textarea>{% else %}<input type="{{ input.widget }}" name="{{ input.name }}"{% if input.widget == "number" %} step="any"{% endif %}{% if not input.optional %} required{% endif %}>{% endif %}</label>{% endfor %}
+      <button>{{ component.label }}</button>
+    </form>
+  {% endif %}
+</section>
+{% endfor %}
+{% endraw %}

@@ -39,7 +39,7 @@ For an extension that maps migrations (Django and Ash), sync first applies the m
 | Django | `*/migrations/**`, `.venv/**`, `__pycache__`, `db.sqlite3`, `uv.lock` |
 | Ash | `deps/**`, `_build/**`, `priv/repo/migrations/**`, `priv/resource_snapshots/**`, `priv/static/**`, `mix.lock` |
 | Go | `go.sum` |
-| Rust | `target/**`, `Cargo.lock` |
+| Rust | `target/**`, `Cargo.lock`, `*.sqlite`, `*.sqlite-*` |
 
 After a sync that added fields, create their migrations the usual way: `uv run python manage.py makemigrations` for Django, `mix ash.codegen <name>` for Ash.
 

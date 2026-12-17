@@ -1,0 +1,20 @@
+{# A projection in its module's file: a serializable struct of the shown fields and how a record becomes one. Fields that hold records hold their id. #}
+{% import "rust/macros.njk" as rust %}
+/// The projection {{ qn }} of {{ source }}.
+{{ rust.doc(about) -}}
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct {{ name }} {
+{% for field in fields %}
+    pub {{ field.name }}: {{ field.type }},
+{% endfor %}
+}
+
+impl From<&{{ entity }}> for {{ name }} {
+    fn from({{ "record" if fields.length else "_record" }}: &{{ entity }}) -> Self {
+        Self {
+{% for field in fields %}
+            {{ field.name }}: {{ field.value }},
+{% endfor %}
+        }
+    }
+}

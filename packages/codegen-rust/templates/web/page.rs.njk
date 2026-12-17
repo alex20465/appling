@@ -1,0 +1,30 @@
+{# A page as a Loco controller, src/controllers/<module>_<page>_page.rs: reads its records and renders its view in assets/views/. #}
+//! The page {{ qn }} at {{ route }}.
+{% for line in about %}
+//!{{ " " + line if line else "" }}
+{% endfor %}
+#![allow(clippy::unused_async)]
+use loco_rs::prelude::*;
+
+#[allow(unused_imports)]
+use crate::views::appling::cell;
+
+#[derive(Debug, serde::Deserialize)]
+pub struct {{ input.name }} {
+{% for field in input.fields %}
+    #[serde(default)]
+    pub {{ field.name }}: {{ field.type }},
+{% endfor %}
+}
+
+/// GET {{ route }}: the page {{ qn }}.
+#[debug_handler]
+async fn {{ name }}({{ params | join(", ") }}) -> Result<Response> {
+{% for line in body %}
+    {{ line }}
+{% endfor %}
+}
+
+pub fn routes() -> Routes {
+    Routes::new().add({{ route | dump }}, get({{ name }}))
+}

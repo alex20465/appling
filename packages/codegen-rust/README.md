@@ -1,6 +1,6 @@
 # @appling/codegen-rust
 
-Appling code generation extension for Rust. It turns the domain and behavior layers of an Appling model into a library crate with one module per Appling module, using serde, [rust_decimal](https://crates.io/crates/rust_decimal) and [chrono](https://crates.io/crates/chrono), so you can put it behind the storage and HTTP crates you choose.
+Appling code generation extension for Rust. It creates a [Loco](https://loco.rs) 1.4 app (Axum, SeaORM, SQLite) and fills it from an Appling model: the domain and behavior layers as plain Rust with one module per Appling module (serde, [rust_decimal](https://crates.io/crates/rust_decimal), [chrono](https://crates.io/crates/chrono)), storage through Loco migrations and SeaORM, query finders, REST controllers and server rendered pages with Tera.
 
 ```json
 {
@@ -10,11 +10,11 @@ Appling code generation extension for Rust. It turns the domain and behavior lay
 }
 ```
 
-Requires Rust 1.85 or later. The crate name is the project name in snake case.
+Requires Rust 1.94 or later and the Loco CLI 1.4 (`cargo install loco --version 1.4.0 --locked`). The crate name is the project name in snake case; `loco new` creates the app in a folder of that name, so the last part of `out` must be the crate name and the folder must not exist yet.
 
 ## What it generates
 
-| Model | Rust, in `src/<module>.rs` |
+| Model | Rust, in `src/models/<module>.rs` |
 |---|---|
 | `enum` | an enum with serde names for the values |
 | `value`, `event` | a struct with serde derives; events are also variants of the module's `Event` enum |
@@ -24,7 +24,7 @@ Requires Rust 1.85 or later. The crate name is the project name in snake case.
 | `Duration` fields | `chrono::TimeDelta`, serialized as nanoseconds through `crate::serde_duration` in `src/lib.rs`, since chrono has no serde support for it |
 | `machine` | for transitions on an event, a function `<machine>_on_<event>(&mut event)` |
 | `errors` | variants of the module's `Error` enum, next to `InvalidTransition` and `Forbidden` |
-| `role`, `actor`, `tenant` | the module `src/access.rs`: `Actor` (type, roles, tenant, the actor fields, records by id), `is_<role>(actor)` checks, `Actor::<actor>()`, and `in_tenant` with `Tenanted` on every entity that belongs to the tenant |
+| `role`, `actor`, `tenant` | the module `src/models/access.rs`: `Actor` (type, roles, tenant, the actor fields, records by id), `is_<role>(actor)` checks, `Actor::<actor>()`, `Actor::named(name)`, and `in_tenant` with `Tenanted` on every entity that belongs to the tenant |
 | `policy` | pure checks: `can_<op>_<entity>`, `can_<op>_<entity>_<field>`, `can_<action>` (called by the action, which then takes `&Actor` and returns `Error::Forbidden`), `can_<query>`, `can_<use case>`. Once the model has any policy, every entity, action and query gets its check, and what no policy covers is denied |
 | invariants | a test in the module's `tests`: `valid_<entity>()` passes `validate()`, and one field set to a value the simulator proves to break the invariant fails with its label (without such a value that case stays a registry task) |
 | transitions | a test in the module's `tests` per transition an action runs: `valid_<entity>()` in a `from` state reaches the `to` state, a state the action does not leave fails with `Error::InvalidTransition`; with policies it passes an actor the simulator proves allowed. `#[ignore]`d as a registry task when the simulator cannot prove the preconditions, the guard or the actor |
@@ -34,7 +34,19 @@ Requires Rust 1.85 or later. The crate name is the project name in snake case.
 
 A `describe` text and the annotation of the level (`holds`, `does`, `handles`) become paragraphs of the `///` doc comment of the generated type or function; an annotation is also a registry task.
 
-Queries, projections, interfaces, pages, use cases, external systems and jobs become registry tasks (a query whose filter translates still gets `in_<query>(record, inputs...)`, which says whether a record belongs to its results), as do policies Rust cannot translate (their check returns `false` until written). `cargo test` is the registry's test command. The extension stays at the domain and behavior layers on purpose: generating the layers above means picking a storage, HTTP and scheduling stack, and that choice is deferred while Django and Ash catch up.
+Around the domain it writes what Loco expects:
+
+| Model | Loco |
+|---|---|
+| `entity` | a migration in `migration/src/`, the SeaORM entity in `src/models/_entities/` and the model file `src/models/<module>_<entities>.rs` with `find_by_id`, `save` and `delete` on the domain record; enums as text, value types and lists as JSON, records as `<field>_id` foreign keys, lists of records as join tables |
+| `query` | a finder on its entity, `Order::open_orders(db, actor, inputs..., page)`, that filters, checks, sorts and pages in memory, when its filter and sorts translate |
+| `projection` | a struct with `From<&Entity>` |
+| `rest` interface | a controller under `/api` with one JSON handler per endpoint; fields a read policy narrows are left out for actors who may not read them; action errors answer 403, 409 or 422 |
+| `layout` | a Tera view in `assets/views/layouts/` with the shell of the layout as CSS and a `look` block to restyle |
+| `page`, `navigation`, `messages` | a controller and a Tera view per page (lists through the finder, details with the read check, forms), one form controller per action the pages post, the navigation links, and the labels from the messages |
+| actors | the table `actors` that maps a Loco user to an actor of the model, the task `cargo loco task actor email:<email> actor:<actor>`, and signing in for the pages at `/_session/sign-in` with the JWT in a cookie |
+
+Use cases, external systems, jobs and flows become registry tasks, as do policies Rust cannot translate (their check returns `false` until written), queries whose filter does not translate, and components a page cannot serve. `cargo test` is the registry's test command. Loco's own `AGENTS.md` stays; the generator adds a section about the model, the shell of the layouts and the stack.
 
 ## Templates
 

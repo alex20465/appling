@@ -1,0 +1,34 @@
+{# The table of the actors the users act as, in migration/src/<migration>.rs: one row per user with the actor as JSON. #}
+use loco_rs::schema::*;
+use sea_orm_migration::prelude::*;
+
+#[derive(DeriveMigrationName)]
+pub struct Migration;
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, m: &SchemaManager) -> Result<(), DbErr> {
+        m.create_table(
+            Table::create()
+                .table(Alias::new("actors"))
+                .if_not_exists()
+                .col(big_pk_auto(Alias::new("id")))
+                .col(big_integer_uniq(Alias::new("user_id")))
+                .col(json(Alias::new("actor")))
+                .foreign_key(
+                    ForeignKey::create()
+                        .name("fk-actors-user_id-to-users")
+                        .from(Alias::new("actors"), Alias::new("user_id"))
+                        .to(Alias::new("users"), Alias::new("id"))
+                        .on_delete(ForeignKeyAction::Cascade)
+                        .on_update(ForeignKeyAction::Cascade),
+                )
+                .to_owned(),
+        )
+        .await
+    }
+
+    async fn down(&self, m: &SchemaManager) -> Result<(), DbErr> {
+        m.drop_table(Table::drop().table(Alias::new("actors")).to_owned()).await
+    }
+}

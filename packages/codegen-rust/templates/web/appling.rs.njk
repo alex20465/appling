@@ -1,0 +1,25 @@
+{# src/views/appling.rs: what the generated pages and forms share. #}
+//! What the generated pages share: a value as the text of a cell and the way back to a page with a notice.
+
+/// A value as the page shows it: text as it is, nothing for `None`, everything else as JSON.
+pub fn cell<T: serde::Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::Null) | Err(_) => String::new(),
+        Ok(serde_json::Value::String(text)) => text,
+        Ok(other) => other.to_string(),
+    }
+}
+
+/// The page a form came from, with the notice to show there. Only a path of this site, so a form cannot send people elsewhere.
+pub fn back(next: Option<&str>, notice: &str) -> String {
+    let path = next.filter(|next| next.starts_with('/') && !next.starts_with("//")).unwrap_or("/");
+    let path = path.split('?').next().unwrap_or("/");
+    let encoded: String = notice
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect();
+    format!("{path}?notice={encoded}")
+}

@@ -18,6 +18,18 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// An error of an action as the HTTP answer of the Loco controllers: 403, 409 for a state the action does not leave, else 422.
+impl From<Error> for loco_rs::Error {
+    fn from(error: Error) -> Self {
+        let status = match error {
+            Error::Forbidden { .. } => axum::http::StatusCode::FORBIDDEN,
+            Error::InvalidTransition { .. } => axum::http::StatusCode::CONFLICT,
+            _ => axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+        };
+        loco_rs::Error::CustomError(status, loco_rs::controller::ErrorDetail::new("action", error.to_string()))
+    }
+}
 {% endblock %}
 
 {% block events %}

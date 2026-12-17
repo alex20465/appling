@@ -1,13 +1,13 @@
 ---
 title: Rust
-description: Generate a Rust library crate for the domain and behavior layers of a model, ready to put behind your own storage and HTTP code.
+description: Generate a Loco web app in Rust from a model, with the domain and behavior layers as plain Rust, SeaORM storage, REST controllers and server rendered pages.
 ---
 
-The `@appling/codegen-rust` extension writes a library crate with one Rust module per Appling module. Like the [Go extension](go.md), it covers types, invariants, derived fields, actions with their state transitions, errors and events, and access (actors, roles, the tenant and the policies as pure checks), and leaves storage, HTTP and scheduling to you as [registry](registry.md) tasks.
+The `@appling/codegen-rust` extension creates a [Loco](https://loco.rs) app (Rails style, on Axum and SeaORM) and fills it from the model. The domain and behavior layers are plain Rust with one module per Appling module: types, invariants, derived fields, actions with their state transitions, errors and events, and access (actors, roles, the tenant and the policies as pure checks). Around them it writes what Loco expects: migrations, SeaORM entities and model files that load and save the domain records, query finders, REST controllers, and pages as Tera views with their controllers. What it cannot translate becomes a [registry](registry.md) task.
 
 ## Requirements
 
-Rust 1.85 or later with Cargo. Setup adds `serde`, `rust_decimal` and `chrono` with `cargo add`.
+Rust 1.94 or later with Cargo, and the Loco CLI 1.4 (`cargo install loco --version 1.4.0 --locked`). Setup runs `loco new` with SQLite, the async background queue and server side assets, then adds `chrono` and `rust_decimal` with `cargo add`. `loco new` needs no network; the first `cargo` build fetches the crates.
 
 ## Configuration
 
@@ -19,7 +19,9 @@ Rust 1.85 or later with Cargo. Setup adds `serde`, `rust_decimal` and `chrono` w
 }
 ```
 
-The crate name is the project name in snake case. The module `sales` is `src/sales.rs`, declared in `src/lib.rs`; nested modules `a.b` become `src/a/b.rs`, declared in `src/a.rs`.
+The crate name is the project name in snake case, and `loco new` creates the app in a folder of that name, so the last part of `out` must be the crate name (`build/shop` for the project `shop`), and the folder must not exist yet. The module `sales` is `src/models/sales.rs`, declared in `src/models/mod.rs`; nested modules `a.b` become `src/models/a/b.rs`, declared in `src/models/a.rs`.
+
+Loco's own [AGENTS.md](overview.md#agentsmd) and its skills for coding agents stay; the generator adds its section about the model, the shell of the layouts and the stack.
 
 The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-rust`; to change it for your project, see [templates](templates.md).
 
@@ -41,7 +43,7 @@ The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-
 | `delete` effect | checks `can_delete_<entity>` once the model has a policy and hands the record (`delete self`: the action's own) to a `delete_<entity>: &mut dyn FnMut(&Entity) -> Result<(), Error>` parameter |
 | `machine` | transitions on an event become `<machine>_on_<event>(&mut event)` |
 | `errors` | variants of the module's `Error` enum, next to `InvalidTransition` and `Forbidden` |
-| `role`, `actor`, `tenant` | the module `src/access.rs`, see [Access](#access) |
+| `role`, `actor`, `tenant` | the module `src/models/access.rs`, see [Access](#access) |
 | `policy` | a function per policy and the `can_...` checks, see [Policies](#policies) |
 | invariants | a test in the module's `tests` per invariant that `validate()` checks: `valid_<entity>()` (`<Entity>::new` with a sample for every argument, records through their own `new`, value types field by field) passes `validate()`, and the same record with one field set to a value the simulator proves to break the invariant fails with its label. Without such a value the violation case is a registry task; without a sample for every argument the test stays `#[ignore]`d |
 | transitions | a test in the module's `tests` per transition an action runs: `valid_<entity>()` in a `from` state goes to the `to` state through the action, and the action refuses a state no transition of it leaves with `Error::InvalidTransition`. Once the model has a policy, the test passes the first declared actor (`Actor::<actor>()`) the simulator proves the policies let run the action; records the action creates go to create functions that store nothing. The test stays `#[ignore]`d as a registry task when the simulator cannot prove that the preconditions and the guard hold for the record and the sample inputs, when an earlier transition of the action could take the record, when a policy involved has no Rust translation, when no actor is proven allowed, or when the action, the entity and the machine are in different modules; so do transitions on an event |
@@ -53,7 +55,7 @@ This is the generated `place_order` of the [example](../../examples/sales.applin
 
 ```rust
 /// The action sales.PlaceOrder. It returns the events it emits.
-pub fn place_order(actor: &crate::access::Actor, order: &mut Order) -> Result<Vec<Event>, Error> {
+pub fn place_order(actor: &crate::models::access::Actor, order: &mut Order) -> Result<Vec<Event>, Error> {
     let mut events = Vec::new();
     if !can_place_order(actor, order) {
         return Err(Error::Forbidden { action: "PlaceOrder" });
@@ -75,12 +77,12 @@ pub fn place_order(actor: &crate::access::Actor, order: &mut Order) -> Result<Ve
 
 ## Access
 
-[Roles, actors and the tenant](../language/access.md) become the module `src/access.rs` (`access_control` when the model has a module named `access`), in the same shape as the [Go extension's](go.md#access) access package: fields holding records hold their id.
+[Roles, actors and the tenant](../language/access.md) become the module `src/models/access.rs` (`access_control` when the model has a module named `access`), in the same shape as the [Go extension's](go.md#access) access package: fields holding records hold their id.
 
 | Model | Rust |
 |---|---|
 | `role` | a variant of `Role` (`Role::Clerk`) and `is_<role>(actor: &Actor) -> bool`: the actor carries the role and the role's condition holds |
-| `actor` | a variant of `ActorType` and `Actor::<actor>()`, an `Actor` with the declared roles |
+| `actor` | a variant of `ActorType`, `Actor::<actor>()`, an `Actor` with the declared roles, and `Actor::named(name)`, which finds one by its qualified name or, when that is unique, its name |
 | actor fields, fields of the `is` entity | fields of `Actor`, `Option`s that are `None` for actors without them; records as `Option<i64>` ids |
 | `tenant` | `Actor::tenant`, the id of the tenant's entity, the `Tenanted` trait and `in_tenant(actor, record)`; every entity that reaches the tenant's entity through single references implements `Tenanted` |
 
@@ -88,7 +90,7 @@ A role or actor name that is not unique across modules is prefixed with its modu
 
 ## Policies
 
-Each policy becomes a private function in its module, such as `order_policy_read(actor, order)`: `actor.is(Clerk)` calls `crate::access::is_clerk(actor)`, `actor.account` reads `actor.account`, and `customer == actor.account` becomes `actor.account == Some(order.customer.id)`. The public checks combine them with `&&`:
+Each policy becomes a private function in its module, such as `order_policy_read(actor, order)`: `actor.is(Clerk)` calls `crate::models::access::is_clerk(actor)`, `actor.account` reads `actor.account`, and `customer == actor.account` becomes `actor.account == Some(order.customer.id)`. The public checks combine them with `&&`:
 
 | Element | Checks |
 |---|---|
@@ -124,11 +126,11 @@ This is the test of `EmptyOrderIsRefused` in the [example](../../examples/sales.
 ```rust
 #[test]
 fn scenario_empty_order_is_refused() {
-    let mut acme = crate::crm::Account::new("Acme".to_string(), "email-1".to_string());
+    let mut acme = crate::models::crm::Account::new("Acme".to_string(), "email-1".to_string());
     acme.id = 1;
     let mut order = Order::new("A-2".to_string(), Box::new(acme.clone()), chrono::Utc::now());
     order.id = 2;
-    let mut actor = crate::access::Actor::shopper();
+    let mut actor = crate::models::access::Actor::shopper();
     actor.account = Some(acme.id);
     let outcome = place_order(&actor, &mut order);
     assert!(matches!(outcome, Err(Error::EmptyOrder)), "place_order fails with EmptyOrder: {outcome:?}");
@@ -150,9 +152,69 @@ A [`describe`](../language/descriptions.md) text and the annotation of the decla
 
 Every line is trimmed, so an indented line does not turn into a code block that `cargo test` runs as a doctest. An annotation is also a [registry task](registry.md#status), on every element that has one; a `describe` text is not.
 
+## Storage
+
+Every entity gets a table in SQLite through Loco's migrations and SeaORM, written the way `cargo loco generate model` writes them, so the app needs no database at generation time.
+
+| Model | Loco |
+|---|---|
+| `entity` | a table `<module>_<entities>` (`sales_orders`), a migration in `migration/src/` listed in `Migrator` in the order references need, the SeaORM entity in `src/models/_entities/`, and the model file `src/models/<table>.rs` |
+| field types | text, integer, boolean, decimal, date and time columns; an enum as its value in a text column; value types and lists as JSON; a `Duration` as nanoseconds |
+| record field | a `<field>_id` column with a foreign key |
+| list of records | a join table `<table>_<field>` with the position of each record |
+| `unique`, optional | a unique index, a nullable column |
+
+The model file adds to the domain record `find_by_id(db, id)`, which loads it with the records it references, `save(db)`, which inserts a new record (`id` 0) or updates it and rewrites its join rows, and `delete(db)`. The helpers they share are in `src/models/stored.rs`.
+
+A query whose filter and sorts translate becomes a finder on its entity, `Order::open_orders(db, actor, inputs..., page)`: it loads the records, keeps those that `in_<query>` and the query's check let through, sorts them and returns the page. Records are filtered in memory, so a large table needs a database side query; that is your code to write.
+
+## Projections
+
+A projection becomes a struct with `serde::Serialize` and `From<&Entity>` in its module: a field of the entity is copied (a record as its id), a derived field calls its method, and a computed field translates its expression. A field Rust cannot say is a registry task.
+
+## Signed in actors
+
+Controllers find the actor of the signed in user in the table `actors`: one row per Loco user, holding the actor as JSON. Grant a user an actor with the generated task:
+
+```sh
+cargo loco task actor email:user@example.com actor:sales.Shopper
+```
+
+`crate::models::actors::current(db, &auth)` answers 401 for a user without an actor. The table and the task come with the first controller that checks an actor.
+
+## REST interfaces
+
+A `rest` interface becomes a Loco controller, `src/controllers/<module>_<interface>.rs`, under `/api`, registered in `src/app.rs`. Each endpoint is one handler:
+
+| Endpoint | Handler |
+|---|---|
+| path segments | `Path` values; `{id}` is the record the action runs on, every other segment names an input |
+| other inputs | the query string for a query, `GET` and `DELETE`, else the JSON body; records by their id, and 404 when no record has it |
+| query | calls the finder and answers JSON, the projection with only the picked fields. A field that a read policy narrows is left out for an actor who may not read it |
+| action | loads the record, calls the action with the actor, saves the record and the records it creates, updates or deletes, and answers the record as JSON. The action's errors answer 403 (`Forbidden`), 409 (`InvalidTransition`) or 422 |
+| `auth` | the handler takes Loco's `auth::JWT` |
+
+An endpoint that calls a use case, a query without a finder, or an action whose input is a list of records, and a rate limit, are a registry task of the interface. A `webhook` interface is a task.
+
+## Pages
+
+Pages are server rendered with Tera, Loco's view engine, and need no JavaScript.
+
+| Model | Loco |
+|---|---|
+| `layout` | the view `assets/views/layouts/<module>_<layout>.html` with the shell of the model's layout: regions, links, drawer, main grid and screen sizes as CSS, then a `look` block with plain CSS to restyle |
+| `page` | a controller `src/controllers/<module>_<page>_page.rs` at the page's route, and the view `assets/views/<module>/<page>.html`, which extends its layout (`appling/base.html` without one) and includes `appling/components.html` |
+| `list` | calls the query's finder, with the inputs from the route (`{id}` is the query's only input of a record) and the query string, and pages through `?page=` |
+| `detail` | loads the record of `{id}` and checks `can_read_<entity>` |
+| row and detail actions, `form` | post to a runner `src/controllers/<module>_<action>_form.rs` at `/_actions/<module>/<action>`, which runs the action and goes back to the page with the outcome as a notice |
+| `navigation` | the links of `appling/base.html` and of the layouts that hold it |
+| `messages` | the labels of columns, fields and inputs, in English if the module has it; another language is a task |
+
+Pages that check an actor redirect to `/_session/sign-in` when nobody is signed in. Signing in sets Loco's JWT in the cookie `auth_token`, which the generated config reads besides the bearer header. A form asks only for text, numbers, dates, choices and record ids; an action with another input, an action with required inputs as a button, and a component Rust cannot serve are a task of the page. Flows are tasks.
+
 ## What becomes a task
 
-Queries, projections, interfaces, pages, navigations, flows, messages, use cases, external systems and jobs (queries and use cases still get their `can_...` check, and a query whose filter translates gets `in_<query>(record, inputs...) -> bool`, which says whether a record belongs to its results), and derived fields, defaults, preconditions, guards, policies and effects without a Rust translation, such as `actor` outside a policy or a role, string matching with `matches`, a `create`, `update` or `delete` effect that runs in a transition on an event, a `create` effect that leaves a required field without default unset, an `update` or `delete` whose path goes through an optional record before its end, a loop that changes its records while calling a method of the action's record, and an `emit` effect that leaves a required field of its event unset. The settings and secrets of an external system are not generated: each is a `todo` entry with the task `@appling/codegen-rust does not generate ExternalKey yet`. The extension stays at the domain and behavior layers on purpose: generating the layers above means picking a storage, HTTP and scheduling stack, and that choice is deferred while Django and Ash catch up.
+Use cases, external systems and jobs (use cases still get their `can_...` check, and a query whose filter does not translate keeps only its check), and derived fields, defaults, preconditions, guards, policies and effects without a Rust translation, such as `actor` outside a policy or a role, string matching with `matches`, a `create`, `update` or `delete` effect that runs in a transition on an event, a `create` effect that leaves a required field without default unset, an `update` or `delete` whose path goes through an optional record before its end, a loop that changes its records while calling a method of the action's record, and an `emit` effect that leaves a required field of its event unset. The settings and secrets of an external system are not generated: each is a `todo` entry with the task `@appling/codegen-rust does not generate ExternalKey yet`.
 
 The extension maps no [migration steps](migrations.md): with pending steps, `appling generate --migrate` fails with `@appling/codegen-rust does not generate migrations.`, and [`--sync`](sync.md) merges the new generation without migrating.
 
@@ -161,4 +223,7 @@ The extension maps no [migration steps](migrations.md): with pending steps, `app
 ```sh
 cd build/shop
 cargo test
+cargo loco start
 ```
+
+`cargo loco start` migrates the SQLite database and serves the app on port 5150. Register a user through Loco's `/api/auth/register`, grant it an actor with `cargo loco task actor`, and sign in at `/_session/sign-in`.

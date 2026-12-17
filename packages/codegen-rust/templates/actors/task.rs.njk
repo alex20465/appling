@@ -1,0 +1,26 @@
+{# src/tasks/actor.rs: the Loco task that lets a user act as an actor of the model. #}
+use loco_rs::prelude::*;
+
+use crate::models::{access::Actor, actors, users};
+
+pub struct GrantActor;
+
+#[async_trait]
+impl Task for GrantActor {
+    fn task(&self) -> TaskInfo {
+        TaskInfo {
+            name: "actor".to_string(),
+            detail: "Let a user act as an actor of the model, with the roles it declares.\nUsage:\ncargo loco task actor email:user@example.com actor:{{ example }}".to_string(),
+        }
+    }
+
+    async fn run(&self, app_context: &AppContext, vars: &task::Vars) -> Result<()> {
+        let email = vars.cli_arg("email").map_err(|_| Error::string("email is mandatory"))?;
+        let name = vars.cli_arg("actor").map_err(|_| Error::string("actor is mandatory"))?;
+        let actor = Actor::named(name).ok_or_else(|| Error::string(&format!("{name} is no actor of the model")))?;
+        let user = users::Model::find_by_email(&app_context.db, email).await?;
+        actors::grant(&app_context.db, &user, &actor).await?;
+        tracing::info!(email, actor = name, "the user acts as the actor");
+        Ok(())
+    }
+}

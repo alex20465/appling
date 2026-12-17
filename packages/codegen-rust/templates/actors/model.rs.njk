@@ -1,0 +1,31 @@
+{# src/models/actors.rs: which actor of the model a signed in user acts as. #}
+pub use super::_entities::actors::{ActiveModel, Column, Entity, Model};
+use loco_rs::prelude::*;
+
+use super::{access::Actor, users};
+
+impl ActiveModelBehavior for ActiveModel {}
+
+/// The actor the signed in user acts as, from its row in `actors`. Grant one with `cargo loco task actor email:<email> actor:<actor>`.
+pub async fn current(db: &DatabaseConnection, auth: &auth::JWT) -> Result<Actor> {
+    let user = users::Model::find_by_pid(db, &auth.claims.pid).await?;
+    let row = Entity::find()
+        .filter(Column::UserId.eq(user.id))
+        .one(db)
+        .await?
+        .ok_or_else(|| Error::Unauthorized("the user acts as no actor of the model".to_string()))?;
+    serde_json::from_value(row.actor).map_err(|error| Error::BadRequest(error.to_string()))
+}
+
+/// Lets the user act as the actor, replacing the actor it acted as.
+pub async fn grant(db: &DatabaseConnection, user: &users::Model, actor: &Actor) -> Result<()> {
+    Entity::delete_many().filter(Column::UserId.eq(user.id)).exec(db).await?;
+    ActiveModel {
+        user_id: ActiveValue::Set(user.id),
+        actor: ActiveValue::Set(serde_json::to_value(actor).map_err(|error| Error::BadRequest(error.to_string()))?),
+        ..Default::default()
+    }
+    .insert(db)
+    .await?;
+    Ok(())
+}

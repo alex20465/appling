@@ -1,0 +1,25 @@
+{# assets/views/appling/base.html: the view of pages without a layout, with the links of every navigation in <nav>. #}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% raw %}{% block title %}{{ title }}{% endblock title %}{% endraw %}</title>
+    <style>
+{% raw %}{% block look %}{% endraw %}
+{% include "web/look.css.njk" %}
+      .shell-main { display: grid; gap: 1rem; }
+{% raw %}{% endblock look %}{% endraw %}
+    </style>
+  </head>
+  <body>
+    <nav class="shell-header">
+    </nav>
+    <main class="shell-main">
+{% raw %}
+      {% if notice %}<p class="message" role="status">{{ notice }}</p>{% endif %}
+      {% block content %}{% endblock content %}
+{% endraw %}
+    </main>
+  </body>
+</html>

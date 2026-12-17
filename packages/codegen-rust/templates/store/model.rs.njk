@@ -1,0 +1,88 @@
+{# The Loco model file of an entity, src/models/<table>.rs: the ActiveModel behavior and how the domain record is loaded, saved and deleted. #}
+pub use super::_entities::{{ table }}::{ActiveModel, Column, Entity, Model};
+use sea_orm::{entity::prelude::*, ActiveValue, ConnectionTrait{{ ", QueryFilter, QueryOrder" if joins.length }}};
+
+use super::stored;
+{% for join in joins %}
+use super::_entities::{{ join.table }};
+{% endfor %}
+
+pub type {{ type }} = Entity;
+
+impl ActiveModelBehavior for ActiveModel {}
+
+/// How {{ qn }} is stored in the table {{ table }}.
+impl {{ record }} {
+    /// Loads the record with the id and the records it references.
+    pub fn find_by_id<C: ConnectionTrait + Sync>(db: &C, id: i64) -> stored::Loading<'_, Self> {
+        Box::pin(async move {
+            let row = Entity::find_by_id(id)
+                .one(db)
+                .await?
+                .ok_or_else(|| DbErr::RecordNotFound(format!("{{ table }} {id}")))?;
+            Self::from_row(db, row).await
+        })
+    }
+
+    /// The record a row of {{ table }} holds, with the records it references.
+    pub async fn from_row<C: ConnectionTrait + Sync>({{ "" if loads else "_" }}db: &C, row: Model) -> Result<Self, DbErr> {
+{% for join in joins %}
+        let mut {{ join.field }} = Vec::new();
+        for item in {{ join.table }}::Entity::find()
+            .filter({{ join.table }}::Column::OwnerId.eq(row.id))
+            .order_by_asc({{ join.table }}::Column::Position)
+            .all(db)
+            .await?
+        {
+            {{ join.field }}.push({{ join.record }}::find_by_id(db, item.item_id).await?);
+        }
+{% endfor %}
+        Ok(Self {
+            id: row.id,
+{% for column in columns %}
+            {{ column.field }}: {{ column.from }},
+{% endfor %}
+{% for join in joins %}
+            {{ join.field }},
+{% endfor %}
+        })
+    }
+
+    /// Stores the record: inserts it when it has no id yet, else updates it. The records it references must be stored first.
+    pub async fn save<C: ConnectionTrait>(&mut self, db: &C) -> Result<(), DbErr> {
+        let row = ActiveModel {
+{% for column in columns %}
+            {{ column.name }}: ActiveValue::Set({{ column.to }}),
+{% endfor %}
+            ..Default::default()
+        };
+        if self.id == 0 {
+            self.id = row.insert(db).await?.id;
+        } else {
+            ActiveModel { id: ActiveValue::Unchanged(self.id), ..row }.update(db).await?;
+        }
+{% for join in joins %}
+        {{ join.table }}::Entity::delete_many()
+            .filter({{ join.table }}::Column::OwnerId.eq(self.id))
+            .exec(db)
+            .await?;
+        for (position, item) in self.{{ join.field }}.iter().enumerate() {
+            {{ join.table }}::ActiveModel {
+                owner_id: ActiveValue::Set(self.id),
+                item_id: ActiveValue::Set(item.id),
+                position: ActiveValue::Set(position as i64),
+                ..Default::default()
+            }
+            .insert(db)
+            .await?;
+        }
+{% endfor %}
+        Ok(())
+    }
+
+    /// Deletes the record; the rows of its lists go with it.
+    pub async fn delete<C: ConnectionTrait>(&self, db: &C) -> Result<(), DbErr> {
+        Entity::delete_by_id(self.id).exec(db).await?;
+        Ok(())
+    }
+}

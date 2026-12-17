@@ -4,18 +4,18 @@ import { plan } from '@appling/codegen';
 import { buildGraph } from '@appling/model';
 import { buildWorkspace, constructs, errors, examples } from '../../lang/test/workspace.js';
 import rust from '../src/index.js';
+import { applied } from './loco.js';
 
 test('examples generate a Rust crate for the domain and behavior layers', async () => {
     const { documents, services } = await buildWorkspace(examples());
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'shop');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
+    const files = applied(result);
     expect(Object.fromEntries(files)).toMatchSnapshot();
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
     // The scenarios that call PlaceOrder replace its guessed test.
     expect(entries['sales.PlaceOrder'].status).toBe('generated');
     expect(entries['sales.EmptyOrderIsRefused'].status).toBe('generated');
-    expect(entries['sales.OpenOrders'].status).toBe('partial');
+    expect(entries['sales.OpenOrders'].status).toBe('generated');
     expect(entries['sales.Order.total'].status).toBe('generated');
 });
 
@@ -48,9 +48,8 @@ const INVARIANTS = `module v {
 test('invariant tests check a valid record and a violation the simulator proves', async () => {
     const { documents, services } = await buildWorkspace({ 'v.appling': INVARIANTS });
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    const tests = files.get('src/v.rs')!.split('#[cfg(test)]')[1];
+    const files = applied(result);
+    const tests = files.get('src/models/v.rs')!.split('#[cfg(test)]')[1];
     expect(tests.match(/use super::\*;/g)).toHaveLength(1);
     expect(tests.match(/fn valid_ticket\(\)/g)).toHaveLength(1);
     expect(tests).toContain('Ticket::new("title-1".to_string(), Box::new(Owner::new("name-1".to_string())), Place { city: "city-1".to_string(), floor: 1 })');
@@ -110,9 +109,8 @@ const TRANSITIONS = `module t {
 test('transition tests run the action from a proven state and expect the invalid transition error elsewhere', async () => {
     const { documents, services } = await buildWorkspace({ 't.appling': TRANSITIONS });
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    const tests = files.get('src/t.rs')!.split('#[cfg(test)]')[1];
+    const files = applied(result);
+    const tests = files.get('src/models/t.rs')!.split('#[cfg(test)]')[1];
     expect(tests.match(/fn valid_doc\(\)/g)).toHaveLength(1);
     expect(tests).toContain([
         '    fn doc_flow_transition_draft_review() {',
@@ -168,21 +166,20 @@ const ACCESS = `module m {
 test('roles, actors, the tenant and policies become the access module and pure checks', async () => {
     const { documents, services } = await buildWorkspace({ 'm.appling': ACCESS });
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    expect(files.get('src/lib.rs')).toContain('pub mod access;');
-    const access = files.get('src/access.rs')!;
+    const files = applied(result);
+    expect(files.get('src/models/mod.rs')).toContain('pub mod access;');
+    const access = files.get('src/models/access.rs')!;
     expect(access).toContain('pub fn is_clerk(actor: &Actor) -> bool {\n    actor.has(Role::Clerk) && (actor.active.clone().unwrap_or_default() && actor.tenant.is_some())\n}');
     expect(access).toContain('pub account: Option<i64>,');
     expect(access).not.toContain('pub level');
-    const module = files.get('src/m.rs')!;
-    expect(module).toContain('crate::access::is_clerk(actor) || (crate::access::is_customer(actor) && (actor.account == Some(account.id)))');
-    expect(module).toContain('crate::access::in_tenant(actor, order) && order_policy_read_update(actor, order)');
-    expect(module).toContain('pub fn can_read_order_note(actor: &crate::access::Actor, order: &Order) -> bool {\n    can_read_order(actor, order) && order_policy_read_fields_note(actor, order)');
-    expect(module).toContain('pub fn can_create_order(_actor: &crate::access::Actor, _order: &Order) -> bool {\n    false');
-    expect(module).toContain('crate::access::is_clerk(actor) && (actor.tenant == Some(order.account.id))');
+    const module = files.get('src/models/m.rs')!;
+    expect(module).toContain('crate::models::access::is_clerk(actor) || (crate::models::access::is_customer(actor) && (actor.account == Some(account.id)))');
+    expect(module).toContain('crate::models::access::in_tenant(actor, order) && order_policy_read_update(actor, order)');
+    expect(module).toContain('pub fn can_read_order_note(actor: &crate::models::access::Actor, order: &Order) -> bool {\n    can_read_order(actor, order) && order_policy_read_fields_note(actor, order)');
+    expect(module).toContain('pub fn can_create_order(_actor: &crate::models::access::Actor, _order: &Order) -> bool {\n    false');
+    expect(module).toContain('crate::models::access::is_clerk(actor) && (actor.tenant == Some(order.account.id))');
     expect(module).toContain('if !can_close(actor, order) {\n        return Err(Error::Forbidden { action: "Close" });');
-    expect(module).toContain('impl crate::access::Tenanted for Order {');
+    expect(module).toContain('impl crate::models::access::Tenanted for Order {');
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
     for (const qn of ['m.Clerk', 'm.Customer', 'm.Clock', 'm.Company', 'm.Member.account']) expect(entries[qn].status).toBe('generated');
     expect(entries['m.Member.level'].status).toBe('todo');
@@ -240,24 +237,23 @@ const DENY = `module n {
 test('once the model has a policy, what no policy covers is denied, and effects assign what their fields hold', async () => {
     const { documents, services } = await buildWorkspace({ 'n.appling': DENY });
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    const module = files.get('src/n.rs')!;
-    expect(module).toContain('pub fn can_update_log(_actor: &crate::access::Actor, _log: &Log) -> bool {\n    false');
-    expect(module).toContain('pub fn can_touch(actor: &crate::access::Actor, log: &Log) -> bool {\n    can_update_log(actor, log)');
-    expect(module).toContain('pub fn can_ping(_actor: &crate::access::Actor) -> bool {\n    false');
+    const files = applied(result);
+    const module = files.get('src/models/n.rs')!;
+    expect(module).toContain('pub fn can_update_log(_actor: &crate::models::access::Actor, _log: &Log) -> bool {\n    false');
+    expect(module).toContain('pub fn can_touch(actor: &crate::models::access::Actor, log: &Log) -> bool {\n    can_update_log(actor, log)');
+    expect(module).toContain('pub fn can_ping(_actor: &crate::models::access::Actor) -> bool {\n    false');
     expect(module).toContain('if !can_ping(actor) {');
     expect(module).toContain('    item.note = remark.clone();\n');
     expect(module).toContain('    log.text = "touched".to_string();\n');
     expect(module).toContain('            label: "new".to_string(),\n');
     expect(module).toContain('events.push(Event::Noted(Noted { item: Box::new((*item).clone()), note: None, count: 1 }));');
-    expect(module).toContain('pub fn record(actor: &crate::access::Actor, text: String, create_log: &mut dyn FnMut(Log) -> Result<(), Error>) -> Result<Vec<Event>, Error> {');
+    expect(module).toContain('pub fn record(actor: &crate::models::access::Actor, text: String, create_log: &mut dyn FnMut(Log) -> Result<(), Error>) -> Result<Vec<Event>, Error> {');
     expect(module).toContain('        let mut created = Log::new(text.clone());\n        created.tags = Vec::new();\n        if !can_create_log(actor, &created) {');
     expect(module).toContain('        create_log(created)?;\n');
     expect(module).toContain('    #[serde(default, with = "crate::serde_duration::option")]\n    pub wait: Option<chrono::TimeDelta>,');
     const lib = files.get('src/lib.rs')!;
     expect(lib).toContain('pub mod serde_duration {');
-    expect(lib).toContain('pub mod n;');
+    expect(files.get('src/models/mod.rs')).toContain('pub mod n;');
     expect(lib.match(/pub mod serde_duration/g)).toHaveLength(1);
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
     expect(entries['n.Ping'].missing.map(m => m.what)).toContain('emit Noted with its fields item, count, which the model does not give or Rust cannot say');
@@ -395,9 +391,8 @@ module t {
 test('loops, updates and deletes of related records and created rows by name hand the records to store functions', async () => {
     const { documents, services } = await buildWorkspace({ 'shop.appling': CHECKOUT });
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'shop');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    expect(files.get('src/shop.rs')).toContain([
+    const files = applied(result);
+    expect(files.get('src/models/shop.rs')).toContain([
         'pub fn checkout(cart: &mut Cart, create_line: &mut dyn FnMut(Line) -> Result<(), Error>, update_product: &mut dyn FnMut(&Product) -> Result<(), Error>, update_order: &mut dyn FnMut(&Order) -> Result<(), Error>, delete_item: &mut dyn FnMut(&Item) -> Result<(), Error>, delete_cart: &mut dyn FnMut(&Cart) -> Result<(), Error>) -> Result<Vec<Event>, Error> {',
         '    let events = Vec::new();',
         '    for item in cart.items.iter_mut() {',
@@ -420,9 +415,8 @@ test('loops, updates and deletes of related records and created rows by name han
 test('scenarios become tests with the given rows, the call and the then, and replace the guessed tests of what they call', async () => {
     const { documents, services } = await buildWorkspace({ 's.appling': SCENARIOS });
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    const tests = files.get('src/s.rs')!.split('#[cfg(test)]')[1];
+    const files = applied(result);
+    const tests = files.get('src/models/s.rs')!.split('#[cfg(test)]')[1];
     expect(tests).toContain([
         '    fn scenario_place_basket() {',
         '        let mut ada = Customer::new("Ada".to_string());',
@@ -444,10 +438,10 @@ test('scenarios become tests with the given rows, the call and the then, and rep
     expect(tests).toContain('assert!(matches!(outcome, Err(Error::Empty)), "place fails with Empty: {outcome:?}");');
     expect(tests).toContain('assert!(matches!(outcome, Err(ref error) if !matches!(error, Error::Forbidden { .. })), "place fails: {outcome:?}");');
     // A scenario calling another module's action names everything by its crate path, without `use super::*;`.
-    const outside = files.get('src/t.rs')!.split('#[cfg(test)]')[1];
+    const outside = files.get('src/models/t.rs')!.split('#[cfg(test)]')[1];
     expect(outside).not.toContain('use super::*;');
-    expect(outside).toContain('let outcome = crate::s::place(&mut basket, "x".to_string(), Some(3));');
-    expect(outside).toContain('matches!(emitted, crate::s::Event::Placed(fired) if fired.basket.id == basket.id)');
+    expect(outside).toContain('let outcome = crate::models::s::place(&mut basket, "x".to_string(), Some(3));');
+    expect(outside).toContain('matches!(emitted, crate::models::s::Event::Placed(fired) if fired.basket.id == basket.id)');
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
     for (const qn of ['s.EmptyBasket', 's.PlacedTwice', 't.FromOutside']) expect(entries[qn].status).toBe('generated');
     expect(entries['s.SameOwner'].missing.map(m => m.what)).toEqual(['write the test scenario_same_owner: a check compares records, which Rust holds as clones']);
@@ -485,11 +479,10 @@ const POLICIES = `module p {
 test('policies on a whole entity get tests over can_<op>_<entity> with the actors the simulator proves', async () => {
     const { documents, services } = await buildWorkspace({ 'p.appling': POLICIES });
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    const module = files.get('src/p.rs')!;
-    expect(module).toContain('    #[test]\n    fn item_policy_read_update_allows_permitted_actors() {\n        let actor = crate::access::Actor::staff();\n        let item = valid_item();\n        assert!(can_read_item(&actor, &item), "can_read_item: want true for p.Staff");\n        assert!(can_update_item(&actor, &item), "can_update_item: want true for p.Staff");\n    }');
-    expect(module).toContain('    fn item_policy_read_update_denies_other_actors() {\n        let actor = crate::access::Actor::visitor();\n        let item = valid_item();\n        assert!(!can_read_item(&actor, &item), "can_read_item: want false for p.Visitor");');
+    const files = applied(result);
+    const module = files.get('src/models/p.rs')!;
+    expect(module).toContain('    #[test]\n    fn item_policy_read_update_allows_permitted_actors() {\n        let actor = crate::models::access::Actor::staff();\n        let item = valid_item();\n        assert!(can_read_item(&actor, &item), "can_read_item: want true for p.Staff");\n        assert!(can_update_item(&actor, &item), "can_update_item: want true for p.Staff");\n    }');
+    expect(module).toContain('    fn item_policy_read_update_denies_other_actors() {\n        let actor = crate::models::access::Actor::visitor();\n        let item = valid_item();\n        assert!(!can_read_item(&actor, &item), "can_read_item: want false for p.Visitor");');
     expect(module).toContain('    #[ignore = "registry task: p.Item.policy[create]"]\n    fn item_policy_create_denies_other_actors() {}');
     expect(module.match(/fn valid_item\(\)/g)).toHaveLength(1);
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
@@ -533,13 +526,116 @@ test('describe texts and annotations become doc comments after the summary line'
     const { documents, services } = await buildWorkspace({ 'd.appling': ABOUT });
     expect(errors(documents)).toEqual([]);
     const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
-    const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
-    const code = files.get('src/d.rs')!;
+    const files = applied(result);
+    const code = files.get('src/models/d.rs')!;
     expect(code).toContain('/// The enum d.Tier.\n///\n/// Mirrors the ERP tiers\n#[derive(');
     expect(code).toContain('/// The value type d.Place.\n///\n/// Where a ticket is\n#[derive(');
     expect(code).toContain('/// The entity d.Ticket.\n///\n/// A support request.\n/// Indented in the model.\n///\n/// Kept apart.\n///\n/// Matched by @Ticket.title\n#[derive(');
     expect(code).toContain('/// The event d.Closed.\n///\n/// Tells the ERP\n#[derive(');
     expect(code).toMatch(/\/\/\/ The action d\.Close\.[^\n]*\n\/\/\/\n\/\/\/ Notifies the owner\npub fn close\(/);
     expect(code).toContain('/// Whether a record is among the results of the query d.Open.\n///\n/// Reads the replica\npub fn in_open(');
+});
+
+const SHOP = `module s {
+  enum Status {
+    open
+    closed
+  }
+  role Clerk
+  actor human Staff roles Clerk
+  entity Customer {
+    name: String unique
+  }
+  entity Order {
+    reference: String
+    status: Status state default open
+    total: Money
+    customer: Customer
+    lines: Customer[]
+    policy read { actor.is(Clerk) }
+    policy read fields total { actor.is(Clerk) && status == open }
+    policy update { actor.is(Clerk) }
+  }
+  query OpenOrders from Order {
+    input {
+      of: Customer
+    }
+    where { status == open && customer == of }
+    sort reference asc
+    paginate 20
+  }
+  projection Row from Order {
+    reference
+    total
+    who = customer.name
+  }
+  action Close on Order {
+    input {
+      note: String?
+    }
+  }
+  machine Flow on Order.status {
+    transition open -> closed via Close
+  }
+  interface rest Api {
+    GET "/customers/{of}/orders" -> OpenOrders as Row { reference, total }
+    POST "/orders/{id}/close" -> Close
+  }
+  page Orders route "/customers/{of}/orders" {
+    list OpenOrders as Row actions Close
+  }
+  page OrderPage route "/orders/{id}" {
+    detail Row
+    form Close
+  }
+  messages en {
+    Row.who = "Customer"
+  }
+}`;
+
+test('entities become Loco migrations, SeaORM entities and model files that load and save the domain records', async () => {
+    const { documents, services } = await buildWorkspace({ 's.appling': SHOP });
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
+    const files = applied(result);
+    const migration = [...files.keys()].find(f => /^migration\/src\/m\d+_\d+_s_orders\.rs$/.test(f))!;
+    expect(files.get(migration)).toContain('.col(string(Alias::new("reference")))');
+    expect(files.get(migration)).toContain('.col(big_integer(Alias::new("customer_id")))');
+    expect(files.get(migration)).toContain('Alias::new("s_orders_lines")');
+    // The customers table comes first, since orders reference it.
+    const order = [...files.get('migration/src/lib.rs')!.matchAll(/Box::new\((m\w+)::Migration\)/g)].map(m => m[1]);
+    expect(order.findIndex(m => m.endsWith('_s_customers'))).toBeLessThan(order.findIndex(m => m.endsWith('_s_orders')));
+    expect(files.get('src/models/_entities/s_customers.rs')).toContain('#[sea_orm(unique)]');
+    expect(files.get('src/models/s_orders.rs')).toContain('pub async fn open_orders<C: ConnectionTrait + Sync>(db: &C, actor: &crate::models::access::Actor, of: &crate::models::s::Customer, page: usize)');
+    expect(files.get('src/models/s_orders.rs')).toContain('records.sort_by(|a, b| a.reference.cmp(&b.reference));');
+    expect(files.get('src/models/mod.rs')).toContain('pub mod s_orders;');
+});
+
+test('REST interfaces and pages become Loco controllers and Tera views that hide the fields a policy narrows', async () => {
+    const { documents, services } = await buildWorkspace({ 's.appling': SHOP });
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
+    const files = applied(result);
+    const api = files.get('src/controllers/s_api.rs')!;
+    expect(api).toContain('.add("/customers/{of}/orders", get(get_customers_of_orders))');
+    expect(api).toContain('let of = crate::models::stored::found(crate::models::s::Customer::find_by_id(&ctx.db, of).await)?;');
+    expect(api).toContain('if !crate::models::s::can_read_order_total(&actor, record) {');
+    expect(api).toContain('crate::models::s::close(&actor, &mut order, input.note)?;');
+    expect(files.get('src/app.rs')).toContain('.add_route(controllers::s_api::routes())');
+    const list = files.get('src/controllers/s_orders_page.rs')!;
+    expect(list).toContain('Path(of): Path<i64>');
+    expect(list).toContain('if crate::models::s::can_read_order_total(&actor, record) { cell(&shown.total) } else { String::new() }');
+    expect(list).toContain('"columns": ["Reference", "Total", "Customer"]');
+    expect(list).toContain('"url": "/_actions/s/close/"');
+    expect(files.get('src/controllers/s_order_page_page.rs')).toContain('if !crate::models::s::can_read_order(&actor, &record) {');
+    const form = files.get('src/controllers/s_close_form.rs')!;
+    expect(form).toContain('.add("/_actions/s/close/{id}", post(run_close))');
+    expect(form).toContain('return format::redirect(&crate::views::appling::back(next.as_deref(), &error.to_string()));');
+    expect(files.get('assets/views/s/orders.html')).toContain('{% extends "appling/base.html" %}');
+    expect(files.get('assets/views/appling/base.html')).toContain('<nav class="shell-header">');
+    // development.yaml already names the cookie in a comment
+    for (const config of ['development', 'test', 'production']) expect(files.get(`config/${config}.yaml`)).toContain('    location:\n      - from: Bearer\n      - from: Cookie\n        name: auth_token\n');
+    expect(files.get('src/controllers/session.rs')).toContain('.add("/sign-in", post(sign_in))');
+    const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
+    expect(entries['s.Api'].status).toBe('generated');
+    expect(entries['s.Orders'].status).toBe('generated');
+    expect(entries['s.en'].status).toBe('generated');
 });

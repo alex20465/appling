@@ -67,6 +67,16 @@ impl Actor {
     }
 
 {% endfor %}
+    /// The declared actor with the qualified or last name, such as `{{ actors[0].qn if actors.length else "sales.Shopper" }}`.
+    pub fn named({{ "name" if actors.length else "_name" }}: &str) -> Option<Self> {
+        match {{ "name" if actors.length else "_name" }} {
+{% for actor in actors %}
+            {{ actor.qn | dump }}{{ (" | " + (actor.last | dump)) if actor.last else "" }} => Some(Self::{{ actor.fn }}()),
+{% endfor %}
+            _ => None,
+        }
+    }
+
     /// Whether the actor carries the role, without checking the role's condition.
     pub fn has(&self, role: Role) -> bool {
         self.roles.contains(&role)

@@ -1,6 +1,6 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
-import { pascal, rustExpr, snake, type RustAccess, type RustScope } from './rust.js';
+import { moduleFile, pascal, rustExpr, snake, type RustAccess, type RustScope } from './rust.js';
 
 export const PRIMITIVES: { [name: string]: string } = {
     String: 'String', Text: 'String', Int: 'i64', Bool: 'bool', File: 'String', Uuid: 'String',
@@ -19,22 +19,22 @@ export function durationAttribute(type: TypeData): string | undefined {
     return type.optional ? '#[serde(default, with = "crate::serde_duration::option")]' : '#[serde(with = "crate::serde_duration")]';
 }
 
-/** The head of `src/lib.rs`, before the module declarations. */
-export function crateHead(context: MapContext): string {
-    return context.render('domain/crate.rs.njk', { crate: context.name.toLowerCase().replace(/[^a-z0-9_]/g, '_') });
+/** Adds a block to `src/lib.rs` of the Loco app once. */
+export function libStep(block: string): Step {
+    return declareStep('src/lib.rs', block);
 }
 
-/** Adds a block to \`src/lib.rs\` once, replacing the file \`cargo init\` writes. */
-export function libStep(context: MapContext, block: string): Step {
+/** Adds a declaration or block to a Rust file once, at its end. */
+export function declareStep(file: string, block: string): Step {
     return {
-        kind: 'template', file: 'src/lib.rs',
-        write: existing => !existing || existing.includes('pub fn add(') ? `${crateHead(context)}\n\n${block}\n` : existing.includes(block) ? existing : `${existing.trimEnd()}\n${block.includes('\n') ? '\n' : ''}${block}\n`
+        kind: 'template', file,
+        write: existing => existing?.includes(block) ? existing : `${(existing ?? '').trimEnd()}\n${block.includes('\n') ? '\n' : ''}${block}\n`.replace(/^\n+/, '')
     };
 }
 
 /** The steps that make \`crate::serde_duration\` exist when a struct holds a duration. */
 export function durationSteps(context: MapContext, types: TypeData[]): Step[] {
-    return types.some(t => durationAttribute(t)) ? [libStep(context, context.render('domain/serde-duration.rs.njk', {}))] : [];
+    return types.some(t => durationAttribute(t)) ? [libStep(context.render('domain/serde-duration.rs.njk', {}))] : [];
 }
 
 /**
@@ -114,12 +114,12 @@ export function accessSteps(node: GraphNode, context: MapContext): Step[] {
     return steps;
 }
 
-/** `src/access.rs`, declared in `src/lib.rs`. */
+/** `src/models/access.rs`, declared in `src/models/mod.rs`. */
 export function accessFile(context: MapContext, access: RustAccess): Step[] {
     return [
-        libStep(context, `pub mod ${access.module};`),
+        declareStep('src/models/mod.rs', `pub mod ${access.module};`),
         ...durationSteps(context, actorFields(context).filter(f => actorFieldType(f, context)).map(f => ({ ...f.data.type as TypeData, optional: true }))),
-        { kind: 'template', file: `src/${access.module}.rs`, write: () => accessCode(context, access) }
+        { kind: 'template', file: moduleFile(access.module), write: () => accessCode(context, access) }
     ];
 }
 
@@ -143,7 +143,7 @@ function accessCode(context: MapContext, access: RustAccess): string {
         };
     });
     const actors = context.graph.nodes.filter(n => n.kind === 'Actor').map(actor => ({
-        qn: actor.qn, kind: actor.data.kind, name: access.name(actor.qn), fn: snake(access.name(actor.qn)),
+        qn: actor.qn, last: context.graph.nodes.filter(n => n.kind === 'Actor' && last(n.qn) === last(actor.qn)).length === 1 ? last(actor.qn) : '', kind: actor.data.kind, name: access.name(actor.qn), fn: snake(access.name(actor.qn)),
         roles: ((actor.data.roles ?? []) as string[]).map(r => `Role::${access.name(r)}`)
     }));
     return `${context.render('access/access.rs.njk', { roles, actors, fields, tenant: tenant && { qn: tenant.qn, entity: tenant.data.entity } })}\n`;

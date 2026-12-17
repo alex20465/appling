@@ -1,0 +1,61 @@
+{# The migration of an entity's table, and of the join tables of its lists of records, in migration/src/<migration>.rs. #}
+{% macro foreign(from, column, to, optional) %}
+                .foreign_key(
+                    ForeignKey::create()
+                        .name({{ ("fk-" + from + "-" + column + "-to-" + to) | dump }})
+                        .from(Alias::new({{ from | dump }}), Alias::new({{ column | dump }}))
+                        .to(Alias::new({{ to | dump }}), Alias::new("id"))
+                        .on_delete(ForeignKeyAction::{{ "SetNull" if optional else "Cascade" }})
+                        .on_update(ForeignKeyAction::{{ "NoAction" if optional else "Cascade" }}),
+                )
+{% endmacro %}
+use loco_rs::schema::*;
+use sea_orm_migration::prelude::*;
+
+#[derive(DeriveMigrationName)]
+pub struct Migration;
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, m: &SchemaManager) -> Result<(), DbErr> {
+        m.create_table(
+            Table::create()
+                .table(Alias::new({{ table | dump }}))
+                .if_not_exists()
+                .col(big_pk_auto(Alias::new("id")))
+{% for column in columns %}
+                .col({{ column.def }})
+{% endfor %}
+{% for column in columns %}
+{% if column.reference %}
+{{ foreign(table, column.name, column.reference.table, column.reference.optional) -}}
+{% endif %}
+{% endfor %}
+                .to_owned(),
+        )
+        .await?;
+{% for join in joins %}
+        m.create_table(
+            Table::create()
+                .table(Alias::new({{ join.table | dump }}))
+                .if_not_exists()
+                .col(big_pk_auto(Alias::new("id")))
+                .col(big_integer(Alias::new("owner_id")))
+                .col(big_integer(Alias::new("item_id")))
+                .col(big_integer(Alias::new("position")))
+{{ foreign(join.table, "owner_id", table, false) -}}
+{{ foreign(join.table, "item_id", join.targetTable, false) -}}
+                .to_owned(),
+        )
+        .await?;
+{% endfor %}
+        Ok(())
+    }
+
+    async fn down(&self, m: &SchemaManager) -> Result<(), DbErr> {
+{% for join in joins | reverse %}
+        m.drop_table(Table::drop().table(Alias::new({{ join.table | dump }})).to_owned()).await?;
+{% endfor %}
+        m.drop_table(Table::drop().table(Alias::new({{ table | dump }})).to_owned()).await
+    }
+}

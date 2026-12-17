@@ -1,0 +1,20 @@
+{# One endpoint of a REST interface: the inputs from the path, the query string or the JSON body, the actor of the signed in user, the call and the answer. #}
+{% if input %}
+#[derive(Debug, serde::Deserialize)]
+pub struct {{ input.name }} {
+{% for field in input.fields %}
+{% if field.attribute %}
+    {{ field.attribute }}
+{% endif %}
+    pub {{ field.name }}: {{ field.type }},
+{% endfor %}
+}
+
+{% endif %}
+/// {{ verb }} {{ path }}: {{ what }}.
+#[debug_handler]
+async fn {{ name }}({{ params | join(", ") }}) -> Result<Response> {
+{% for line in body %}
+    {{ line }}
+{% endfor %}
+}

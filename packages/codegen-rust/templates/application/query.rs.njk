@@ -1,0 +1,30 @@
+{# A query as a finder on its entity, in the entity's model file src/models/<table>.rs: it loads the records, keeps those the filter and the read check let through, sorts and pages them. #}
+{% import "rust/macros.njk" as rust %}
+
+/// The query {{ qn }}.
+{{ rust.doc(about) -}}
+impl {{ record }} {
+    /// The records of {{ qn }}{{ ", the page `page` (from 0) of " + size + " records" if size else "" }}.
+    pub async fn {{ name }}<C: ConnectionTrait + Sync>({{ params | join(", ") }}) -> Result<Vec<Self>, DbErr> {
+        let mut records = Vec::new();
+        for row in Entity::find().all(db).await? {
+            let record = Self::from_row(db, row).await?;
+{% if keep %}
+            let {{ self }} = &record;
+            if {{ keep }} {
+                records.push(record);
+            }
+{% else %}
+            records.push(record);
+{% endif %}
+        }
+{% if order %}
+        records.sort_by(|a, b| {{ order }});
+{% endif %}
+{% if size %}
+        Ok(records.into_iter().skip(page * {{ size }}).take({{ size }}).collect())
+{% else %}
+        Ok(records)
+{% endif %}
+    }
+}

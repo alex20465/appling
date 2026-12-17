@@ -37,7 +37,7 @@ fi
 
 docker run --rm "${network[@]}" \
   -v "$root:$root" -v "$node_dir:/opt/node:ro" -w "$root" \
-  -e PATH="/opt/node/bin:/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin" \
+  -e PATH="/opt/node/bin:$home/.cargo/bin:/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin" \
   -e HOME="$home" -e CARGO_HOME="$home/.cargo" -e GOPATH="$home/go" \
   --user "$(id -u):$(id -g)" \
   "$image" node scripts/ci/codegen-e2e.mjs "$target" "$@" --out "$out"

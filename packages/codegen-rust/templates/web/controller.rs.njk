@@ -1,0 +1,22 @@
+{# A REST interface as a Loco controller, src/controllers/<controller>.rs: slim JSON handlers that read the request, call the query finder or the action and answer. #}
+{% import "rust/macros.njk" as rust %}
+//! {{ ("The form of " + qn + ", which runs it and goes back to its page.") if form else ("The REST interface " + qn + ", under /api.") }}
+{% for line in about %}
+//!{{ " " + line if line else "" }}
+{% endfor %}
+#![allow(clippy::unused_async)]
+use loco_rs::prelude::*;
+{% for handler in handlers %}
+
+{{ handler }}
+{% endfor %}
+
+pub fn routes() -> Routes {
+    Routes::new()
+{% if not form %}
+        .prefix("/api")
+{% endif %}
+{% for route in routes %}
+        .add({{ route.path | dump }}, {{ route.verb }}({{ route.handler }}))
+{% endfor %}
+}

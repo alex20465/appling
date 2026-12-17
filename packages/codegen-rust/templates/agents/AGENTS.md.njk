@@ -1,0 +1,13 @@
+{# AGENTS.md of a generated Loco project: the core text with where the domain, storage and UI live in Loco and its UI stack. It follows the AGENTS.md that `loco new` writes. #}
+{% extends "agents/base.md.njk" %}
+{% block stack %}
+
+A Loco 1.4 application (axum, SeaORM, SQLite), created by `loco new` and following its rules above: generate, then edit; use the batteries; fat model, slim controller.
+
+- `src/models/<module>.rs`: the domain of an Appling module: records, `validate()`, actions, policy checks and their tests. Keep business rules here.
+- `src/models/<table>.rs` and `src/models/_entities/`: how each record is stored (`find_by_id`, `save`, `delete`); `migration/src/`: one migration per table.
+- `src/controllers/`: slim handlers that read the request, call the model and render: `<module>_<interface>.rs` for the REST interfaces under `/api`, `<module>_<page>_page.rs` per page, `<module>_<action>_form.rs` per action a page posts, `session.rs` for signing in. `src/views/appling.rs` holds what the pages share.
+- `assets/views/`: the Tera 2 views of the pages. `layouts/<module>_<layout>.html` is a layout of the model: its first style block is the shell from the model, the block `look` holds the design tokens and the styles. Restyle in `look`, never the shell. `<module>/<page>.html` is a page, which extends its layout and includes `appling/components.html`; change the markup of lists, details and forms there, once for all pages. `appling/base.html` frames the pages without a layout.
+
+The UI stack: server rendered Tera views with htmx and daisyUI, without a Node build: load htmx and daisyUI from `assets/static/` and map the tokens of `look` to a daisyUI theme. Alternatives: Oat; MiniJinja. Tera 2 fails on a missing variable, so write `value or ""` or `value | default(value="")` for values a handler may leave out.
+{% endblock %}

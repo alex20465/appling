@@ -9,3 +9,27 @@ pub enum {{ name }} {
     {{ variant.name }},
 {% endfor %}
 }
+
+impl {{ name }} {
+    /// The literal of the value, as the model names it and the database stores it.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+{% for variant in variants %}
+            Self::{{ variant.name }} => {{ variant.literal | dump }},
+{% endfor %}
+        }
+    }
+}
+
+impl std::str::FromStr for {{ name }} {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+{% for variant in variants %}
+            {{ variant.literal | dump }} => Ok(Self::{{ variant.name }}),
+{% endfor %}
+            _ => Err(format!("{text:?} is no {{ name }}")),
+        }
+    }
+}

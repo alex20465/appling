@@ -226,7 +226,7 @@ function sameRecord(left: Rust, right: Rust): string | undefined {
 
 /** A path into the access module, qualified outside it. */
 function accessPath(name: string, scope: RustScope): string {
-    return scope.access!.module === scope.module ? name : `crate::${scope.access!.module}::${name}`;
+    return scope.access!.module === scope.module ? name : `${modulePath(scope.access!.module)}::${name}`;
 }
 
 function wrap(code: string): string {
@@ -276,7 +276,17 @@ export function enumVariant(literal: GraphNode, scope: RustScope): string {
 
 export function qualify(declaration: GraphNode, scope: RustScope): string {
     const name = declaration.qn.slice(declaration.qn.lastIndexOf('.') + 1);
-    return declaration.module === scope.module ? name : `crate::${declaration.module.replaceAll('.', '::')}::${name}`;
+    return declaration.module === scope.module ? name : `${modulePath(declaration.module)}::${name}`;
+}
+
+/** The Rust path of a module of the model: Loco keeps the domain logic in `src/models/`. */
+export function modulePath(module: string): string {
+    return `crate::models::${module.replaceAll('.', '::')}`;
+}
+
+/** The file of a module of the model. */
+export function moduleFile(module: string): string {
+    return `src/models/${module.replaceAll('.', '/')}.rs`;
 }
 
 export function pascal(name: string): string {

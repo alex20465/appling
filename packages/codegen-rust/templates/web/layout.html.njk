@@ -1,0 +1,62 @@
+{# A layout: the Tera view its pages extend, assets/views/layouts/<module>_<layout>.html, with the regions around the page, the drawer, the main grid and what changes per screen size. #}
+{% macro links(list, class) %}{% for link in list %}<a class="{{ class }}" href="{{ link.route }}" title="{{ link.label }}">{{ link.icon | safe }}<span class="shell-label">{{ link.label }}</span></a>{% endfor %}{% endmacro %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% raw %}{% block title %}{{ title }}{% endblock title %}{% endraw %}</title>
+{% for line in about %}
+    <!-- {{ line }} -->
+{% endfor %}
+    <style>
+{% block structure %}
+{{ structure | safe | indent(6, true) }}
+{% endblock %}
+{% raw %}{% block look %}{% endraw %}
+{% include "web/look.css.njk" %}
+{% raw %}{% endblock look %}{% endraw %}
+    </style>
+  </head>
+  <body>
+{% if shell.drawer %}
+    <input class="shell-toggle" id="shell-toggle" type="checkbox" hidden>
+{% endif %}
+    <div class="shell">
+{% if shell.header %}
+      <header class="shell-header">
+{% if shell.drawer %}
+        <label class="shell-burger" for="shell-toggle" aria-label="Menu">&#9776;</label>
+{% endif %}
+        <nav>{{ links(shell.header, "shell-link") }}</nav>
+      </header>
+{% endif %}
+{% if shell.sider %}
+      <nav class="shell-sider">{{ links(shell.sider, "shell-link") }}</nav>
+{% endif %}
+      <main class="shell-main">
+{% if shell.drawer and not shell.header %}
+        <label class="shell-burger" for="shell-toggle" aria-label="Menu">&#9776;</label>
+{% endif %}
+{% raw %}
+        {% if notice %}<p class="message" role="status">{{ notice }}</p>{% endif %}
+{% endraw %}
+{% if shell.tabs %}
+        <nav class="shell-tabs">{{ links(shell.tabs, "shell-link") }}</nav>
+{% endif %}
+        <div class="shell-inner">
+{% if shell.bodySider %}
+          <nav class="shell-body-sider">{{ links(shell.bodySider, "shell-link") }}</nav>
+{% endif %}
+          <div class="shell-parts">
+            {% raw %}{% block content %}{% endblock content %}{% endraw %}
+
+          </div>
+        </div>
+      </main>
+{% if shell.footer %}
+      <footer class="shell-footer"><nav>{{ links(shell.footer, "shell-link") }}</nav></footer>
+{% endif %}
+    </div>
+  </body>
+</html>
