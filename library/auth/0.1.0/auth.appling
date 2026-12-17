@@ -1,0 +1,132 @@
+// User management: users who sign up or are invited, log in and can be suspended, with the Admin and Member roles the other library modules grant to.
+module auth {
+  export User, Admin, Member, Person
+
+  role Admin
+  role Member { actor.enabled }
+  role Guest
+
+  actor human Person is User roles Member
+  actor human Administrator is User roles Admin
+  actor human Visitor roles Guest
+
+  // L1 Domain
+  enum UserStatus {
+    invited
+    active
+    suspended
+  }
+
+  entity User {
+    email: String unique
+    name: String
+    status: UserStatus state default invited
+    created_at: DateTime
+    last_login_at: DateTime?
+    enabled: Bool = status == active
+
+    policy read { actor.is(Admin) || (actor.is(Member) && actor == this) }
+    policy create, update, delete { actor.is(Admin) }
+    policy update fields name { actor.is(Member) && actor == this }
+  }
+
+  // L2 Behavior
+  event UserJoined {
+    user: User
+  }
+
+  action SignUp {
+    input {
+      email: String
+      name: String
+    }
+    effect {
+      create User as user { email = email, name = name, status = active, created_at = now }
+      emit UserJoined { user = user }
+    }
+    policy { actor.is(Guest) }
+  }
+
+  action Invite {
+    input {
+      email: String
+      name: String
+    }
+    effect {
+      create User { email = email, name = name, status = invited, created_at = now }
+    }
+    policy { actor.is(Admin) }
+  }
+
+  action Accept on User {
+    effect {
+      emit UserJoined { user = this }
+    }
+    policy { actor.is(Person) && actor == this }
+  }
+
+  action LogIn on User {
+    requires { status == active } else Suspended
+    effect {
+      set last_login_at = now
+    }
+    errors Suspended
+    policy { actor.is(Person) && actor == this }
+  }
+
+  action Suspend on User {
+    policy { actor.is(Admin) }
+  }
+
+  action Reactivate on User {
+    policy { actor.is(Admin) }
+  }
+
+  machine UserFlow on User.status {
+    transition invited -> active via Accept
+    transition active -> suspended via Suspend
+    transition suspended -> active via Reactivate
+  }
+
+  // L3 Application
+  query Users from User {
+    sort created_at desc
+    paginate 50
+  }
+
+  projection UserRow from User {
+    email
+    name
+    status
+  }
+
+  // L5 Experience
+  page UserList route "/users" {
+    list Users as UserRow { email, name, status } actions Suspend, Reactivate
+    form Invite
+  }
+
+  navigation Settings {
+    "Users" icon "users" -> UserList
+  }
+
+  scenario AdminSuspendsUser {
+    given {
+      ada = create User { email = "ada@example.com", name = "Ada", status = active, created_at = now }
+    }
+    as Administrator
+    when Suspend(ada)
+    then {
+      ada.status == suspended
+    }
+  }
+
+  scenario MemberCannotSuspend {
+    given {
+      ada = create User { email = "ada@example.com", name = "Ada", status = active, created_at = now }
+    }
+    as Person
+    when Suspend(ada)
+    then refused
+  }
+}

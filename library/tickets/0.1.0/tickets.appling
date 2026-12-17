@@ -1,0 +1,175 @@
+// Tickets: issues on a project board, worked in sprints (scrum) or in a continuous flow with a limit on work in progress (kanban).
+module tickets {
+  export Project, Issue, Sprint
+
+  // L1 Domain
+  enum Method {
+    kanban
+    scrum
+  }
+
+  entity Project {
+    key: String unique
+    name: String
+    lead: auth.User
+    method: Method default kanban
+    wip_limit: Int?
+    in_progress: Int default 0
+    active_sprint: Sprint?
+
+    policy read { actor.is(auth.Member) }
+    policy create, update, delete { actor.is(auth.Member) && lead == actor }
+  }
+
+  enum IssueStatus {
+    backlog
+    todo
+    doing
+    done
+  }
+
+  entity Issue {
+    project: Project
+    title: String
+    description: Text?
+    assignee: auth.User?
+    points: Int default 0
+    sprint: Sprint?
+    status: IssueStatus state default backlog
+
+    invariant "points never negative" { points >= 0 }
+
+    policy { actor.is(auth.Member) }
+  }
+
+  enum SprintStatus {
+    planned
+    active
+    closed
+  }
+
+  entity Sprint {
+    project: Project
+    name: String
+    status: SprintStatus state default planned
+
+    policy { actor.is(auth.Member) }
+  }
+
+  // L2 Behavior
+  action Plan on Issue {
+    input {
+      into: Sprint?
+    }
+    effect {
+      set sprint = into
+    }
+    policy { actor.is(auth.Member) }
+  }
+
+  action Start on Issue {
+    requires { !has(project.wip_limit) || project.in_progress < project.wip_limit } else WipLimitReached
+    effect {
+      update project {
+        set in_progress = in_progress + 1
+      }
+    }
+    errors WipLimitReached
+    policy { actor.is(auth.Member) }
+  }
+
+  action Finish on Issue {
+    effect {
+      update project {
+        set in_progress = in_progress - 1
+      }
+    }
+    policy { actor.is(auth.Member) }
+  }
+
+  machine IssueFlow on Issue.status {
+    transition backlog -> todo via Plan
+    transition todo -> doing via Start
+    transition doing -> done via Finish
+  }
+
+  action StartSprint on Sprint {
+    requires { project.method == scrum } else NotScrum
+    requires { !has(project.active_sprint) } else SprintRunning
+    effect {
+      update project {
+        set active_sprint = this
+      }
+    }
+    errors NotScrum, SprintRunning
+    policy { actor.is(auth.Member) && project.lead == actor }
+  }
+
+  action CloseSprint on Sprint {
+    effect {
+      update project {
+        set active_sprint = null
+      }
+    }
+    policy { actor.is(auth.Member) && project.lead == actor }
+  }
+
+  machine SprintFlow on Sprint.status {
+    transition planned -> active via StartSprint
+    transition active -> closed via CloseSprint
+  }
+
+  // L3 Application
+  query Board from Issue {
+    input {
+      of: Project
+    }
+    where { project == of && status != backlog }
+  }
+
+  query Backlog from Issue {
+    input {
+      of: Project
+    }
+    where { project == of && status == backlog }
+  }
+
+  projection IssueCard from Issue {
+    title
+    status
+    points
+    assignee_name = assignee.name
+  }
+
+  // L5 Experience
+  page BoardPage route "/projects/{of}/board" {
+    list Board as IssueCard { title, status, points, assignee_name } actions Start, Finish
+  }
+
+  page BacklogPage route "/projects/{of}/backlog" {
+    list Backlog as IssueCard { title, points } actions Plan
+  }
+
+  scenario WipLimitStopsStart {
+    given {
+      ada = create auth.User { email = "ada@example.com", name = "Ada", status = active, created_at = now }
+      app = create Project { key = "APP", name = "App", lead = ada, wip_limit = 1, in_progress = 1 }
+      next = create Issue { project = app, title = "Next", status = todo }
+    }
+    when Start(next)
+    then fails WipLimitReached
+  }
+
+  scenario StartCountsWorkInProgress {
+    given {
+      ada = create auth.User { email = "ada@example.com", name = "Ada", status = active, created_at = now }
+      app = create Project { key = "APP", name = "App", lead = ada, wip_limit = 2, in_progress = 1 }
+      next = create Issue { project = app, title = "Next", status = todo }
+    }
+    when Start(next)
+    then {
+      next.status == doing
+      next.project.in_progress == 2
+    }
+  }
+}

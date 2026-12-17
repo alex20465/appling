@@ -1,0 +1,116 @@
+// Todo: projects with tasks that members add, assign, start and complete, with their own and overdue tasks at hand.
+module todo {
+  export Project, Task
+
+  // L1 Domain
+  entity Project {
+    name: String
+    owner: auth.User
+    archived: Bool default false
+
+    policy read, create { actor.is(auth.Member) }
+    policy update, delete { actor.is(auth.Member) && owner == actor }
+  }
+
+  enum TaskStatus {
+    open
+    started
+    done
+  }
+
+  enum Priority {
+    low
+    normal
+    high
+  }
+
+  entity Task {
+    title: String
+    notes: Text?
+    project: Project
+    assignee: auth.User?
+    priority: Priority default normal
+    due: DateTime?
+    status: TaskStatus state default open
+    created_at: DateTime
+    completed_at: DateTime?
+
+    policy read, create { actor.is(auth.Member) }
+    policy update, delete { actor.is(auth.Member) && (project.owner == actor || assignee == actor) }
+  }
+
+  // L2 Behavior
+  action AddTask on Project {
+    input {
+      title: String
+      assignee: auth.User?
+      due: DateTime?
+    }
+    effect {
+      create Task { title = title, project = this, assignee = assignee, due = due, created_at = now }
+    }
+    policy { actor.is(auth.Member) }
+  }
+
+  action Assign on Task {
+    input {
+      to: auth.User
+    }
+    effect {
+      set assignee = to
+    }
+    policy { actor.is(auth.Member) && (project.owner == actor || assignee == actor) }
+  }
+
+  action Start on Task {
+    policy { actor.is(auth.Member) && assignee == actor }
+  }
+
+  action Complete on Task {
+    effect {
+      set completed_at = now
+    }
+    policy { actor.is(auth.Member) && (project.owner == actor || assignee == actor) }
+  }
+
+  action Reopen on Task {
+    effect {
+      set completed_at = null
+    }
+    policy { actor.is(auth.Member) && (project.owner == actor || assignee == actor) }
+  }
+
+  machine TaskFlow on Task.status {
+    transition open -> started via Start
+    transition open, started -> done via Complete
+    transition done -> open via Reopen
+  }
+
+  // L3 Application
+  query MyTasks from Task {
+    where { assignee == actor && status != done }
+    sort due asc
+  }
+
+  query Overdue from Task {
+    where { status != done && has(due) && due < now }
+    sort due asc
+  }
+
+  projection TaskRow from Task {
+    title
+    status
+    priority
+    due
+  }
+
+  // L5 Experience
+  page Tasks route "/tasks" {
+    list MyTasks as TaskRow { title, status, priority, due } actions Start, Complete
+    form AddTask
+  }
+
+  navigation Work {
+    "My tasks" icon "list-checks" -> Tasks
+  }
+}

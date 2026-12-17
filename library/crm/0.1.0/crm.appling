@@ -1,0 +1,131 @@
+// CRM: companies, their contacts and leads that sales reps move through a pipeline until they are won or lost.
+module crm {
+  export Company, Contact, Lead, SalesRep
+
+  role SalesRep
+
+  actor human Rep is auth.User roles SalesRep
+
+  // L1 Domain
+  entity Company {
+    name: String unique
+    website: String?
+    owner: auth.User?
+
+    policy read, create, update { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Contact {
+    name: String
+    email: String?
+    phone: String?
+    company: Company?
+
+    policy read, create, update { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum LeadStage {
+    new
+    qualified
+    proposal
+    won
+    lost
+  }
+
+  entity Lead {
+    title: String
+    contact: Contact
+    owner: auth.User
+    value: Money default 0
+    stage: LeadStage state default new
+    created_at: DateTime
+    closed_at: DateTime?
+    lost_reason: String?
+
+    invariant "value never negative" { value >= 0 }
+
+    policy read, create { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy update { actor.is(auth.Admin) || (actor.is(SalesRep) && owner == actor) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  // L2 Behavior
+  event LeadWon {
+    lead: Lead
+  }
+
+  action Qualify on Lead {
+    policy { actor.is(SalesRep) && owner == actor }
+  }
+
+  action Propose on Lead {
+    policy { actor.is(SalesRep) && owner == actor }
+  }
+
+  action Win on Lead {
+    effect {
+      set closed_at = now
+    }
+    policy { actor.is(SalesRep) && owner == actor }
+  }
+
+  action Lose on Lead {
+    input {
+      reason: String?
+    }
+    effect {
+      set closed_at = now
+      set lost_reason = reason
+    }
+    policy { actor.is(SalesRep) && owner == actor }
+  }
+
+  machine Pipeline on Lead.stage {
+    transition new -> qualified via Qualify
+    transition qualified -> proposal via Propose
+    transition proposal -> won via Win effect { emit LeadWon { lead = this } }
+    transition new, qualified, proposal -> lost via Lose
+  }
+
+  // L3 Application
+  query OpenLeads from Lead {
+    where { stage in [new, qualified, proposal] }
+    sort created_at desc
+    paginate 50
+  }
+
+  query MyLeads from Lead {
+    where { owner == actor && stage in [new, qualified, proposal] }
+    sort created_at desc
+  }
+
+  projection LeadRow from Lead {
+    title
+    stage
+    value
+    contact_name = contact.name
+  }
+
+  usecase CloseLead (lead: Lead) by SalesRep {
+    step Propose(lead)
+    step Win(lead)
+  }
+
+  // L5 Experience
+  page Leads route "/leads" {
+    list OpenLeads as LeadRow { title, stage, value, contact_name } actions Qualify, Lose
+  }
+
+  page LeadDetail route "/leads/{id}" {
+    detail LeadRow actions Qualify, Propose, Win, Lose
+    form Lose
+  }
+
+  navigation Sales {
+    "Leads" icon "target" -> Leads
+  }
+
+  flow CloseFlow for CloseLead { Leads -> LeadDetail }
+}

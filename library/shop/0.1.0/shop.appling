@@ -1,0 +1,199 @@
+// Shop: a product catalog, carts that customers fill and check out into orders, which are paid, shipped or cancelled.
+module shop {
+  export Product, Order, Customer, ShopManager
+
+  role Customer
+  role ShopManager
+
+  actor human Shopper is auth.User roles Customer
+  actor human Manager is auth.User roles ShopManager
+
+  // L1 Domain
+  entity Product {
+    sku: String unique
+    name: String
+    description: Text?
+    price: Money
+    stock: Int default 0
+    listed: Bool default true
+
+    invariant "price never negative" { price >= 0 }
+    invariant "stock never negative" { stock >= 0 }
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && listed) }
+    policy create, update, delete { actor.is(ShopManager) }
+  }
+
+  entity Cart {
+    owner: auth.User unique
+    items: CartItem[] owned
+
+    policy { actor.is(Customer) && owner == actor }
+  }
+
+  entity CartItem {
+    cart: Cart
+    product: Product
+    quantity: Int
+
+    invariant "at least one" { quantity > 0 }
+
+    policy { actor.is(Customer) && cart.owner == actor }
+  }
+
+  enum OrderStatus {
+    placed
+    paid
+    shipped
+    cancelled
+  }
+
+  entity Order {
+    customer: auth.User
+    lines: OrderLine[] owned
+    status: OrderStatus state default placed
+    placed_at: DateTime
+    total: Money = sum(lines.map(l, l.amount))
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && customer == actor) }
+    policy create, update { actor.is(ShopManager) }
+    policy delete { false }
+  }
+
+  entity OrderLine {
+    order: Order
+    product: Product
+    quantity: Int
+    price: Money
+    amount: Money = price * quantity
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && order.customer == actor) }
+    policy create, update, delete { actor.is(ShopManager) }
+  }
+
+  // L2 Behavior
+  event OrderPlaced {
+    order: Order
+  }
+
+  event PaymentReceived {
+    order: Order
+  }
+
+  action AddToCart on Cart {
+    input {
+      product: Product
+      quantity: Int
+    }
+    requires { quantity > 0 } else NoQuantity
+    effect {
+      create CartItem as item { cart = this, product = product, quantity = quantity }
+      set items = items + [item]
+    }
+    errors NoQuantity
+    policy { actor.is(Customer) && owner == actor }
+  }
+
+  action Checkout on Cart {
+    requires { items.size() > 0 } else EmptyCart
+    effect {
+      create Order as order { customer = owner, placed_at = now }
+      for item in items {
+        create OrderLine as line { order = order, product = item.product, quantity = item.quantity, price = item.product.price }
+        update order {
+          set lines = lines + [line]
+        }
+        update line.product {
+          set stock = stock - line.quantity
+        }
+        delete item
+      }
+      emit OrderPlaced { order = order }
+    }
+    errors EmptyCart
+    policy { actor.is(Customer) && owner == actor }
+  }
+
+  action Ship on Order {
+    policy { actor.is(ShopManager) }
+  }
+
+  action Cancel on Order {
+    input {
+      reason: String?
+    }
+    policy { actor.is(ShopManager) || (actor.is(Customer) && customer == actor) }
+  }
+
+  machine OrderFlow on Order.status {
+    transition placed -> paid on PaymentReceived
+    transition paid -> shipped via Ship
+    transition placed, paid -> cancelled via Cancel
+  }
+
+  // L3 Application
+  query Catalog from Product {
+    where { listed && stock > 0 }
+    sort name asc
+    paginate 50
+  }
+
+  query OpenOrders from Order {
+    where { status in [placed, paid] }
+    sort placed_at desc
+    paginate 50
+  }
+
+  query MyOrders from Order {
+    where { customer == actor }
+    sort placed_at desc
+  }
+
+  projection ProductCard from Product {
+    name
+    price
+    description
+  }
+
+  projection OrderRow from Order {
+    status
+    total
+    placed_at
+  }
+
+  usecase Buy (cart: Cart) by Customer {
+    step Checkout(cart)
+  }
+
+  // L5 Experience
+  page Products route "/products" {
+    list Catalog as ProductCard { name, price, description }
+  }
+
+  page Orders route "/orders" {
+    list OpenOrders as OrderRow { status, total, placed_at } actions Ship, Cancel
+  }
+
+  page Purchases route "/purchases" {
+    list MyOrders as OrderRow { status, total, placed_at } actions Cancel
+  }
+
+  navigation Store {
+    "Products" icon "store" -> Products
+    "My orders" icon "package" -> Purchases
+    "Orders" icon "clipboard-list" -> Orders
+  }
+
+  scenario CheckoutTakesStock {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      mug = create Product { sku = "MUG", name = "Mug", price = 12, stock = 5 }
+      cart = create Cart { owner = ann }
+    }
+    when AddToCart(cart, mug, 2)
+    then {
+      cart.items.size() == 1
+      cart.items [0].quantity == 2
+    }
+  }
+}
