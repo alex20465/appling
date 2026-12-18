@@ -1,0 +1,629 @@
+// Document archive: scanned and uploaded files become searchable documents that arrive in an inbox, are classified by correspondent, type and tags, numbered for the paper archive, shared by link and kept in a trash before they are purged.
+module documents {
+  export Document, Correspondent, DocumentType, Tag, Archivist
+  export Inbox, Documents, DocumentRow
+  export Upload, Classify, FileAway, Share, MoveToTrash, Restore
+  export ArchiveFile, FileDocument
+  export FileUploaded, DocumentAdded
+
+  role Archivist describe "Maintains the filing scheme: correspondents, document types and tags" { actor.enabled }
+
+  actor human RecordsClerk is auth.User roles auth.Member, Archivist
+
+  // L1 Domain
+  enum MatchAlgorithm {
+    none
+    any_word
+    all_words
+    exact
+    pattern
+    fuzzy
+    learned
+  }
+
+  value Matching describe "How the text of a new document is matched to the record, to assign it automatically" {
+    algorithm: MatchAlgorithm default any_word
+    text: String default ""
+    ignore_case: Bool default true
+  }
+
+  entity Correspondent core {
+    name: String unique
+    matching: Matching
+    owner: auth.User?
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email)) }
+    policy create, update, delete { actor.is(Archivist) || actor.is(auth.Admin) }
+  }
+
+  entity DocumentType core {
+    name: String unique
+    matching: Matching
+    owner: auth.User?
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email)) }
+    policy create, update, delete { actor.is(Archivist) || actor.is(auth.Admin) }
+  }
+
+  entity Tag core {
+    name: String unique
+    color: String default "#a6cee3"
+    parent: Tag?
+    matching: Matching
+    owner: auth.User?
+
+    invariant "color is a hex color" { color.matches("^#[0-9a-fA-F]{6}$") }
+    invariant "not its own parent" { parent != this }
+    invariant "at most five levels deep" { !has(parent.parent.parent.parent.parent) }
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email)) }
+    policy create, update, delete { actor.is(Archivist) || actor.is(auth.Admin) }
+  }
+
+  enum DocumentStatus {
+    inbox
+    filed
+  }
+
+  entity Document core {
+    title: String
+    content: Text default "" describe "The text read from the file, used for search and matching"
+    file: File
+    archived_file: File? describe "The searchable PDF copy kept beside the original"
+    original_filename: String
+    mime_type: String
+    checksum: String unique internal
+    page_count: Int?
+    created: Date describe "The day the document was issued, not when it was added"
+    added_at: DateTime
+    modified_at: DateTime?
+    asn: Int? unique describe "Archive serial number: where the paper original lies in the physical archive"
+    correspondent: Correspondent?
+    document_type: DocumentType?
+    tags: Tag[]
+    status: DocumentStatus state default inbox
+    owner: auth.User?
+    viewers: auth.User[]
+    editors: auth.User[]
+    trashed_at: DateTime?
+    in_trash: Bool = has(trashed_at)
+
+    invariant "archive number in range" { !has(asn) || (asn >= 0 && asn <= 4294967295) }
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email || viewers.exists(u, u.email == actor.email) || editors.exists(u, u.email == actor.email))) }
+    policy create { false }
+    policy update { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email || editors.exists(u, u.email == actor.email))) }
+    policy delete { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email)) }
+  }
+
+  enum FileVersion {
+    archived
+    original
+  }
+
+  entity ShareLink supporting {
+    document: Document
+    owner: auth.User?
+    slug: String unique internal describe "The random part of the public address"
+    version: FileVersion default archived
+    created_at: DateTime
+    expires_at: DateTime?
+    active: Bool = !has(expires_at) || expires_at > now
+
+    policy create { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy read, update, delete { actor.is(auth.Admin) || (actor.is(auth.Member) && owner.email == actor.email) }
+  }
+
+  enum Source {
+    web
+    api
+    mail
+    folder
+  }
+
+  enum IntakeStatus {
+    queued
+    done
+    failed
+  }
+
+  entity Intake supporting describe "A received file on its way to becoming a document" {
+    file: File
+    filename: String
+    title: String
+    asn: Int?
+    source: Source default web
+    uploaded_by: auth.User?
+    duplicate_of: Document? describe "The stored document with the same checksum, found when the file is received"
+    status: IntakeStatus state default queued
+    document: Document?
+    error: String?
+    queued_at: DateTime
+    acknowledged: Bool default false
+
+    policy read, update { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(uploaded_by) || uploaded_by.email == actor.email)) }
+    policy create { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy delete { false }
+  }
+
+  // L2 Behavior
+  event FileUploaded {
+    intake: Intake
+  }
+
+  event DocumentAdded {
+    document: Document
+  }
+
+  action Upload core does "Records the uploader as owner of the coming document" {
+    input {
+      file: File
+      filename: String
+      title: String describe "The file name without its extension, unless the uploader gives one"
+      asn: Int?
+    }
+    effect {
+      create Intake as intake { file = file, filename = filename, title = title, asn = asn, source = web, queued_at = now }
+      emit FileUploaded { intake = intake }
+    }
+    policy { actor.is(auth.Member) || actor.is(auth.Admin) }
+  }
+
+  action Consume on Intake core does "Reads the text (OCR), keeps a searchable PDF copy, takes the issue date from the text, adds the inbox tags and assigns the correspondent, type and tags whose matching fits the text" {
+    requires { !has(duplicate_of) } else Duplicate
+    effect {
+      create Document as doc { title = title, file = file, original_filename = filename, added_at = now, asn = asn, owner = uploaded_by }
+      set document = doc
+      emit DocumentAdded { document = doc }
+    }
+    errors Duplicate
+    policy { actor.is(auth.Admin) }
+  }
+
+  action Reject on Intake {
+    input {
+      reason: String?
+    }
+    effect {
+      set error = reason
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  action Dismiss on Intake {
+    effect {
+      set acknowledged = true
+    }
+    policy { actor.is(auth.Member) || actor.is(auth.Admin) }
+  }
+
+  machine IntakeFlow on Intake.status {
+    transition queued -> done via Consume
+    transition queued -> failed via Reject
+  }
+
+  job ConsumeUploads on FileUploaded run Consume where { !has(duplicate_of) }
+  job RejectDuplicates on FileUploaded run Reject where { has(duplicate_of) }
+
+  action Classify on Document core {
+    input {
+      title: String
+      created: Date
+      correspondent: Correspondent?
+      document_type: DocumentType?
+      tags: Tag[]
+      number: Int? describe "The archive serial number"
+    }
+    requires { !in_trash } else InTrash
+    requires { !has(number) || (number >= 0 && number <= 4294967295) } else OutOfRange
+    effect {
+      set title = title
+      set created = created
+      set correspondent = correspondent
+      set document_type = document_type
+      set tags = tags
+      set asn = number
+      set modified_at = now
+    }
+    errors InTrash, OutOfRange
+  }
+
+  action FileAway on Document core does "Takes the inbox tags off the document" {
+    requires { !in_trash } else InTrash
+    effect {
+      set modified_at = now
+    }
+    errors InTrash
+  }
+
+  machine Filing on Document.status core {
+    transition inbox -> filed via FileAway
+  }
+
+  action Share does "Records the acting user as owner and draws the random slug" {
+    input {
+      document: Document
+      expires_at: DateTime?
+      version: FileVersion?
+    }
+    requires { !document.in_trash } else InTrash
+    effect {
+      create ShareLink { document = document, version = version, created_at = now, expires_at = expires_at }
+    }
+    errors InTrash
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(document.owner) || document.owner.email == actor.email || document.viewers.exists(u, u.email == actor.email) || document.editors.exists(u, u.email == actor.email))) }
+  }
+
+  action Revoke on ShareLink {
+    effect {
+      delete self
+    }
+  }
+
+  action MoveToTrash on Document {
+    requires { !in_trash } else InTrash
+    effect {
+      set trashed_at = now
+    }
+    errors InTrash
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email)) }
+  }
+
+  action Restore on Document {
+    requires { in_trash } else NotInTrash
+    effect {
+      set trashed_at = null
+    }
+    errors NotInTrash
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email)) }
+  }
+
+  action Purge on Document does "Deletes the original, the archived copy and the thumbnail with the record" {
+    requires { in_trash } else NotInTrash
+    effect {
+      delete self
+    }
+    errors NotInTrash
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && (!has(owner) || owner.email == actor.email)) }
+  }
+
+  job EmptyTrash every "0 1 * * *" run Purge where { in_trash && trashed_at < now - duration("720h") }
+
+  action AddCorrespondent {
+    input {
+      name: String
+    }
+    effect {
+      create Correspondent { name = name }
+    }
+    policy { actor.is(Archivist) || actor.is(auth.Admin) }
+  }
+
+  action AddDocumentType {
+    input {
+      name: String
+    }
+    effect {
+      create DocumentType { name = name }
+    }
+    policy { actor.is(Archivist) || actor.is(auth.Admin) }
+  }
+
+  action AddTag {
+    input {
+      name: String
+      parent: Tag?
+    }
+    effect {
+      create Tag { name = name, parent = parent }
+    }
+    policy { actor.is(Archivist) || actor.is(auth.Admin) }
+  }
+
+  // L3 Application
+  query Inbox from Document {
+    where { status == inbox && !in_trash }
+    sort added_at desc
+    paginate 25
+  }
+
+  query Documents from Document handles "Ranks by a full text index over title and content" {
+    input {
+      words: String?
+    }
+    where { !in_trash && (words == null || title.contains(words) || content.contains(words)) }
+    sort created desc
+    paginate 25
+  }
+
+  query Trashed from Document {
+    where { in_trash }
+    sort trashed_at desc
+  }
+
+  query MyShareLinks from ShareLink {
+    where { owner.email == actor.email }
+    sort created_at desc
+  }
+
+  query Uploads from Intake {
+    where { !acknowledged }
+    sort queued_at desc
+  }
+
+  query Tags from Tag {
+    sort name asc
+  }
+
+  query Correspondents from Correspondent {
+    sort name asc
+  }
+
+  query DocumentTypes from DocumentType {
+    sort name asc
+  }
+
+  projection DocumentRow from Document {
+    title
+    created
+    added_at
+    asn
+    status
+    content
+    page_count
+    correspondent_name = correspondent.name
+    type_name = document_type.name
+    tag_names = tags.map(t, t.name)
+  }
+
+  projection ShareLinkRow from ShareLink {
+    slug
+    version
+    expires_at
+    active
+    document_title = document.title
+  }
+
+  projection IntakeRow from Intake {
+    filename
+    source
+    status
+    error
+    queued_at
+  }
+
+  projection TagRow from Tag {
+    name
+    color
+    parent_name = parent.name
+  }
+
+  projection AttributeRow from Correspondent {
+    name
+    algorithm = matching.algorithm
+  }
+
+  projection TypeRow from DocumentType {
+    name
+    algorithm = matching.algorithm
+  }
+
+  usecase ArchiveFile (file: File, filename: String, title: String) by auth.Member core {
+    step Upload(file, filename, title)
+    step "the archive reads the text, keeps a searchable copy and suggests correspondent, type and tags"
+    step "the new document waits in the inbox"
+  }
+
+  usecase FileDocument (document: Document, title: String, created: Date, correspondent: Correspondent?, document_type: DocumentType?, tags: Tag[]) by auth.Member core {
+    step Classify(document, title, created, correspondent, document_type, tags, document.asn)
+    step FileAway(document)
+  }
+
+  // L5 Experience
+  page Dashboard route "/documents/dashboard" {
+    list Inbox as DocumentRow { title, created, correspondent_name, tag_names } actions FileAway
+    form Upload
+  }
+
+  page DocumentList route "/documents/documents" {
+    list Documents as DocumentRow actions MoveToTrash
+  }
+
+  page DocumentDetail route "/documents/documents/{id}" {
+    detail DocumentRow actions FileAway, MoveToTrash
+    form Classify
+    form Share
+  }
+
+  page UploadList route "/documents/tasks" {
+    list Uploads as IntakeRow actions Dismiss
+  }
+
+  page Attributes route "/documents/attributes" {
+    list Tags as TagRow
+    form AddTag
+    list Correspondents as AttributeRow
+    form AddCorrespondent
+    list DocumentTypes as TypeRow
+    form AddDocumentType
+  }
+
+  page ShareLinks route "/documents/share-links" {
+    list MyShareLinks as ShareLinkRow actions Revoke
+  }
+
+  page TrashBin route "/documents/trash" {
+    list Trashed as DocumentRow { title, created, correspondent_name } actions Restore, Purge
+  }
+
+  navigation Archive {
+    "Dashboard" icon "home" -> Dashboard
+    "Documents" icon "files" -> DocumentList
+    "Manage" icon "folder-cog" -> Attributes {
+      "Attributes" -> Attributes
+      "Share links" -> ShareLinks
+      "Trash" -> TrashBin
+    }
+    "Uploads" icon "inbox" -> UploadList
+  }
+
+  flow ArchiveFlow for ArchiveFile { Dashboard -> UploadList }
+  flow FilingFlow for FileDocument { Dashboard -> DocumentDetail }
+
+  layout DocumentsShell {
+    area top as banner
+    area menu as navigation {
+      navigation Archive
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    place Dashboard {
+      list span 12
+      form in dialog
+    }
+    place DocumentDetail {
+      detail span 12
+      form in dialog
+      form in dialog
+    }
+    place Attributes {
+      list span 12
+      form in dialog
+      list span 12
+      form in dialog
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario MemberUploadsScan core describe "As a member, I want to upload a scan, so that the archive takes it in and turns it into a document." {
+    as auth.Person { status = active }
+    when ArchiveFile(file("letter.pdf"), "letter.pdf", "letter")
+    then {
+      emitted FileUploaded
+    }
+  }
+
+  scenario ScanArrivesInInbox core describe "As a member, I want a scanned file to become a document in my inbox, and to clear the finished upload from my list." {
+    given {
+      intake = create Intake { file = file("scan.pdf"), filename = "scan.pdf", title = "Electricity bill", source = folder, queued_at = now }
+    }
+    when Consume(intake)
+    then {
+      intake.status == done
+      has(intake.document)
+      emitted DocumentAdded
+    }
+    as auth.Person { status = active }
+    when Dismiss(intake)
+    then {
+      intake.acknowledged
+    }
+  }
+
+  scenario FileFromInbox core describe "As a member, I want to give a new document its title, correspondent, type and tags, and file it, so that I find it again." {
+    given {
+      insurer = create Correspondent { name = "Insurer" }
+      policy_type = create DocumentType { name = "Policy" }
+      car = create Tag { name = "Car" }
+      doc = create Document { title = "scan", file = file("scan.pdf"), original_filename = "scan.pdf", mime_type = "application/pdf", checksum = "c1", added_at = now }
+    }
+    as auth.Person { status = active }
+    when FileDocument(doc, "Car insurance", doc.created, insurer, policy_type, [car])
+    then {
+      doc.status == filed
+      doc.correspondent == insurer
+      doc.document_type == policy_type
+      doc.tags.size() == 1
+    }
+  }
+
+  scenario TrashAndRestore supporting describe "As a member, I want a document I threw away to stay in the trash for a while, so that I can bring it back." {
+    given {
+      doc = create Document { title = "Receipt", file = file("r.pdf"), original_filename = "r.pdf", mime_type = "application/pdf", checksum = "c2", added_at = now, status = filed }
+    }
+    as auth.Person { status = active }
+    when MoveToTrash(doc)
+    then {
+      doc.in_trash
+    }
+    when Restore(doc)
+    then {
+      !doc.in_trash
+    }
+  }
+
+  scenario DuplicateIsNotConsumed {
+    given {
+      first = create Document { title = "Bill", file = file("bill.pdf"), original_filename = "bill.pdf", mime_type = "application/pdf", checksum = "c3", added_at = now }
+      intake = create Intake { file = file("bill.pdf"), filename = "bill.pdf", title = "bill", duplicate_of = first, queued_at = now }
+    }
+    when Consume(intake)
+    then fails Duplicate
+  }
+
+  scenario RestoreNeedsTrash {
+    given {
+      doc = create Document { title = "Bill", file = file("bill.pdf"), original_filename = "bill.pdf", mime_type = "application/pdf", checksum = "c4", added_at = now }
+    }
+    as auth.Person { status = active }
+    when Restore(doc)
+    then fails NotInTrash
+  }
+
+  scenario TrashedIsNotShared {
+    given {
+      doc = create Document { title = "Bill", file = file("bill.pdf"), original_filename = "bill.pdf", mime_type = "application/pdf", checksum = "c5", added_at = now, trashed_at = now }
+    }
+    as auth.Person { status = active }
+    when Share(doc)
+    then fails InTrash
+  }
+
+  scenario ArchiveNumberInRange {
+    given {
+      doc = create Document { title = "Deed", file = file("d.pdf"), original_filename = "d.pdf", mime_type = "application/pdf", checksum = "c6", added_at = now }
+    }
+    as auth.Person { status = active }
+    when Classify(doc, "Deed", doc.created, null, null, [], 4294967296)
+    then fails OutOfRange
+  }
+
+  scenario OthersCannotFile {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      doc = create Document { title = "Payslip", file = file("p.pdf"), original_filename = "p.pdf", mime_type = "application/pdf", checksum = "c7", added_at = now, owner = ann }
+    }
+    as auth.Person { email = "bob@example.com", status = active }
+    when FileAway(doc)
+    then refused
+  }
+
+  scenario MembersCannotAddTags {
+    as auth.Person { status = active }
+    when AddTag("Taxes")
+    then refused
+  }
+}

@@ -1,0 +1,693 @@
+// File management: libraries of files and folders that members fill, share with colleagues, publish through links, and recover from versions and the trash.
+module files {
+  export Library, Item, Version, Share, ShareLink, Access, Collaborator, Recipient
+  export MyLibraries, SharedWithMe, Contents, LibraryRow, ItemRow
+  export CreateLibrary, Upload, ShareWithUser, CreateShareLink
+  export FileUploaded, LibraryShared
+
+  actor human Collaborator is auth.User roles auth.Member
+  actor human Recipient describe "Anyone who holds a share link, signed in or not"
+
+  // L1 Domain
+  enum LibraryStatus {
+    active
+    read_only
+    deleted
+  }
+
+  enum Access {
+    read
+    read_write
+    admin
+  }
+
+  entity Library core {
+    name: String
+    owner: auth.User
+    encrypted: Bool default false
+    status: LibraryStatus state default active
+    size: Int default 0
+    history_days: Int? describe "Days that versions and deleted items are kept; empty keeps them for good"
+    shares: Share[] owned
+    created_at: DateTime
+    deleted_at: DateTime?
+    mine: Bool = owner.email == actor.email
+    readable: Bool = mine || shares.exists(s, s.user.email == actor.email)
+    writable: Bool = mine || shares.exists(s, s.user.email == actor.email && s.access != read)
+    administrable: Bool = mine || shares.exists(s, s.user.email == actor.email && s.access == admin)
+
+    invariant "has a name" { name.size() > 0 }
+    invariant "history never negative" { !has(history_days) || history_days >= 0 }
+
+    policy read, update { actor.is(auth.Admin) || (actor.is(auth.Member) && readable) }
+    policy create { actor.is(auth.Member) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Share core describe "A library opened to one more user, with how far they may change it" {
+    library: Library
+    user: auth.User
+    access: Access default read
+    created_at: DateTime
+
+    policy read { actor.is(auth.Member) && library.readable }
+    policy create { actor.is(auth.Member) }
+    policy update, delete { actor.is(auth.Member) && library.administrable }
+  }
+
+  enum ItemKind {
+    file
+    folder
+  }
+
+  enum ItemStatus {
+    present
+    trashed
+  }
+
+  entity Item core describe "A file or a folder; items without a parent stand at the top of their library" {
+    library: Library
+    parent: Item?
+    name: String
+    kind: ItemKind
+    size: Int default 0
+    content: File?
+    status: ItemStatus state default present
+    modified_at: DateTime
+    deleted_at: DateTime?
+
+    invariant "parent is a folder of the same library" { !has(parent) || (parent.kind == folder && parent.library == library) }
+    invariant "only files hold content" { kind == file || !has(content) }
+
+    policy read { actor.is(auth.Member) && library.readable }
+    policy create { actor.is(auth.Member) }
+    policy update { actor.is(auth.Member) && library.writable }
+    policy delete { actor.is(auth.Admin) || (actor.is(auth.Member) && library.administrable) }
+  }
+
+  entity Version supporting describe "One saved state of a file" {
+    item: Item
+    content: File
+    size: Int
+    created_at: DateTime
+
+    policy read { actor.is(auth.Member) && item.library.readable }
+    policy create { actor.is(auth.Member) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum LinkPermission {
+    view_download
+    view_only
+    edit_download
+    edit_only
+  }
+
+  entity ShareLink core {
+    library: Library
+    item: Item? describe "Empty when the link opens the whole library"
+    created_by: auth.User
+    permission: LinkPermission default view_download
+    token: String unique internal
+    password: String? internal
+    expires_at: DateTime?
+    views: Int default 0
+    created_at: DateTime
+    expired: Bool = has(expires_at) && expires_at < now
+
+    invariant "item of its library" { !has(item) || item.library == library }
+
+    policy read { actor.is(auth.Member) && library.readable }
+    policy create { actor.is(auth.Member) }
+    policy update, delete { (actor.is(auth.Member) && created_by.email == actor.email) || actor.is(Recipient) }
+  }
+
+  // L2 Behavior
+  event FileUploaded {
+    item: Item
+  }
+
+  event LibraryShared {
+    share: Share
+  }
+
+  action CreateLibrary core {
+    input {
+      name: String
+      owner: auth.User
+      password: String?
+    }
+    requires { !has(password) || password.size() >= 8 } else PasswordTooShort
+    effect {
+      create Library { name = name, owner = owner, encrypted = has(password), created_at = now }
+    }
+    errors PasswordTooShort
+    policy { actor.is(auth.Member) && owner.email == actor.email }
+  }
+
+  action Upload on Library core {
+    input {
+      name: String
+      content: File
+      bytes: Int
+      into: Item?
+    }
+    requires { status == active } else LibraryNotActive
+    effect {
+      create Item as item { library = this, parent = into, name = name, kind = file, size = bytes, content = content, modified_at = now }
+      create Version { item = item, content = content, size = bytes, created_at = now }
+      emit FileUploaded { item = item }
+    }
+    errors LibraryNotActive
+    policy { actor.is(auth.Member) && writable }
+  }
+
+  action UpdateFile on Item {
+    input {
+      content: File
+      bytes: Int
+    }
+    requires { kind == file } else NotAFile
+    requires { library.status == active } else LibraryNotActive
+    effect {
+      set content = content
+      set size = bytes
+      set modified_at = now
+      create Version { item = this, content = content, size = bytes, created_at = now }
+    }
+    errors NotAFile, LibraryNotActive
+    policy { actor.is(auth.Member) && library.writable }
+  }
+
+  action DeleteItem on Item core {
+    requires { library.status == active } else LibraryNotActive
+    effect {
+      set deleted_at = now
+    }
+    errors LibraryNotActive
+    policy { actor.is(auth.Member) && library.writable }
+  }
+
+  action RestoreItem on Item core {
+    effect {
+      set deleted_at = null
+    }
+    policy { actor.is(auth.Member) && library.writable }
+  }
+
+  action PurgeItem on Item {
+    requires { status == trashed } else NotInTrash
+    effect {
+      delete self
+    }
+    errors NotInTrash
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && library.administrable) }
+  }
+
+  machine ItemLifecycle on Item.status {
+    transition present -> trashed via DeleteItem
+    transition trashed -> present via RestoreItem
+  }
+
+  action RestoreVersion on Item core {
+    input {
+      version: Version
+    }
+    requires { version.item == this } else OtherFile
+    requires { library.status == active } else LibraryNotActive
+    effect {
+      set content = version.content
+      set size = version.size
+      set modified_at = now
+    }
+    errors OtherFile, LibraryNotActive
+    policy { actor.is(auth.Member) && library.writable }
+  }
+
+  action ShareWithUser on Library core {
+    input {
+      to: auth.User
+      access: Access
+    }
+    requires { to.email != owner.email } else SharedWithOwner
+    requires { !shares.exists(s, s.user.email == to.email) } else AlreadyShared
+    effect {
+      create Share as share { library = this, user = to, access = access, created_at = now }
+      set shares = shares + [share]
+      emit LibraryShared { share = share }
+    }
+    errors SharedWithOwner, AlreadyShared
+    policy { actor.is(auth.Member) && administrable }
+  }
+
+  action Unshare on Share {
+    effect {
+      delete self
+    }
+    policy { actor.is(auth.Member) && library.administrable }
+  }
+
+  action CreateShareLink on Library core {
+    input {
+      creator: auth.User
+      item: Item?
+      permission: LinkPermission
+      password: String?
+      expires_at: DateTime?
+    }
+    requires { !encrypted } else EncryptedLibrary
+    requires { !has(password) || password.size() >= 10 } else PasswordTooShort
+    effect {
+      create ShareLink { library = this, item = item, created_by = creator, permission = permission, password = password, expires_at = expires_at, created_at = now }
+    }
+    errors EncryptedLibrary, PasswordTooShort
+    policy { actor.is(auth.Member) && creator.email == actor.email && readable && (permission in [view_download, view_only] || writable) }
+  }
+
+  action OpenLink on ShareLink core {
+    input {
+      given_password: String?
+    }
+    requires { !expired } else LinkExpired
+    requires { !has(password) || given_password == password } else WrongPassword
+    effect {
+      set views = views + 1
+    }
+    errors LinkExpired, WrongPassword
+    policy { actor.is(Recipient) || actor.is(auth.Member) }
+  }
+
+  action RevokeLink on ShareLink {
+    effect {
+      delete self
+    }
+    policy { actor.is(auth.Member) && created_by.email == actor.email }
+  }
+
+  action SetHistory on Library {
+    input {
+      days: Int?
+    }
+    effect {
+      set history_days = days
+    }
+    policy { actor.is(auth.Member) && mine }
+  }
+
+  action DeleteLibrary on Library core {
+    requires { status == active } else LibraryNotActive
+    effect {
+      set deleted_at = now
+    }
+    errors LibraryNotActive
+    policy { actor.is(auth.Member) && mine }
+  }
+
+  action RestoreLibrary on Library {
+    effect {
+      set deleted_at = null
+    }
+    policy { actor.is(auth.Member) && mine }
+  }
+
+  action PurgeLibrary on Library {
+    requires { status == deleted } else NotInTrash
+    effect {
+      delete self
+    }
+    errors NotInTrash
+    policy { actor.is(auth.Admin) }
+  }
+
+  action SetReadOnly on Library {
+    policy { actor.is(auth.Admin) }
+  }
+
+  action SetWritable on Library {
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine LibraryLifecycle on Library.status core {
+    transition active -> deleted via DeleteLibrary
+    transition deleted -> active via RestoreLibrary
+    transition active -> read_only via SetReadOnly
+    transition read_only -> active via SetWritable
+  }
+
+  job PurgeTrash every "0 2 * * *" run PurgeItem where { status == trashed && has(library.history_days) && deleted_at < now - duration("24h") * library.history_days }
+  job EmptyDeletedLibraries every "0 4 * * *" run PurgeLibrary where { status == deleted && deleted_at < now - duration("2160h") }
+
+  // L3 Application
+  query MyLibraries from Library {
+    where { mine && status != deleted }
+    sort name asc
+  }
+
+  query SharedWithMe from Library {
+    where { !mine && readable && status != deleted }
+    sort name asc
+  }
+
+  query DeletedLibraries from Library {
+    where { mine && status == deleted }
+    sort deleted_at desc
+  }
+
+  query Contents from Item {
+    input {
+      of: Library
+      under: Item?
+    }
+    where { library == of && parent == under && status == present }
+    sort name asc
+  }
+
+  query Trash from Item {
+    input {
+      of: Library
+    }
+    where { library == of && status == trashed }
+    sort deleted_at desc
+  }
+
+  query History from Version {
+    input {
+      of: Item
+    }
+    where { item == of }
+    sort created_at desc
+  }
+
+  query SharesOf from Share {
+    input {
+      of: Library
+    }
+    where { library == of }
+  }
+
+  query MyLinks from ShareLink {
+    where { created_by.email == actor.email }
+    sort created_at desc
+  }
+
+  projection LibraryRow from Library {
+    name
+    status
+    encrypted
+    size
+    owner_name = owner.name
+  }
+
+  projection ItemRow from Item {
+    name
+    kind
+    size
+    modified_at
+  }
+
+  projection VersionRow from Version {
+    size
+    created_at
+  }
+
+  projection ShareRow from Share {
+    access
+    user_name = user.name
+  }
+
+  projection LinkRow from ShareLink {
+    permission
+    expires_at
+    expired
+    views
+    item_name = item.name
+  }
+
+  usecase ShareLibrary (library: Library, colleague: auth.User, access: Access) by Collaborator core {
+    step "pick the colleague and how far they may change the library"
+    step ShareWithUser(library, colleague, access)
+  }
+
+  usecase SendLink (library: Library, sender: auth.User, item: Item, password: String?) by Collaborator core {
+    step CreateShareLink(library, sender, item, view_download, password)
+    step "hand the link and its password to the recipient"
+  }
+
+  usecase RecoverFile (item: Item) by Collaborator core {
+    step "find the file in the trash of its library"
+    step RestoreItem(item)
+  }
+
+  usecase RollBack (item: Item, version: Version) by Collaborator core {
+    step "compare the versions in the history of the file"
+    step RestoreVersion(item, version)
+  }
+
+  // L4 Interfaces
+  interface rest FilesApi {
+    auth bearer
+    GET "/api/files/libraries" -> MyLibraries as LibraryRow
+    GET "/api/files/libraries/shared" -> SharedWithMe as LibraryRow
+    GET "/api/files/libraries/{of}/items" -> Contents as ItemRow
+    POST "/api/files/libraries" -> CreateLibrary
+    POST "/api/files/libraries/{id}/upload" -> Upload
+    POST "/api/files/libraries/{id}/share-links" -> CreateShareLink
+  }
+
+  // L5 Experience
+  page Libraries route "/files/libraries" {
+    list MyLibraries as LibraryRow { name, size, encrypted, status } actions DeleteLibrary
+    list SharedWithMe as LibraryRow { name, owner_name, size }
+    list DeletedLibraries as LibraryRow { name, size } actions RestoreLibrary
+    form CreateLibrary
+  }
+
+  page LibraryView route "/files/libraries/{of}" {
+    list Contents as ItemRow { name, size, modified_at } actions DeleteItem
+    form Upload
+  }
+
+  page ItemDetail route "/files/libraries/{of}/items/{id}" {
+    detail ItemRow actions UpdateFile, DeleteItem
+    list History as VersionRow { created_at, size }
+    form RestoreVersion
+  }
+
+  page TrashView route "/files/libraries/{of}/trash" {
+    list Trash as ItemRow { name, kind, size } actions RestoreItem, PurgeItem
+  }
+
+  page LibrarySharing route "/files/libraries/{of}/share" {
+    list SharesOf as ShareRow { user_name, access } actions Unshare
+    form ShareWithUser
+    form CreateShareLink
+  }
+
+  page Links route "/files/links" {
+    list MyLinks as LinkRow { item_name, permission, expires_at, views } actions RevokeLink
+  }
+
+  page SharedLinkView route "/files/d/{token}" {
+    form OpenLink
+  }
+
+  navigation Files {
+    "Libraries" icon "folder" -> Libraries
+    "Links" icon "link" -> Links
+  }
+
+  flow ShareFlow for ShareLibrary { Libraries -> LibrarySharing }
+  flow RecoverFlow for RecoverFile { LibraryView -> TrashView }
+  flow RollBackFlow for RollBack { LibraryView -> ItemDetail }
+
+  layout FilesShell {
+    area top as banner
+    area menu as navigation {
+      navigation Files
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show ItemDetail in panel
+    show LibrarySharing in dialog
+    place Libraries {
+      list span 12
+      list span 12
+      list span 12
+      form in dialog
+    }
+    place LibraryView {
+      list span 12
+      form in dialog
+    }
+    place ItemDetail {
+      detail span 12
+      list span 12
+      form in dialog
+    }
+    place LibrarySharing {
+      list span 12
+      form span 12
+      form span 12
+    }
+    place SharedLinkView {
+      form span 12
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario ShareAndCollaborate core describe "As a member, I want to put files into a library and share it with a colleague, so that we work on the same files." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      bob = create auth.User { email = "bob@example.com", name = "Bob" }
+      lib = create Library { name = "Projects", owner = ann }
+    }
+    as Collaborator { email = "ann@example.com", status = active }
+    when Upload(lib, "plan.pdf", file("plan.pdf"), 100)
+    then {
+      emitted FileUploaded
+    }
+    when ShareWithUser(lib, ann, read)
+    then fails SharedWithOwner
+    when ShareLibrary(lib, bob, read_write)
+    then {
+      lib.shares.size() == 1
+      emitted LibraryShared
+    }
+    as Collaborator { email = "bob@example.com", status = active }
+    when Upload(lib, "notes.txt", file("notes.txt"), 20)
+    then {
+      emitted FileUploaded
+    }
+    when DeleteLibrary(lib)
+    then refused
+  }
+
+  scenario SendAProtectedLink core describe "As a member, I want to send a file by a link with a password, so that only the person I give it to opens it." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      lib = create Library { name = "Contracts", owner = ann }
+      deal = create Item { library = lib, name = "deal.pdf", kind = file }
+      link = create ShareLink { library = lib, item = deal, created_by = ann, token = "k3y", password = "long-secret" }
+      old = create ShareLink { library = lib, item = deal, created_by = ann, token = "0ld", expires_at = now - duration("24h") }
+      vault = create Library { name = "Vault", owner = ann, encrypted = true }
+    }
+    as Collaborator { email = "ann@example.com", status = active }
+    when CreateShareLink(vault, ann, null, view_download)
+    then fails EncryptedLibrary
+    when SendLink(lib, ann, deal, "long-secret")
+    then {
+      !lib.encrypted
+    }
+    as Recipient
+    when OpenLink(link, "guess")
+    then fails WrongPassword
+    when OpenLink(link, "long-secret")
+    then {
+      link.views == 1
+    }
+    when OpenLink(old)
+    then fails LinkExpired
+  }
+
+  scenario RecoverADeletedFile core describe "As a member, I want to bring back a file I deleted by mistake." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      lib = create Library { name = "Finance", owner = ann }
+      sheet = create Item { library = lib, name = "budget.xlsx", kind = file }
+    }
+    as Collaborator { email = "ann@example.com", status = active }
+    when DeleteItem(sheet)
+    then {
+      sheet.status == trashed
+    }
+    when RecoverFile(sheet)
+    then {
+      sheet.status == present
+    }
+  }
+
+  scenario RollBackToAnEarlierVersion core describe "As a member, I want to return a file to an earlier version after a bad edit." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      lib = create Library { name = "Docs", owner = ann }
+      doc = create Item { library = lib, name = "spec.md", kind = file, size = 40 }
+      first = create Version { item = doc, content = file("spec.md"), size = 40 }
+    }
+    as Collaborator { email = "ann@example.com", status = active }
+    when UpdateFile(doc, file("spec.md"), 90)
+    then {
+      doc.size == 90
+    }
+    when RollBack(doc, first)
+    then {
+      doc.size == 40
+    }
+  }
+
+  scenario RetireAndFreezeALibrary describe "As an owner, I want a deleted library to wait in my trash, and as an admin, I want to freeze a library so that nothing in it changes." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      lib = create Library { name = "Audit", owner = ann }
+      report = create Item { library = lib, name = "report.pdf", kind = file }
+    }
+    as Collaborator { email = "ann@example.com", status = active }
+    when DeleteLibrary(lib)
+    then {
+      lib.status == deleted
+    }
+    when RestoreLibrary(lib)
+    then {
+      lib.status == active
+    }
+    as auth.Admin
+    when SetReadOnly(lib)
+    then {
+      lib.status == read_only
+    }
+    as Collaborator { email = "ann@example.com", status = active }
+    when DeleteItem(report)
+    then fails LibraryNotActive
+    when DeleteLibrary(lib)
+    then fails LibraryNotActive
+  }
+
+  scenario ReaderStaysAReader describe "A colleague with read access opens and passes on files, but changes nothing." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      bob = create auth.User { email = "bob@example.com", name = "Bob" }
+      seen = create Share { user = bob, access = read }
+      lib = create Library { name = "Handbook", owner = ann, shares = [seen] }
+      rules = create Item { library = lib, name = "rules.md", kind = file }
+    }
+    as Collaborator { email = "bob@example.com", status = active }
+    when DeleteItem(rules)
+    then refused
+    when CreateShareLink(lib, bob, rules, edit_download)
+    then refused
+    when CreateShareLink(lib, bob, rules, view_download)
+    then {
+      rules.status == present
+    }
+  }
+}

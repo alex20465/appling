@@ -1,0 +1,651 @@
+// Shop: a product catalog, carts with promotions that customers check out into orders, each with a payment and a delivery that the shop manager collects and ships.
+module shop {
+  export Product, Order, Customer, ShopManager
+  export CustomerAddress, Promotion, ShippingMethod, PaymentMethod
+  export Cart, CartItem, OrderLine, OrderTransaction, OrderDelivery
+  export Catalog, MyOrders, OpenOrders, OpenPayments, DeliveriesToShip, ProductCard, OrderRow
+  export AddProduct, AddToCart, ApplyPromotion, Checkout, Process, Complete, Cancel, Pay, ShipDelivery
+  export OrderPlaced, PaymentReceived
+
+  role Customer { actor.enabled }
+  role ShopManager { actor.enabled }
+
+  actor human Shopper is auth.User roles Customer
+  actor human Manager is auth.User roles ShopManager
+
+  // L1 Domain
+  entity Product core {
+    sku: String unique
+    name: String
+    price: Money
+    stock: Int default 0
+    listed: Bool default true
+    closeout: Bool default false
+    available: Bool = listed && (stock > 0 || !closeout)
+    min_purchase: Int default 1
+
+    invariant "price never negative" { price >= 0 }
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && listed) }
+    policy create, delete { actor.is(ShopManager) }
+    policy update { actor.is(ShopManager) || actor.is(Customer) }
+    policy update fields sku, name, price, listed, closeout, min_purchase { actor.is(ShopManager) }
+  }
+
+  entity CustomerAddress supporting {
+    owner: auth.User
+    name: String
+    street: String
+    zipcode: String
+    city: String
+    country: String
+    summary: String = name + ", " + street + ", " + zipcode + " " + city + ", " + country
+
+    policy read, create, update, delete { actor.is(ShopManager) || (actor.is(Customer) && owner.email == actor.email) }
+  }
+
+  entity ShippingMethod supporting {
+    name: String
+    price: Money default 0
+    active: Bool default true
+
+    invariant "price never negative" { price >= 0 }
+
+    policy read { actor.is(ShopManager) || actor.is(Customer) }
+    policy create, update, delete { actor.is(ShopManager) }
+  }
+
+  entity PaymentMethod supporting {
+    name: String
+    active: Bool default true
+
+    policy read { actor.is(ShopManager) || actor.is(Customer) }
+    policy create, update, delete { actor.is(ShopManager) }
+  }
+
+  entity Promotion supporting {
+    name: String
+    code: String unique
+    active: Bool default true
+    valid_until: DateTime?
+    percent: Decimal default 0
+    amount: Money default 0
+    max_redemptions: Int?
+    redeemed: Int default 0
+
+    invariant "percent is a percentage" { percent >= 0 && percent <= 100 }
+    invariant "redeemed never negative" { redeemed >= 0 }
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && active) }
+    policy create, delete { actor.is(ShopManager) }
+    policy update { actor.is(ShopManager) || actor.is(Customer) }
+    policy update fields name, code, active, valid_until, percent, amount, max_redemptions { actor.is(ShopManager) }
+  }
+
+  entity Cart core {
+    owner: auth.User unique
+    items: CartItem[] owned
+    promotion: Promotion?
+    discount: Money default 0
+    subtotal: Money = sum(items.map(i, i.amount))
+
+    policy { actor.is(Customer) && owner.email == actor.email }
+  }
+
+  entity CartItem supporting {
+    cart: Cart
+    product: Product
+    quantity: Int
+    amount: Money = product.price * quantity
+
+    invariant "at least one" { quantity > 0 }
+
+    policy read { actor.is(Customer) && cart.owner.email == actor.email }
+    policy create, update, delete { actor.is(Customer) }
+  }
+
+  enum OrderStatus {
+    open
+    in_progress
+    completed
+    cancelled
+  }
+
+  enum TransactionStatus {
+    open
+    paid
+    refunded
+  }
+
+  enum DeliveryStatus {
+    open
+    shipped
+    cancelled
+  }
+
+  entity Order core {
+    customer: auth.User
+    lines: OrderLine[] owned
+    transactions: OrderTransaction[] owned
+    deliveries: OrderDelivery[] owned
+    status: OrderStatus state default open
+    placed_at: DateTime
+    shipping_address: String
+    shipping_total: Money default 0
+    discount: Money default 0
+    total: Money = sum(lines.map(l, l.amount)) + shipping_total - discount
+    cancel_reason: String?
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && customer.email == actor.email) }
+    policy create, update { actor.is(ShopManager) || actor.is(Customer) }
+    policy delete { false }
+  }
+
+  entity OrderLine core {
+    order: Order
+    product: Product
+    quantity: Int
+    price: Money
+    amount: Money = price * quantity
+
+    invariant "at least one" { quantity > 0 }
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && order.customer.email == actor.email) }
+    policy create, update { actor.is(ShopManager) || actor.is(Customer) }
+    policy delete { actor.is(ShopManager) }
+  }
+
+  entity OrderTransaction core {
+    order: Order
+    payment_method: PaymentMethod
+    amount: Money
+    status: TransactionStatus state default open
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && order.customer.email == actor.email) }
+    policy create, update { actor.is(ShopManager) || actor.is(Customer) }
+    policy delete { false }
+  }
+
+  entity OrderDelivery core {
+    order: Order
+    shipping_method: ShippingMethod
+    tracking_code: String?
+    shipped_at: DateTime?
+    status: DeliveryStatus state default open
+
+    policy read { actor.is(ShopManager) || (actor.is(Customer) && order.customer.email == actor.email) }
+    policy create, update { actor.is(ShopManager) || actor.is(Customer) }
+    policy delete { false }
+  }
+
+  // L2 Behavior
+  event OrderPlaced {
+    order: Order
+  }
+
+  event PaymentReceived {
+    transaction: OrderTransaction
+  }
+
+  action AddProduct core {
+    input {
+      sku: String
+      name: String
+      price: Money
+      stock: Int
+    }
+    effect {
+      create Product { sku = sku, name = name, price = price, stock = stock }
+    }
+    policy { actor.is(ShopManager) }
+  }
+
+  action Restock on Product {
+    input {
+      quantity: Int
+    }
+    requires { quantity > 0 } else NoQuantity
+    effect {
+      set stock = stock + quantity
+    }
+    errors NoQuantity
+    policy { actor.is(ShopManager) }
+  }
+
+  action AddAddress {
+    input {
+      owner: auth.User
+      name: String
+      street: String
+      zipcode: String
+      city: String
+      country: String
+    }
+    effect {
+      create CustomerAddress { owner = owner, name = name, street = street, zipcode = zipcode, city = city, country = country }
+    }
+    policy { actor.is(Customer) && owner.email == actor.email }
+  }
+
+  action AddToCart on Cart core {
+    input {
+      product: Product
+      quantity: Int
+    }
+    requires { product.available } else Unavailable
+    requires { quantity >= product.min_purchase } else BelowMinimum
+    requires { !product.closeout || quantity <= product.stock } else InsufficientStock
+    effect {
+      create CartItem as item { cart = this, product = product, quantity = quantity }
+      set items = items + [item]
+    }
+    errors Unavailable, BelowMinimum, InsufficientStock
+    policy { actor.is(Customer) && owner.email == actor.email }
+  }
+
+  action ApplyPromotion on Cart core does "Reserves a redemption and sets the discount to the percentage of the subtotal plus the fixed amount" {
+    input {
+      offer: Promotion
+    }
+    requires { !has(promotion) } else AlreadyApplied
+    requires { offer.active } else Inactive
+    requires { !has(offer.valid_until) || offer.valid_until >= now } else Expired
+    requires { !has(offer.max_redemptions) || offer.redeemed < offer.max_redemptions } else Exhausted
+    effect {
+      set promotion = offer
+      set discount = offer.amount + subtotal * offer.percent / 100
+      update promotion {
+        set redeemed = redeemed + 1
+      }
+    }
+    errors AlreadyApplied, Inactive, Expired, Exhausted
+    policy { actor.is(Customer) && owner.email == actor.email }
+  }
+
+  action Checkout on Cart core does "Moves the cart into an order with one payment and one delivery, takes the quantities from stock and empties the cart" {
+    input {
+      shipping_method: ShippingMethod
+      payment_method: PaymentMethod
+      address: CustomerAddress
+    }
+    requires { items.size() > 0 } else EmptyCart
+    requires { shipping_method.active && payment_method.active } else MethodInactive
+    requires { address.owner.email == actor.email } else ForeignAddress
+    effect {
+      create Order as order { customer = owner, placed_at = now, shipping_address = address.summary, shipping_total = shipping_method.price, discount = discount }
+      for item in items {
+        create OrderLine as line { order = order, product = item.product, quantity = item.quantity, price = item.product.price }
+        update order {
+          set lines = lines + [line]
+        }
+        update item.product {
+          set stock = stock - item.quantity
+        }
+        delete item
+      }
+      create OrderTransaction as payment { order = order, payment_method = payment_method, amount = subtotal + shipping_method.price - discount }
+      create OrderDelivery as delivery { order = order, shipping_method = shipping_method }
+      update order {
+        set transactions = transactions + [payment]
+        set deliveries = deliveries + [delivery]
+      }
+      set promotion = null
+      set discount = 0
+      emit OrderPlaced { order = order }
+    }
+    errors EmptyCart, MethodInactive, ForeignAddress
+    policy { actor.is(Customer) && owner.email == actor.email }
+  }
+
+  action Process on Order {
+    policy { actor.is(ShopManager) }
+  }
+
+  action Complete on Order {
+    policy { actor.is(ShopManager) }
+  }
+
+  action Cancel on Order core does "Puts the quantities of the lines back into stock" {
+    input {
+      reason: String?
+    }
+    effect {
+      set cancel_reason = reason
+      for line in lines {
+        update line.product {
+          set stock = stock + line.quantity
+        }
+      }
+    }
+    policy { actor.is(ShopManager) || (actor.is(Customer) && customer.email == actor.email && status == open) }
+  }
+
+  machine OrderFlow on Order.status core {
+    transition open -> in_progress via Process
+    transition in_progress -> completed via Complete
+    transition open, in_progress -> cancelled via Cancel
+  }
+
+  action Pay on OrderTransaction core {
+    effect {
+      emit PaymentReceived { transaction = this }
+    }
+    policy { actor.is(ShopManager) }
+  }
+
+  action Refund on OrderTransaction {
+    policy { actor.is(ShopManager) }
+  }
+
+  machine PaymentFlow on OrderTransaction.status core {
+    transition open -> paid via Pay
+    transition paid -> refunded via Refund
+  }
+
+  action ShipDelivery on OrderDelivery core {
+    input {
+      tracking_code: String?
+    }
+    effect {
+      set tracking_code = tracking_code
+      set shipped_at = now
+    }
+    policy { actor.is(ShopManager) }
+  }
+
+  action CancelDelivery on OrderDelivery {
+    policy { actor.is(ShopManager) }
+  }
+
+  machine DeliveryFlow on OrderDelivery.status core {
+    transition open -> shipped via ShipDelivery
+    transition open, shipped -> cancelled via CancelDelivery
+  }
+
+  // L3 Application
+  query Catalog from Product {
+    where { available }
+    sort name asc
+    paginate 50
+  }
+
+  query OpenOrders from Order {
+    where { status in [open, in_progress] }
+    sort placed_at desc
+    paginate 50
+  }
+
+  query MyOrders from Order {
+    where { customer.email == actor.email }
+    sort placed_at desc
+  }
+
+  query OpenPayments from OrderTransaction {
+    where { status == open }
+    paginate 50
+  }
+
+  query DeliveriesToShip from OrderDelivery {
+    where { status == open }
+    paginate 50
+  }
+
+  query MyCart from CartItem {
+    where { cart.owner.email == actor.email }
+  }
+
+  projection ProductCard from Product {
+    sku
+    name
+    price
+    available
+  }
+
+  projection CartLine from CartItem {
+    product_name = product.name
+    quantity
+    amount
+  }
+
+  projection OrderRow from Order {
+    status
+    total
+    placed_at
+    shipping_address
+  }
+
+  projection PaymentRow from OrderTransaction {
+    payment_name = payment_method.name
+    amount
+    status
+  }
+
+  projection DeliveryRow from OrderDelivery {
+    shipping_name = shipping_method.name
+    tracking_code
+    shipped_at
+    status
+  }
+
+  usecase Buy (cart: Cart, shipping_method: ShippingMethod, payment_method: PaymentMethod, address: CustomerAddress) by Customer {
+    step "the customer fills the cart and may redeem a promotion"
+    step Checkout(cart, shipping_method, payment_method, address)
+  }
+
+  usecase Fulfil (order: Order, payment: OrderTransaction, delivery: OrderDelivery) by ShopManager {
+    step Process(order)
+    step Pay(payment)
+    step ShipDelivery(delivery)
+    step Complete(order)
+  }
+
+  // L5 Experience
+  page Products route "/shop/products" {
+    list Catalog as ProductCard { name, price, available }
+  }
+
+  page MyCartPage route "/shop/cart" {
+    list MyCart as CartLine { product_name, quantity, amount }
+    form AddToCart
+    form ApplyPromotion
+    form AddAddress
+    form Checkout
+  }
+
+  page Purchases route "/shop/purchases" {
+    list MyOrders as OrderRow { status, total, placed_at } actions Cancel
+  }
+
+  page Orders route "/shop/orders" {
+    list OpenOrders as OrderRow { status, total, placed_at, shipping_address } actions Process, Complete, Cancel
+    list OpenPayments as PaymentRow { payment_name, amount, status } actions Pay, Refund
+    list DeliveriesToShip as DeliveryRow { shipping_name, status } actions ShipDelivery, CancelDelivery
+  }
+
+  page Stock route "/shop/stock" {
+    list Catalog as ProductCard { sku, name, price, available } actions Restock
+    form AddProduct
+  }
+
+  navigation Store {
+    "Products" icon "store" -> Products
+    "My cart" icon "shopping-cart" -> MyCartPage
+    "My orders" icon "package" -> Purchases
+    "Orders" icon "clipboard-list" -> Orders
+    "Stock" icon "boxes" -> Stock
+  }
+
+  flow BuyFlow for Buy { Products -> MyCartPage -> Purchases }
+
+  layout ShopShell {
+    area top as banner
+    area menu as navigation {
+      navigation Store
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    place Products {
+      list span 12
+    }
+    place MyCartPage {
+      list span 8
+      form in dialog
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place Purchases {
+      list span 12
+    }
+    place Orders {
+      list span 12
+      list span 6
+      list span 6
+    }
+    place Stock {
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  scenario CheckoutTakesStock core describe "As a customer, I want to put a product into my cart and check out, so that an order with payment and delivery is placed and the stock is reduced." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      mug = create Product { sku = "MUG", name = "Mug", price = 12, stock = 5 }
+      cart = create Cart { owner = ann }
+      home = create CustomerAddress { owner = ann, name = "Ann Berg", street = "Main 1", zipcode = "10115", city = "Berlin", country = "DE" }
+      post = create ShippingMethod { name = "Standard", price = 5 }
+      invoice = create PaymentMethod { name = "Invoice" }
+    }
+    as Shopper { email = "ann@example.com", status = active }
+    when AddToCart(cart, mug, 2)
+    then {
+      cart.subtotal == 24
+    }
+    when Checkout(cart, post, invoice, home)
+    then {
+      cart.items.size() == 0
+      emitted OrderPlaced
+    }
+  }
+
+  scenario PromotionReducesTheCart core describe "As a customer, I want to redeem a promotion code on my cart, so that the discount counts at checkout." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      mug = create Product { sku = "MUG", name = "Mug", price = 12, stock = 5 }
+      cart = create Cart { owner = ann }
+      spring = create Promotion { name = "Spring", code = "SPRING", percent = 10, amount = 1 }
+    }
+    as Shopper { email = "ann@example.com", status = active }
+    when AddToCart(cart, mug, 2)
+    then {
+      cart.items.size() == 1
+    }
+    when ApplyPromotion(cart, spring)
+    then {
+      cart.discount == 3.4
+      spring.redeemed == 1
+    }
+  }
+
+  scenario OrderIsFulfilled core describe "As a shop manager, I want to process an order, take its payment, ship it and complete it, so that the customer has what they bought." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      post = create ShippingMethod { name = "Standard", price = 5 }
+      invoice = create PaymentMethod { name = "Invoice" }
+      order = create Order { customer = ann, placed_at = now, shipping_address = "Ann Berg, Main 1" }
+      payment = create OrderTransaction { order = order, payment_method = invoice, amount = 29 }
+      delivery = create OrderDelivery { order = order, shipping_method = post }
+    }
+    as Manager { status = active }
+    when Fulfil(order, payment, delivery)
+    then {
+      order.status == completed
+      payment.status == paid
+      delivery.status == shipped
+      emitted PaymentReceived
+    }
+  }
+
+  scenario CancelPutsStockBack core describe "As a customer, I want to cancel an order that is not yet in progress, so that the goods go back into stock." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      post = create ShippingMethod { name = "Standard", price = 5 }
+      invoice = create PaymentMethod { name = "Invoice" }
+      order = create Order { customer = ann, placed_at = now, shipping_address = "Ann Berg, Main 1" }
+      payment = create OrderTransaction { order = order, payment_method = invoice, amount = 29 }
+      delivery = create OrderDelivery { order = order, shipping_method = post }
+    }
+    as Shopper { email = "ann@example.com", status = active }
+    when Cancel(order, "Changed my mind")
+    then {
+      order.status == cancelled
+    }
+  }
+
+  scenario EmptyCartFails {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      mug = create Product { sku = "MUG", name = "Mug", price = 12, stock = 5 }
+      cart = create Cart { owner = ann }
+      home = create CustomerAddress { owner = ann, name = "Ann Berg", street = "Main 1", zipcode = "10115", city = "Berlin", country = "DE" }
+      post = create ShippingMethod { name = "Standard", price = 5 }
+      invoice = create PaymentMethod { name = "Invoice" }
+    }
+    as Shopper { email = "ann@example.com", status = active }
+    when Checkout(cart, post, invoice, home)
+    then fails EmptyCart
+  }
+
+  scenario SoldOutProductFails {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      mug = create Product { sku = "MUG", name = "Mug", price = 12, stock = 5 }
+      cart = create Cart { owner = ann }
+      gone = create Product { sku = "OLD", name = "Old", price = 3, stock = 0, closeout = true }
+    }
+    as Shopper { email = "ann@example.com", status = active }
+    when AddToCart(cart, gone, 1)
+    then fails Unavailable
+  }
+
+  scenario StartedOrderCannotBeCancelledByTheCustomer {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      post = create ShippingMethod { name = "Standard", price = 5 }
+      invoice = create PaymentMethod { name = "Invoice" }
+      order = create Order { customer = ann, placed_at = now, shipping_address = "Ann Berg, Main 1" }
+      payment = create OrderTransaction { order = order, payment_method = invoice, amount = 29 }
+      delivery = create OrderDelivery { order = order, shipping_method = post }
+    }
+    as Manager { status = active }
+    when Process(order)
+    then {
+      order.status == in_progress
+    }
+    as Shopper { email = "ann@example.com", status = active }
+    when Cancel(order, "Too late")
+    then refused
+  }
+}

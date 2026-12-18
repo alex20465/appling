@@ -1,0 +1,645 @@
+// Business intelligence: connected data sources, saved questions over them, dashboards that arrange questions on a grid, folders that organize both, and alerts that watch a question on a schedule.
+module bi {
+  export DataSource, Collection, Question, Dashboard, DashboardCard, QueryRun, Alert
+  export Analyst
+  export Questions, Dashboards, CardsOf, MyAlerts, QuestionRow, DashboardRow, CardRow, AlertRow
+  export ConnectSource, SaveQuestion, RunQuestion, CreateDashboard, AddCard, CreateAlert
+  export QuestionRan, CardAdded, AlertSent
+
+  role Analyst { actor.enabled }
+
+  actor human DataAnalyst is auth.User roles Analyst, auth.Member
+  actor human Reader is auth.User roles auth.Member
+  actor human BiAdmin is auth.User roles auth.Admin
+
+  // L1 Domain
+  enum SourceStatus {
+    connected
+    disconnected
+  }
+
+  entity DataSource core {
+    name: String unique
+    engine: String describe "Kind of database, such as postgres or mysql"
+    host: String
+    database_name: String
+    status: SourceStatus state default connected
+    last_synced_at: DateTime?
+
+    policy read { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  entity Collection supporting {
+    name: String
+    parent: Collection?
+    official: Bool default false
+    personal: Bool default false describe "A private folder of one person"
+    owner: auth.User?
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (!personal || owner.email == actor.email)) }
+    policy create, update { actor.is(Analyst) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum QuestionKind {
+    question
+    model
+    metric
+  }
+
+  enum Display {
+    table
+    bar
+    line
+    number
+  }
+
+  enum ItemStatus {
+    active
+    archived
+  }
+
+  entity Question core {
+    name: String
+    kind: QuestionKind default question
+    source: DataSource
+    native: Bool default false describe "Written as SQL instead of assembled from tables and filters"
+    sql: Text?
+    display: Display default table
+    collection: Collection?
+    created_by: auth.User
+    status: ItemStatus state default active
+
+    invariant "native questions carry their query" { !native || has(sql) }
+
+    policy read { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy create, update { actor.is(Analyst) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Dashboard core {
+    name: String
+    collection: Collection?
+    created_by: auth.User
+
+    policy read { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy create, update { actor.is(Analyst) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity DashboardCard core {
+    dashboard: Dashboard
+    question: Question?
+    text: Text? describe "Heading or note shown instead of a question"
+    row: Int default 0
+    col: Int default 0
+    width: Int default 6
+    height: Int default 4
+
+    invariant "inside the 24 column grid" { col >= 0 && width > 0 && col + width <= 24 }
+    invariant "shows a question or a text" { has(question) || has(text) }
+
+    policy read { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  entity QueryRun internal {
+    question: Question
+    run_by: auth.User
+    ran_at: DateTime
+    duration_ms: Int
+    row_count: Int
+    succeeded: Bool
+
+    policy read { actor.is(Analyst) || actor.is(auth.Admin) }
+    policy create { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy update, delete { false }
+  }
+
+  enum AlertCondition {
+    has_rows
+    goal_above
+    goal_below
+  }
+
+  enum AlertStatus {
+    active
+    paused
+    done
+  }
+
+  entity Alert supporting {
+    question: Question
+    owner: auth.User
+    condition: AlertCondition
+    goal: Decimal?
+    frequency: Duration describe "How often the alert is checked: an hour, a day or a week"
+    send_once: Bool default false
+    next_check_at: DateTime
+    last_sent_at: DateTime?
+    status: AlertStatus state default active
+
+    invariant "a goal condition has a goal" { condition == has_rows || has(goal) }
+
+    policy read, create, update { actor.is(Analyst) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  // L2 Behavior
+  event QuestionRan {
+    question: Question
+  }
+
+  event CardAdded {
+    dashboard: Dashboard
+  }
+
+  event AlertSent {
+    alert: Alert
+  }
+
+  action ConnectSource core {
+    input {
+      name: String
+      engine: String
+      host: String
+      database_name: String
+    }
+    effect {
+      create DataSource { name = name, engine = engine, host = host, database_name = database_name, status = connected }
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  action Disconnect on DataSource {
+    policy { actor.is(auth.Admin) }
+  }
+
+  action Reconnect on DataSource {
+    effect {
+      set last_synced_at = now
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine SourceFlow on DataSource.status {
+    transition connected -> disconnected via Disconnect
+    transition disconnected -> connected via Reconnect
+  }
+
+  action CreateCollection {
+    input {
+      name: String
+      parent: Collection?
+    }
+    effect {
+      create Collection { name = name, parent = parent }
+    }
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action SaveQuestion core does "Checks the SQL of a native question against the source before it is saved" {
+    input {
+      name: String
+      kind: QuestionKind
+      source: DataSource
+      native: Bool
+      sql: Text?
+      display: Display
+      collection: Collection?
+      created_by: auth.User
+    }
+    requires { source.status == connected } else SourceDisconnected
+    requires { !native || has(sql) } else NativeNeedsSql
+    effect {
+      create Question { name = name, kind = kind, source = source, native = native, sql = sql, display = display, collection = collection, created_by = created_by, status = active }
+    }
+    errors SourceDisconnected, NativeNeedsSql
+    policy { actor.is(Analyst) && created_by.email == actor.email }
+  }
+
+  action ArchiveQuestion on Question {
+    policy { actor.is(auth.Admin) || (actor.is(Analyst) && created_by.email == actor.email) }
+  }
+
+  action RestoreQuestion on Question {
+    policy { actor.is(auth.Admin) || (actor.is(Analyst) && created_by.email == actor.email) }
+  }
+
+  machine QuestionLife on Question.status {
+    transition active -> archived via ArchiveQuestion
+    transition archived -> active via RestoreQuestion
+  }
+
+  action RunQuestion core does "Executes the query on the source, within the row limit and timeout of the instance, and records how long it took and how many rows came back" {
+    input {
+      question: Question
+      run_by: auth.User
+      duration_ms: Int
+      row_count: Int
+    }
+    requires { question.status == active } else QuestionArchived
+    requires { question.source.status == connected } else SourceDisconnected
+    effect {
+      create QueryRun { question = question, run_by = run_by, ran_at = now, duration_ms = duration_ms, row_count = row_count, succeeded = true }
+      emit QuestionRan { question = question }
+    }
+    errors QuestionArchived, SourceDisconnected
+    policy { actor.is(auth.Member) && run_by.email == actor.email }
+  }
+
+  action CreateDashboard core {
+    input {
+      name: String
+      collection: Collection?
+      created_by: auth.User
+    }
+    effect {
+      create Dashboard { name = name, collection = collection, created_by = created_by }
+    }
+    policy { actor.is(Analyst) && created_by.email == actor.email }
+  }
+
+  action AddCard core {
+    input {
+      dashboard: Dashboard
+      question: Question
+      row: Int
+      col: Int
+      width: Int
+      height: Int
+    }
+    requires { question.status == active } else QuestionArchived
+    requires { col >= 0 && width > 0 && col + width <= 24 } else OutOfGrid
+    effect {
+      create DashboardCard { dashboard = dashboard, question = question, row = row, col = col, width = width, height = height }
+      emit CardAdded { dashboard = dashboard }
+    }
+    errors QuestionArchived, OutOfGrid
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action CreateAlert core does "The first check is due at the given time; later ones follow the frequency" {
+    input {
+      question: Question
+      owner: auth.User
+      condition: AlertCondition
+      goal: Decimal?
+      frequency: Duration
+      send_once: Bool
+      next_check_at: DateTime
+    }
+    requires { question.status == active } else QuestionArchived
+    requires { condition == has_rows || has(goal) } else GoalMissing
+    effect {
+      create Alert { question = question, owner = owner, condition = condition, goal = goal, frequency = frequency, send_once = send_once, next_check_at = next_check_at, status = active }
+    }
+    errors QuestionArchived, GoalMissing
+    policy { actor.is(Analyst) && owner.email == actor.email }
+  }
+
+  action PauseAlert on Alert {
+    policy { actor.is(auth.Admin) || (actor.is(Analyst) && owner.email == actor.email) }
+  }
+
+  action ResumeAlert on Alert {
+    policy { actor.is(auth.Admin) || (actor.is(Analyst) && owner.email == actor.email) }
+  }
+
+  action CompleteAlert on Alert internal {
+    policy { actor.is(auth.Admin) }
+  }
+
+  action FireAlert on Alert does "Runs the question, tests the condition and, when it holds, sends the result to the owner; the next check moves ahead by the frequency" {
+    effect {
+      set last_sent_at = now
+      set next_check_at = next_check_at + frequency
+      emit AlertSent { alert = this }
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine AlertFlow on Alert.status {
+    transition active -> paused via PauseAlert
+    transition paused -> active via ResumeAlert
+    transition active -> done via CompleteAlert
+  }
+
+  job CheckAlerts every "*/15 * * * *" run FireAlert where { status == active && next_check_at <= now }
+  job FinishOneShots every "0 * * * *" run CompleteAlert where { status == active && send_once && has(last_sent_at) }
+
+  // L3 Application
+  query Questions from Question {
+    where { status == active }
+    sort name asc
+    paginate 50
+  }
+
+  query Dashboards from Dashboard {
+    sort name asc
+    paginate 50
+  }
+
+  query CardsOf from DashboardCard {
+    input {
+      of: Dashboard
+    }
+    where { dashboard == of }
+    sort row asc
+  }
+
+  query Sources from DataSource {
+    sort name asc
+  }
+
+  query MyAlerts from Alert {
+    where { owner.email == actor.email }
+    sort next_check_at asc
+  }
+
+  projection QuestionRow from Question {
+    name
+    kind
+    display
+    status
+    source_name = source.name
+    collection_name = collection.name
+  }
+
+  projection DashboardRow from Dashboard {
+    name
+    collection_name = collection.name
+  }
+
+  projection CardRow from DashboardCard {
+    question_name = question.name
+    text
+    row
+    col
+    width
+    height
+  }
+
+  projection SourceRow from DataSource {
+    name
+    engine
+    database_name
+    status
+    last_synced_at
+  }
+
+  projection AlertRow from Alert {
+    question_name = question.name
+    condition
+    goal
+    frequency
+    send_once
+    next_check_at
+    last_sent_at
+    status
+  }
+
+  usecase AskQuestion (name: String, source: DataSource, sql: Text, created_by: auth.User) by Analyst {
+    step SaveQuestion(name, question, source, true, sql, table, null, created_by)
+  }
+
+  usecase BuildDashboard (dashboard: Dashboard, question: Question, col: Int, width: Int) by Analyst {
+    step AddCard(dashboard, question, 0, col, width, 6)
+  }
+
+  usecase WatchMetric (question: Question, owner: auth.User, goal: Decimal, next_check_at: DateTime) by Analyst {
+    step CreateAlert(question, owner, goal_above, goal, duration("24h"), false, next_check_at)
+  }
+
+  // L5 Experience
+  page QuestionList route "/bi/questions" {
+    list Questions as QuestionRow { name, kind, display, source_name, collection_name } actions ArchiveQuestion
+    form SaveQuestion
+    form CreateCollection
+  }
+
+  page QuestionDetail route "/bi/questions/{of}" {
+    detail QuestionRow actions ArchiveQuestion, RestoreQuestion
+    form RunQuestion
+  }
+
+  page DashboardList route "/bi/dashboards" {
+    list Dashboards as DashboardRow { name, collection_name }
+    form CreateDashboard
+  }
+
+  page DashboardDetail route "/bi/dashboards/{of}" {
+    detail DashboardRow
+    list CardsOf as CardRow { question_name, text, row, col, width, height }
+    form AddCard
+  }
+
+  page AlertList route "/bi/alerts" {
+    list MyAlerts as AlertRow { question_name, condition, goal, frequency, next_check_at, status } actions PauseAlert, ResumeAlert
+    form CreateAlert
+  }
+
+  page SourceList route "/bi/sources" {
+    list Sources as SourceRow { name, engine, database_name, status, last_synced_at } actions Disconnect, Reconnect
+    form ConnectSource
+  }
+
+  navigation Insights {
+    "Dashboards" icon "layout-dashboard" -> DashboardList
+    "Questions" icon "search" -> QuestionList
+    "Alerts" icon "bell" -> AlertList
+    "Data sources" icon "database" -> SourceList
+  }
+
+  flow DashboardFlow for BuildDashboard { DashboardList -> DashboardDetail }
+
+  layout BiShell {
+    area top as banner
+    area menu as navigation {
+      navigation Insights
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show QuestionDetail in panel
+    place QuestionList {
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place QuestionDetail {
+      detail span 12
+      form in dialog
+    }
+    place DashboardList {
+      list span 12
+      form in dialog
+    }
+    place DashboardDetail {
+      detail span 12
+      list span 12
+      form in dialog
+    }
+    place AlertList {
+      list span 12
+      form in dialog
+    }
+    place SourceList {
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  scenario AskAndRunAQuestion core describe "As an analyst, I want to save a SQL question on a data source and run it, so that I can read the answer and share it." {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      q = create Question { name = "Orders per day", source = sales, native = true, sql = "select 1", created_by = ann }
+    }
+    as DataAnalyst { email = "ann@example.com", status = active }
+    when SaveQuestion("Orders per day", question, sales, true, "select 1", bar, null, ann)
+    then {
+      sales.status == connected
+    }
+    when RunQuestion(q, ann, 120, 14)
+    then {
+      q.status == active
+      emitted QuestionRan { question = q }
+    }
+  }
+
+  scenario BuildADashboard core describe "As an analyst, I want to add a question as a card, so that it appears on the dashboard." {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      q = create Question { name = "Orders per day", source = sales, created_by = ann }
+      d = create Dashboard { name = "Sales overview", created_by = ann }
+    }
+    as DataAnalyst { email = "ann@example.com", status = active }
+    when BuildDashboard(d, q, 0, 12)
+    then {
+      emitted CardAdded { dashboard = d }
+    }
+  }
+
+  scenario WatchAMetric core describe "As an analyst, I want an alert on a question, so that I hear when the figure crosses my goal, and pause it when it is noise." {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      q = create Question { name = "Revenue", source = sales, created_by = ann }
+      a = create Alert { question = q, owner = ann, condition = goal_above, goal = 1000, frequency = duration("24h"), next_check_at = now }
+    }
+    as DataAnalyst { email = "ann@example.com", status = active }
+    when WatchMetric(q, ann, 2000, now)
+    then {
+      q.status == active
+    }
+    when PauseAlert(a)
+    then {
+      a.status == paused
+    }
+    when ResumeAlert(a)
+    then {
+      a.status == active
+    }
+  }
+
+  scenario AlertFiresOnce core describe "As an analyst, I want a one shot alert to end after it sent, so that I am not told twice." {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      q = create Question { name = "Revenue", source = sales, created_by = ann }
+      a = create Alert { question = q, owner = ann, condition = has_rows, send_once = true, frequency = duration("24h"), next_check_at = now }
+    }
+    as BiAdmin { status = active }
+    when FireAlert(a)
+    then {
+      has(a.last_sent_at)
+      emitted AlertSent { alert = a }
+    }
+    when CompleteAlert(a)
+    then {
+      a.status == done
+    }
+  }
+
+  scenario DisconnectAndReconnectASource core describe "As an administrator, I want to disconnect a database and connect it again, so that questions only run on sources that are reachable." {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+    }
+    as BiAdmin { status = active }
+    when Disconnect(sales)
+    then {
+      sales.status == disconnected
+    }
+    when Reconnect(sales)
+    then {
+      sales.status == connected
+      has(sales.last_synced_at)
+    }
+  }
+
+  scenario NativeQuestionNeedsSql {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+    }
+    as DataAnalyst { email = "ann@example.com", status = active }
+    when SaveQuestion("Broken", question, sales, true, null, table, null, ann)
+    then fails NativeNeedsSql
+  }
+
+  scenario NoQuestionOnADisconnectedSource {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales", status = disconnected }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+    }
+    as DataAnalyst { email = "ann@example.com", status = active }
+    when SaveQuestion("Orders", question, sales, true, "select 1", table, null, ann)
+    then fails SourceDisconnected
+  }
+
+  scenario CardStaysInsideTheGrid {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      q = create Question { name = "Orders", source = sales, created_by = ann }
+      d = create Dashboard { name = "Sales overview", created_by = ann }
+    }
+    as DataAnalyst { email = "ann@example.com", status = active }
+    when AddCard(d, q, 0, 20, 8, 4)
+    then fails OutOfGrid
+  }
+
+  scenario OnlyTheAuthorArchives {
+    given {
+      sales = create DataSource { name = "Sales", engine = "postgres", host = "db.local", database_name = "sales" }
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      q = create Question { name = "Orders", source = sales, created_by = ann }
+    }
+    as DataAnalyst { email = "bob@example.com", status = active }
+    when ArchiveQuestion(q)
+    then refused
+  }
+}

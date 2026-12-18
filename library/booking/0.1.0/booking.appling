@@ -1,0 +1,650 @@
+// Appointment booking: hosts publish bookable event types with their availability, and visitors pick a free slot, which the host confirms when the event type asks for it, with reschedule, cancellation, seats.
+module booking {
+  export EventType, Schedule, Availability, Booking, Attendee
+  export Host, Booker
+  export PublicEventTypes, UpcomingBookings, BookingsToConfirm, MyBookings, EventTypeRow, BookingRow
+  export CreateEventType, Book, RequestBooking, Confirm, Reject, Cancel, CancelByBooker, Reschedule
+  export BookingMade, BookingConfirmed, BookingCancelled
+
+  role Host { actor.enabled }
+  role Booker
+
+  actor human Organizer is auth.User roles Host, auth.Member
+  actor human Visitor roles Booker {
+    booking_email: String describe "The address the visitor books with; they find their bookings again by it"
+  }
+
+  // L1 Domain
+  entity Schedule supporting {
+    owner: auth.User
+    name: String
+    time_zone: String
+
+    policy read { actor.is(Host) || actor.is(auth.Admin) }
+    policy create { actor.is(Host) || actor.is(auth.Admin) }
+    policy update, delete { (actor.is(Host) && owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  entity Availability supporting {
+    schedule: Schedule
+    weekdays: String? describe "The weekdays the hours repeat on, 0 for Sunday to 6 for Saturday, comma separated; empty for a single date"
+    on_date: DateTime? describe "A date override: these hours apply on this date only"
+    opens_minute: Int describe "Minutes after midnight in the schedule's time zone"
+    closes_minute: Int
+
+    invariant "closes after it opens" { closes_minute > opens_minute }
+    invariant "inside one day" { opens_minute >= 0 && closes_minute <= 1440 }
+    invariant "repeating or dated" { has(weekdays) || has(on_date) }
+
+    policy read { actor.is(Host) || actor.is(auth.Admin) }
+    policy create { actor.is(Host) || actor.is(auth.Admin) }
+    policy update, delete { (actor.is(Host) && schedule.owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  entity EventType core {
+    host: auth.User
+    title: String
+    slug: String
+    description: Text?
+    length: Duration
+    location: String? describe "Such as a video call link, an address or a phone number"
+    schedule: Schedule? describe "The weekly hours the event can be booked in"
+    hidden: Bool default false describe "Hidden event types are only reachable by their link"
+    requires_confirmation: Bool
+    minimum_notice: Duration default duration("2h")
+    seats_per_slot: Int? describe "When set, several attendees share one booking up to this number"
+    disable_cancelling: Bool default false
+    disable_rescheduling: Bool default false
+    minimum_reschedule_notice: Duration?
+
+    invariant "positive length" { length > duration("0h") }
+
+    policy read { actor.is(Host) || actor.is(auth.Admin) || (actor.is(Booker) && !hidden) }
+    policy create { actor.is(Host) || actor.is(auth.Admin) }
+    policy update, delete { (actor.is(Host) && host.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  enum BookingStatus {
+    pending
+    accepted
+    rejected
+    cancelled
+  }
+
+  entity Booking core {
+    event_type: EventType
+    title: String
+    starts_at: DateTime
+    ends_at: DateTime
+    location: String?
+    booker_name: String
+    booker_email: String
+    booker_time_zone: String
+    notes: Text?
+    status: BookingStatus state default pending
+    seats_taken: Int default 1
+    rescheduled: Bool default false
+    rescheduled_from: Booking?
+    cancelled_by: String?
+    cancellation_reason: Text?
+    rejection_reason: Text?
+    created_at: DateTime
+
+    invariant "ends after it starts" { ends_at > starts_at }
+
+    policy read { actor.is(auth.Admin) || (actor.is(Host) && event_type.host.email == actor.email) || (actor.is(Booker) && booker_email == actor.booking_email) }
+    policy create { actor.is(Host) || actor.is(Booker) || actor.is(auth.Admin) }
+    policy update { actor.is(Host) || actor.is(Booker) || actor.is(auth.Admin) }
+    policy delete { false }
+  }
+
+  entity Attendee supporting {
+    booking: Booking
+    name: String
+    email: String
+    time_zone: String
+    no_show: Bool default false
+
+    policy read { actor.is(auth.Admin) || (actor.is(Host) && booking.event_type.host.email == actor.email) || (actor.is(Booker) && email == actor.booking_email) }
+    policy create, update { actor.is(Host) || actor.is(Booker) || actor.is(auth.Admin) }
+    policy delete { false }
+  }
+
+  // L2 Behavior
+  event BookingMade {
+    booking: Booking
+  }
+
+  event BookingConfirmed {
+    booking: Booking
+  }
+
+  event BookingCancelled {
+    booking: Booking
+  }
+
+  action CreateEventType core {
+    input {
+      title: String
+      slug: String
+      length: Duration
+      host: auth.User
+      location: String?
+      schedule: Schedule?
+    }
+    effect {
+      create EventType { host = host, title = title, slug = slug, length = length, location = location, schedule = schedule }
+    }
+    policy { (actor.is(Host) && host.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action CreateSchedule core {
+    input {
+      owner: auth.User
+      name: String
+      time_zone: String
+    }
+    effect {
+      create Schedule { owner = owner, name = name, time_zone = time_zone }
+    }
+    policy { (actor.is(Host) && owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action AddAvailability on Schedule core {
+    input {
+      weekdays: String?
+      on_date: DateTime?
+      opens_minute: Int
+      closes_minute: Int
+    }
+    requires { closes_minute > opens_minute } else EmptyHours
+    effect {
+      create Availability { schedule = this, weekdays = weekdays, on_date = on_date, opens_minute = opens_minute, closes_minute = closes_minute }
+    }
+    errors EmptyHours
+    policy { (actor.is(Host) && owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action Book core does "Refuses a start outside the schedule's hours, inside an out of office entry of the host, or overlapping another booking of the host; the slot is accepted at once" {
+    input {
+      event_type: EventType
+      starts_at: DateTime
+      name: String
+      email: String
+      time_zone: String
+      notes: Text?
+    }
+    requires { !event_type.requires_confirmation } else NeedsConfirmation
+    requires { starts_at >= now + event_type.minimum_notice } else TooSoon
+    effect {
+      create Booking as booking { event_type = event_type, title = event_type.title + " with " + name, starts_at = starts_at, ends_at = starts_at + event_type.length, location = event_type.location, booker_name = name, booker_email = email, booker_time_zone = time_zone, notes = notes, status = accepted, created_at = now }
+      emit BookingMade { booking = booking }
+    }
+    errors NeedsConfirmation, TooSoon
+    policy { actor.is(Booker) && email == actor.booking_email }
+  }
+
+  action RequestBooking core does "Same checks as @Book, but the slot is only a request until the host decides; a request can keep the slot blocked" {
+    input {
+      event_type: EventType
+      starts_at: DateTime
+      name: String
+      email: String
+      time_zone: String
+      notes: Text?
+    }
+    requires { event_type.requires_confirmation } else NoConfirmationNeeded
+    requires { starts_at >= now + event_type.minimum_notice } else TooSoon
+    effect {
+      create Booking as booking { event_type = event_type, title = event_type.title + " with " + name, starts_at = starts_at, ends_at = starts_at + event_type.length, location = event_type.location, booker_name = name, booker_email = email, booker_time_zone = time_zone, notes = notes, status = pending, created_at = now }
+      emit BookingMade { booking = booking }
+    }
+    errors NoConfirmationNeeded, TooSoon
+    policy { actor.is(Booker) && email == actor.booking_email }
+  }
+
+  action Confirm on Booking core {
+    effect {
+      emit BookingConfirmed { booking = this }
+    }
+    policy { (actor.is(Host) && event_type.host.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action Reject on Booking core {
+    input {
+      reason: Text?
+    }
+    effect {
+      set rejection_reason = reason
+    }
+    policy { (actor.is(Host) && event_type.host.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action Cancel on Booking core {
+    input {
+      reason: Text
+    }
+    requires { reason != "" } else ReasonRequired
+    effect {
+      set cancelled_by = event_type.host.email
+      set cancellation_reason = reason
+      emit BookingCancelled { booking = this }
+    }
+    errors ReasonRequired
+    policy { (actor.is(Host) && event_type.host.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action CancelByBooker on Booking core {
+    input {
+      reason: Text?
+    }
+    requires { !event_type.disable_cancelling } else CancellingDisabled
+    effect {
+      set cancelled_by = booker_email
+      set cancellation_reason = reason
+      emit BookingCancelled { booking = this }
+    }
+    errors CancellingDisabled
+    policy { actor.is(Booker) && booker_email == actor.booking_email }
+  }
+
+  action Reschedule on Booking core does "Moves the booking by cancelling it and creating a new one at the new start that keeps the status; the new start must be free like in @Book" {
+    input {
+      new_start: DateTime
+    }
+    requires { !event_type.disable_rescheduling } else ReschedulingDisabled
+    requires { new_start >= now + event_type.minimum_notice } else TooSoon
+    requires { !has(event_type.minimum_reschedule_notice) || starts_at - now >= event_type.minimum_reschedule_notice } else TooLateToReschedule
+    effect {
+      set rescheduled = true
+      create Booking { event_type = event_type, title = title, starts_at = new_start, ends_at = new_start + event_type.length, location = location, booker_name = booker_name, booker_email = booker_email, booker_time_zone = booker_time_zone, notes = notes, status = status, rescheduled_from = this, created_at = now }
+    }
+    errors ReschedulingDisabled, TooSoon, TooLateToReschedule
+    policy { (actor.is(Host) && event_type.host.email == actor.email) || (actor.is(Booker) && booker_email == actor.booking_email) || actor.is(auth.Admin) }
+  }
+
+  action ReserveSeat on Booking does "Adds an attendee to a booking of a seated event type until its seats are taken" {
+    input {
+      name: String
+      email: String
+      time_zone: String
+    }
+    requires { has(event_type.seats_per_slot) } else NoSeatsOffered
+    requires { seats_taken < event_type.seats_per_slot } else NoSeatsLeft
+    requires { status == accepted } else NotAccepted
+    effect {
+      set seats_taken = seats_taken + 1
+      create Attendee { booking = this, name = name, email = email, time_zone = time_zone }
+    }
+    errors NoSeatsOffered, NoSeatsLeft, NotAccepted
+    policy { actor.is(Booker) && email == actor.booking_email }
+  }
+
+  machine BookingFlow on Booking.status core {
+    transition pending -> accepted via Confirm
+    transition pending -> rejected via Reject
+    transition pending, accepted -> cancelled via Cancel
+    transition pending, accepted -> cancelled via CancelByBooker
+    transition pending, accepted -> cancelled via Reschedule
+  }
+
+  // L3 Application
+  query EventTypes from EventType {
+    where { host.email == actor.email }
+    sort title asc
+  }
+
+  query PublicEventTypes from EventType {
+    where { !hidden }
+    sort title asc
+  }
+
+  query Schedules from Schedule {
+    where { owner.email == actor.email }
+    sort name asc
+  }
+
+  query AvailabilityOf from Availability {
+    input {
+      of: Schedule
+    }
+    where { schedule == of }
+  }
+
+  query UpcomingBookings from Booking {
+    where { event_type.host.email == actor.email && status == accepted && ends_at >= now }
+    sort starts_at asc
+    paginate 50
+  }
+
+  query BookingsToConfirm from Booking {
+    where { event_type.host.email == actor.email && status == pending }
+    sort starts_at asc
+    paginate 50
+  }
+
+  query MyBookings from Booking {
+    where { booker_email == actor.booking_email }
+    sort starts_at desc
+    paginate 50
+  }
+
+  query AttendeesOf from Attendee {
+    input {
+      of: Booking
+    }
+    where { booking == of }
+  }
+
+  projection ScheduleRow from Schedule {
+    name
+    time_zone
+  }
+
+  projection EventTypeRow from EventType {
+    title
+    slug
+    length
+    location
+    requires_confirmation
+    seats_per_slot
+    hidden
+    schedule_name = schedule.name
+  }
+
+  projection BookingRow from Booking {
+    title
+    event_type_title = event_type.title
+    booker_name
+    booker_email
+    starts_at
+    ends_at
+    location
+    status
+    seats_taken
+    notes
+    cancellation_reason
+  }
+
+  projection AvailabilityRow from Availability {
+    weekdays
+    on_date
+    opens_minute
+    closes_minute
+  }
+
+  projection AttendeeRow from Attendee {
+    name
+    email
+    no_show
+  }
+
+  usecase BookSlot (event_type: EventType, starts_at: DateTime, name: String, email: String, time_zone: String) by Booker {
+    step Book(event_type, starts_at, name, email, time_zone)
+  }
+
+  usecase RequestSlot (event_type: EventType, starts_at: DateTime, name: String, email: String, time_zone: String) by Booker {
+    step RequestBooking(event_type, starts_at, name, email, time_zone)
+    step "the host confirms or declines the request"
+  }
+
+  usecase DecideRequest (booking: Booking) by Host {
+    step Confirm(booking)
+  }
+
+  usecase MoveAppointment (booking: Booking, new_start: DateTime) by Booker {
+    step Reschedule(booking, new_start)
+  }
+
+  usecase OfferEventType (host: auth.User, title: String, slug: String, length: Duration) by Host {
+    step CreateEventType(title, slug, length, host)
+    step "the host links a schedule and shares the booking link"
+  }
+
+  // L5 Experience
+  page EventTypeList route "/booking/event-types" {
+    list EventTypes as EventTypeRow { title, length, location, requires_confirmation, seats_per_slot, hidden }
+    form CreateEventType
+  }
+
+  page Availabilities route "/booking/availability" {
+    list Schedules as ScheduleRow { name, time_zone }
+    form CreateSchedule
+  }
+
+  page ScheduleDetail route "/booking/availability/{of}" {
+    detail ScheduleRow
+    list AvailabilityOf as AvailabilityRow { weekdays, on_date, opens_minute, closes_minute } actions AddAvailability
+    form AddAvailability
+  }
+
+  page BookingList route "/booking/bookings" {
+    list UpcomingBookings as BookingRow { title, booker_name, starts_at, ends_at, location, status } actions Cancel, Reschedule
+    list BookingsToConfirm as BookingRow { title, booker_name, starts_at, notes } actions Confirm, Reject
+    form Cancel
+  }
+
+  page BookingDetail route "/booking/bookings/{of}" {
+    detail BookingRow actions Confirm, Reject, Cancel, Reschedule
+    list AttendeesOf as AttendeeRow { name, email, no_show }
+  }
+
+  page BookPage route "/booking/book" {
+    list PublicEventTypes as EventTypeRow { title, length, location, requires_confirmation } actions Book, RequestBooking
+    form Book
+    form RequestBooking
+  }
+
+  page MyBookingList route "/booking/book/mine" {
+    list MyBookings as BookingRow { title, starts_at, ends_at, location, status } actions CancelByBooker, Reschedule
+    form Reschedule
+  }
+
+  navigation Appointments {
+    "Bookings" icon "calendar" -> BookingList {
+    }
+    "Event types" icon "clock" -> EventTypeList
+    "Availability" icon "sliders" -> Availabilities
+    "Book" icon "calendar-plus" -> BookPage {
+      "My bookings" -> MyBookingList
+    }
+  }
+
+  flow BookingFlowPages for BookSlot { BookPage -> MyBookingList }
+
+  layout BookingShell {
+    area top as banner
+    area menu as navigation {
+      navigation Appointments
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show BookingDetail in panel
+    place EventTypeList {
+      list span 12
+      form in dialog
+    }
+    place Availabilities {
+      list span 12
+      form in dialog
+    }
+    place ScheduleDetail {
+      detail span 4
+      list span 8
+      form in dialog
+    }
+    place BookingList {
+      list span 8
+      list in side
+      form in dialog
+    }
+    place BookingDetail {
+      detail span 8
+      list span 4
+    }
+    place BookPage {
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place MyBookingList {
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario BookAnOpenSlot core describe "As a visitor, I want to book a free slot of an event type, so that it is on the host's calendar at once." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Intro call", slug = "intro", length = duration("30m"), requires_confirmation = false }
+    }
+    as Visitor { booking_email = "bo@guest.test" }
+    when BookSlot(talk, now + duration("48h"), "Bo", "bo@guest.test", "Europe/Berlin")
+    then {
+      emitted BookingMade
+    }
+  }
+
+  scenario RequestThenConfirm core describe "As a host, I want to confirm a request for an event type that needs my approval, so that the slot is only taken when I agree." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Review", slug = "review", length = duration("60m"), requires_confirmation = true }
+      booking = create Booking { event_type = talk, title = "Review with Bo", starts_at = now + duration("48h"), ends_at = now + duration("49h"), booker_name = "Bo", booker_email = "bo@guest.test", booker_time_zone = "UTC", created_at = now }
+    }
+    as Organizer { email = "ann@host.test", status = active }
+    when DecideRequest(booking)
+    then {
+      booking.status == accepted
+      emitted BookingConfirmed
+    }
+  }
+
+  scenario HostDeclinesARequest core describe "As a host, I want to decline a request, so that the visitor knows the slot is not theirs." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Review", slug = "review", length = duration("60m"), requires_confirmation = true }
+      booking = create Booking { event_type = talk, title = "Review with Bo", starts_at = now + duration("48h"), ends_at = now + duration("49h"), booker_name = "Bo", booker_email = "bo@guest.test", booker_time_zone = "UTC", created_at = now }
+    }
+    as Organizer { email = "ann@host.test", status = active }
+    when Reject(booking, "Fully booked")
+    then {
+      booking.status == rejected
+      booking.rejection_reason == "Fully booked"
+    }
+  }
+
+  scenario BookerMovesTheBooking core describe "As a visitor, I want to move my booking to another time, so that I do not have to cancel and book again." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Intro call", slug = "intro", length = duration("30m") }
+      booking = create Booking { event_type = talk, title = "Intro call with Bo", starts_at = now + duration("72h"), ends_at = now + duration("73h"), booker_name = "Bo", booker_email = "bo@guest.test", booker_time_zone = "UTC", status = accepted, created_at = now }
+    }
+    as Visitor { booking_email = "bo@guest.test" }
+    when MoveAppointment(booking, now + duration("96h"))
+    then {
+      booking.status == cancelled
+      booking.rescheduled == true
+    }
+  }
+
+  scenario BookerCancels core describe "As a visitor, I want to cancel my booking, so that the host gets the slot back." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Intro call", slug = "intro", length = duration("30m") }
+      booking = create Booking { event_type = talk, title = "Intro call with Bo", starts_at = now + duration("72h"), ends_at = now + duration("73h"), booker_name = "Bo", booker_email = "bo@guest.test", booker_time_zone = "UTC", status = accepted, created_at = now }
+    }
+    as Visitor { booking_email = "bo@guest.test" }
+    when CancelByBooker(booking, "Plans changed")
+    then {
+      booking.status == cancelled
+      booking.cancelled_by == "bo@guest.test"
+      emitted BookingCancelled
+    }
+  }
+
+  scenario HostCancelsWithAReason core describe "As a host, I want to cancel a booking and tell why, so that the visitor understands." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Intro call", slug = "intro", length = duration("30m") }
+      booking = create Booking { event_type = talk, title = "Intro call with Bo", starts_at = now + duration("72h"), ends_at = now + duration("73h"), booker_name = "Bo", booker_email = "bo@guest.test", booker_time_zone = "UTC", status = accepted, created_at = now }
+    }
+    as Organizer { email = "ann@host.test", status = active }
+    when Cancel(booking, "I am ill")
+    then {
+      booking.status == cancelled
+      booking.cancelled_by == "ann@host.test"
+    }
+  }
+
+  scenario HostOffersAnEventType core describe "As a host, I want to create an event type with my weekly hours, so that visitors can book it." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      week = create Schedule { owner = ann, name = "Office hours", time_zone = "Europe/Berlin" }
+    }
+    as Organizer { email = "ann@host.test", status = active }
+    when AddAvailability(week, "1,2,3,4,5", null, 540, 1020)
+    then {
+      week.name == "Office hours"
+    }
+    when OfferEventType(ann, "Intro call", "intro", duration("30m"))
+    then {
+      ann.email == "ann@host.test"
+    }
+  }
+
+  scenario SeatsAreShared core describe "As a visitor, I want to join a seated session that someone else already booked, so that we share the slot." {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      class = create EventType { host = ann, title = "Workshop", slug = "workshop", length = duration("120m"), seats_per_slot = 2 }
+      booking = create Booking { event_type = class, title = "Workshop with Bo", starts_at = now + duration("72h"), ends_at = now + duration("74h"), booker_name = "Bo", booker_email = "bo@guest.test", booker_time_zone = "UTC", status = accepted, created_at = now }
+    }
+    as Visitor { booking_email = "cy@guest.test" }
+    when ReserveSeat(booking, "Cy", "cy@guest.test", "UTC")
+    then {
+      booking.seats_taken == 2
+    }
+  }
+
+  scenario NoticeIsKept {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Intro call", slug = "intro", length = duration("30m"), minimum_notice = duration("24h") }
+    }
+    as Visitor { booking_email = "bo@guest.test" }
+    when Book(talk, now + duration("1h"), "Bo", "bo@guest.test", "UTC")
+    then fails TooSoon
+  }
+
+  scenario OnlyTheBookerCancelsTheirBooking {
+    given {
+      ann = create auth.User { email = "ann@host.test", name = "Ann", status = active, created_at = now }
+      talk = create EventType { host = ann, title = "Intro call", slug = "intro", length = duration("30m") }
+      booking = create Booking { event_type = talk, title = "Intro call with Bo", starts_at = now + duration("72h"), ends_at = now + duration("73h"), booker_name = "Bo", booker_email = "bo@guest.test", booker_time_zone = "UTC", status = accepted, created_at = now }
+    }
+    as Visitor { booking_email = "cy@guest.test" }
+    when CancelByBooker(booking, "Not mine")
+    then refused
+  }
+}

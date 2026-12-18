@@ -1,0 +1,649 @@
+// Team wiki: documents written as drafts, published into collections, nested under parent documents, with revision history, comments, public share links, archive and trash.
+module wiki {
+  export Collection, Document, Revision, Comment, Share
+  export Editor, PublicReader
+  export Collections, Documents, DocumentsIn, SearchDocuments, MyDrafts, CollectionRow, DocumentRow, RevisionRow, CommentRow, ShareRow
+  export CreateCollection, CreateDraft, EditDocument, PublishDocument, ArchiveDocument, TrashDocument, ShareDocument, AddComment
+  export DocumentPublished, CommentAdded
+
+  role Editor { actor.enabled }
+  role PublicReader
+
+  actor human Writer is auth.User roles Editor, auth.Member
+  actor human Reader is auth.User roles auth.Member
+  actor human Viewer roles PublicReader
+
+  // L1 Domain
+  entity Collection core {
+    name: String unique
+    description: Text?
+    private: Bool default false describe "A private collection is visible to its members only"
+    sharing: Bool default true describe "Whether its documents may be shared with a public link"
+    created_by: auth.User
+    created_at: DateTime
+
+    policy read { actor.is(auth.Admin) || actor.is(Editor) || (actor.is(auth.Member) && !private) }
+    policy create, update, delete { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  enum DocumentStatus {
+    draft
+    published
+    archived
+    trashed
+  }
+
+  entity Document core {
+    title: String
+    text: Text
+    collection: Collection?
+    parent: Document? describe "The document this one is nested under in the collection's tree"
+    author: auth.User
+    is_template: Bool default false
+    status: DocumentStatus state default draft
+    created_at: DateTime
+    updated_at: DateTime
+    published_at: DateTime?
+    archived_at: DateTime?
+    trashed_at: DateTime?
+
+    invariant "not its own parent" { !has(parent) || parent != this }
+
+    policy read { actor.is(auth.Admin) || actor.is(Editor) || (actor.is(auth.Member) && status == published && (!has(collection) || !collection.private)) }
+    policy create, update, delete { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  entity Revision supporting {
+    document: Document
+    heading: String
+    body: Text
+    author: auth.User
+    created_at: DateTime
+
+    policy read { actor.is(auth.Admin) || actor.is(Editor) || actor.is(auth.Member) }
+    policy create { actor.is(auth.Admin) || actor.is(Editor) }
+    policy update, delete { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  enum CommentStatus {
+    open
+    resolved
+  }
+
+  entity Comment supporting {
+    document: Document
+    parent: Comment? describe "The comment this one replies to"
+    body: Text
+    author: auth.User
+    status: CommentStatus state default open
+    created_at: DateTime
+    resolved_at: DateTime?
+
+    policy read, create { actor.is(auth.Admin) || actor.is(Editor) || actor.is(auth.Member) }
+    policy update, delete { actor.is(auth.Admin) || actor.is(Editor) || actor.is(auth.Member) }
+  }
+
+  enum ShareStatus {
+    active
+    revoked
+  }
+
+  entity Share supporting {
+    document: Document
+    created_by: auth.User
+    url_id: String? unique describe "The readable part of the public address"
+    include_children: Bool default false
+    expires_at: DateTime?
+    views: Int default 0
+    last_viewed_at: DateTime?
+    status: ShareStatus state default active
+    created_at: DateTime
+
+    policy read, update { actor.is(auth.Admin) || actor.is(Editor) || actor.is(PublicReader) }
+    policy create, delete { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  // L2 Behavior
+  event DocumentPublished {
+    document: Document
+  }
+
+  event CommentAdded {
+    comment: Comment
+  }
+
+  action CreateCollection core {
+    input {
+      name: String
+      description: Text?
+      private: Bool
+      created_by: auth.User
+    }
+    requires { created_by.email == actor.email } else NotYou
+    effect {
+      create Collection { name = name, description = description, private = private, created_by = created_by, created_at = now }
+    }
+    errors NotYou
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action CreateDraft core {
+    input {
+      title: String
+      text: Text
+      author: auth.User
+      collection: Collection?
+      parent: Document?
+    }
+    requires { author.email == actor.email } else NotYou
+    effect {
+      create Document { title = title, text = text, collection = collection, parent = parent, author = author, status = draft, created_at = now, updated_at = now }
+    }
+    errors NotYou
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action EditDocument on Document core does "Saves the new content and keeps the previous state as a revision in the history" {
+    input {
+      editor: auth.User
+      new_title: String
+      new_text: Text
+    }
+    requires { editor.email == actor.email } else NotYou
+    requires { status != trashed } else InTrash
+    effect {
+      create Revision { document = this, heading = title, body = text, author = editor, created_at = now }
+      set title = new_title
+      set text = new_text
+      set updated_at = now
+    }
+    errors NotYou, InTrash
+    policy { actor.is(auth.Admin) || actor.is(Editor) && (status != draft || author.email == actor.email) }
+  }
+
+  action RestoreRevision on Revision {
+    input {
+      editor: auth.User
+    }
+    requires { editor.email == actor.email } else NotYou
+    effect {
+      update document {
+        set title = heading
+        set text = body
+        set updated_at = now
+      }
+    }
+    errors NotYou
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action PublishDocument on Document core {
+    requires { has(collection) } else NoCollection
+    effect {
+      set published_at = now
+      emit DocumentPublished { document = this }
+    }
+    errors NoCollection
+    policy { actor.is(auth.Admin) || actor.is(Editor) && author.email == actor.email }
+  }
+
+  action ArchiveDocument on Document core {
+    effect {
+      set archived_at = now
+    }
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action UnarchiveDocument on Document {
+    effect {
+      set archived_at = null
+    }
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action TrashDocument on Document core {
+    effect {
+      set trashed_at = now
+    }
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action RecoverDocument on Document {
+    effect {
+      set trashed_at = null
+    }
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action PurgeDocument on Document internal {
+    effect {
+      delete self
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine DocumentLifecycle on Document.status core {
+    transition draft -> published via PublishDocument
+    transition published -> archived via ArchiveDocument
+    transition archived -> published via UnarchiveDocument
+    transition draft, published, archived -> trashed via TrashDocument
+    transition trashed -> draft via RecoverDocument
+  }
+
+  job PurgeTrash every "0 3 * * *" run PurgeDocument where { status == trashed && trashed_at < now - duration("720h") }
+
+  action AddComment core {
+    input {
+      document: Document
+      body: Text
+      author: auth.User
+      parent: Comment?
+    }
+    requires { author.email == actor.email } else NotYou
+    requires { document.status == published } else NotPublished
+    effect {
+      create Comment as comment { document = document, body = body, author = author, parent = parent, created_at = now }
+      emit CommentAdded { comment = comment }
+    }
+    errors NotYou, NotPublished
+    policy { actor.is(auth.Admin) || actor.is(Editor) || actor.is(auth.Member) }
+  }
+
+  action ResolveComment on Comment {
+    effect {
+      set resolved_at = now
+    }
+    policy { actor.is(auth.Admin) || actor.is(Editor) || actor.is(auth.Member) && author.email == actor.email }
+  }
+
+  machine CommentThread on Comment.status {
+    transition open -> resolved via ResolveComment
+  }
+
+  action ShareDocument on Document core does "Opens a public address for the document, and for its nested documents when asked" {
+    input {
+      created_by: auth.User
+      include_children: Bool
+      expires_at: DateTime?
+    }
+    requires { created_by.email == actor.email } else NotYou
+    requires { status == published } else NotPublished
+    requires { !has(collection) || collection.sharing } else SharingOff
+    effect {
+      create Share { document = this, created_by = created_by, include_children = include_children, expires_at = expires_at, created_at = now }
+    }
+    errors NotYou, NotPublished, SharingOff
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  action RevokeShare on Share core {
+    policy { actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  machine ShareLifecycle on Share.status {
+    transition active -> revoked via RevokeShare
+  }
+
+  action ViewShared on Share core does "Counts a visit of the public address" {
+    requires { status == active } else Revoked
+    requires { !has(expires_at) || expires_at > now } else Expired
+    effect {
+      set views = views + 1
+      set last_viewed_at = now
+    }
+    errors Revoked, Expired
+    policy { actor.is(PublicReader) || actor.is(auth.Admin) || actor.is(Editor) }
+  }
+
+  // L3 Application
+  query Collections from Collection {
+    sort name asc
+  }
+
+  query Documents from Document {
+    where { status == published }
+    sort updated_at desc
+    paginate 50
+  }
+
+  query DocumentsIn from Document {
+    input {
+      of: Collection
+    }
+    where { status == published && collection == of }
+    sort title asc
+  }
+
+  query SearchDocuments from Document {
+    input {
+      term: String
+    }
+    where { status == published && (title.contains(term) || text.contains(term)) }
+    sort updated_at desc
+    paginate 50
+  }
+
+  query MyDrafts from Document {
+    where { status == draft && author.email == actor.email }
+    sort updated_at desc
+  }
+
+  query TrashedDocuments from Document {
+    where { status == trashed }
+    sort trashed_at desc
+  }
+
+  query RevisionsOf from Revision {
+    input {
+      of: Document
+    }
+    where { document == of }
+    sort created_at desc
+  }
+
+  query CommentsOf from Comment {
+    input {
+      of: Document
+    }
+    where { document == of }
+    sort created_at asc
+  }
+
+  query SharesOf from Share {
+    input {
+      of: Document
+    }
+    where { document == of }
+    sort created_at desc
+  }
+
+  projection CollectionRow from Collection {
+    name
+    description
+    private
+    sharing
+  }
+
+  projection DocumentRow from Document {
+    title
+    text
+    status
+    collection_name = collection.name
+    parent_title = parent.title
+    author_name = author.name
+    updated_at
+    published_at
+  }
+
+  projection RevisionRow from Revision {
+    heading
+    author_name = author.name
+    created_at
+  }
+
+  projection CommentRow from Comment {
+    body
+    author_name = author.name
+    status
+    created_at
+  }
+
+  projection ShareRow from Share {
+    url_id
+    include_children
+    expires_at
+    views
+    status
+  }
+
+  usecase WriteAndPublish (title: String, text: Text, collection: Collection, author: auth.User) by Editor {
+    step CreateDraft(title, text, author, collection)
+    step "the author reads the draft through and publishes it"
+  }
+
+  // L5 Experience
+  page Home route "/wiki/home" {
+    list Documents as DocumentRow { title, collection_name, author_name, updated_at }
+  }
+
+  page CollectionList route "/wiki/collections" {
+    list Collections as CollectionRow { name, description, private, sharing }
+    form CreateCollection
+  }
+
+  page CollectionDetail route "/wiki/collections/{of}" {
+    list DocumentsIn as DocumentRow { title, parent_title, author_name, updated_at } actions TrashDocument
+    form CreateDraft
+  }
+
+  page DocumentDetail route "/wiki/documents/{id}" {
+    detail DocumentRow actions PublishDocument, ArchiveDocument, TrashDocument, UnarchiveDocument, RecoverDocument
+    list CommentsOf as CommentRow { body, author_name, status, created_at } actions ResolveComment
+    list SharesOf as ShareRow { url_id, include_children, expires_at, views, status } actions RevokeShare
+    form EditDocument
+    form AddComment
+    form ShareDocument
+  }
+
+  page History route "/wiki/documents/{of}/history" {
+    list RevisionsOf as RevisionRow { heading, author_name, created_at } actions RestoreRevision
+  }
+
+  page Drafts route "/wiki/drafts" {
+    list MyDrafts as DocumentRow { title, collection_name, updated_at } actions PublishDocument, TrashDocument
+    form CreateDraft
+  }
+
+  page Search route "/wiki/search" {
+    list SearchDocuments as DocumentRow { title, collection_name, author_name, updated_at }
+  }
+
+  page Trash route "/wiki/trash" {
+    list TrashedDocuments as DocumentRow { title, collection_name, updated_at } actions RecoverDocument
+  }
+
+  navigation Knowledge {
+    "Home" icon "home" -> Home
+    "Collections" icon "folder" -> CollectionList
+    "Drafts" icon "edit" -> Drafts
+    "Search" icon "search" -> Search
+    "Trash" icon "trash" -> Trash
+  }
+
+  flow WriteFlow for WriteAndPublish { Drafts -> DocumentDetail }
+
+  layout WikiShell {
+    area top as banner
+    area menu as navigation {
+      navigation Knowledge
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show History in panel
+    place Home {
+      list span 12
+    }
+    place CollectionList {
+      list span 12
+      form in dialog
+    }
+    place CollectionDetail {
+      list span 12
+      form in dialog
+    }
+    place DocumentDetail {
+      detail span 8
+      list span 12
+      list span 12
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place History {
+      list span 12
+    }
+    place Drafts {
+      list span 12
+      form in dialog
+    }
+    place Search {
+      list span 12
+    }
+    place Trash {
+      list span 12
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario WriteAndPublishADocument core describe "As an editor, I want to write a draft and publish it into a collection, so that the team can read it." {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      handbook = create Collection { name = "Handbook", created_by = ann, created_at = now }
+      draft = create Document { title = "Onboarding", text = "Welcome", collection = handbook, author = ann, created_at = now, updated_at = now }
+    }
+    as Writer { email = "ann@team.test", status = active }
+    when PublishDocument(draft)
+    then {
+      draft.status == published
+      has(draft.published_at)
+      emitted DocumentPublished
+    }
+  }
+
+  scenario EditKeepsTheHistory core describe "As an editor, I want every edit to keep the previous text, so that I can go back to an earlier revision." {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      doc = create Document { title = "Policy", text = "Version one", author = ann, status = published, created_at = now, updated_at = now }
+      old = create Revision { document = doc, heading = "Policy", body = "Version zero", author = ann, created_at = now }
+    }
+    as Writer { email = "ann@team.test", status = active }
+    when EditDocument(doc, ann, "Policy v2", "Version two")
+    then {
+      doc.text == "Version two"
+    }
+    when RestoreRevision(old, ann)
+    then {
+      old.document.text == "Version zero"
+    }
+  }
+
+  scenario RetireAndRecoverADocument core describe "As an editor, I want to archive outdated documents and trash unwanted ones, so that the collection stays current and mistakes can be undone." {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      doc = create Document { title = "Old plan", text = "Ancient", author = ann, status = published, created_at = now, updated_at = now }
+    }
+    as Writer { email = "ann@team.test", status = active }
+    when ArchiveDocument(doc)
+    then {
+      doc.status == archived
+    }
+    when UnarchiveDocument(doc)
+    then {
+      doc.status == published
+    }
+    when TrashDocument(doc)
+    then {
+      doc.status == trashed
+      has(doc.trashed_at)
+    }
+    when RecoverDocument(doc)
+    then {
+      doc.status == draft
+    }
+  }
+
+  scenario ShareAPublishedDocument core describe "As an editor, I want to share a document with a public link, so that people outside the team can read it until I revoke it." {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      docs = create Collection { name = "Docs", created_by = ann, created_at = now }
+      doc = create Document { title = "Roadmap", text = "Plans", collection = docs, author = ann, status = published, created_at = now, updated_at = now }
+      link = create Share { document = doc, created_by = ann, url_id = "roadmap", created_at = now }
+    }
+    as Writer { email = "ann@team.test", status = active }
+    when ShareDocument(doc, ann, true, null)
+    then {
+      doc.status == published
+    }
+    as Viewer { }
+    when ViewShared(link)
+    then {
+      link.views == 1
+    }
+    as Writer { email = "ann@team.test", status = active }
+    when RevokeShare(link)
+    then {
+      link.status == revoked
+    }
+  }
+
+  scenario DiscussADocument core describe "As a reader, I want to comment on a published document and mark a thread resolved, so that questions are answered in place." {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      bo = create auth.User { email = "bo@team.test", name = "Bo", status = active, created_at = now }
+      doc = create Document { title = "Guide", text = "Steps", author = ann, status = published, created_at = now, updated_at = now }
+      question = create Comment { document = doc, body = "Is step 2 current?", author = bo, created_at = now }
+    }
+    as Reader { email = "bo@team.test", status = active }
+    when AddComment(doc, "Also step 3?", bo, null)
+    then {
+      emitted CommentAdded
+    }
+    when ResolveComment(question)
+    then {
+      question.status == resolved
+    }
+  }
+
+  scenario DraftsCannotBePublishedWithoutACollection {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      draft = create Document { title = "Loose", text = "Notes", author = ann, created_at = now, updated_at = now }
+    }
+    as Writer { email = "ann@team.test", status = active }
+    when PublishDocument(draft)
+    then fails NoCollection
+  }
+
+  scenario CollectionsCanForbidSharing {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      internal = create Collection { name = "Internal", sharing = false, created_by = ann, created_at = now }
+      doc = create Document { title = "Secrets", text = "Shh", collection = internal, author = ann, status = published, created_at = now, updated_at = now }
+    }
+    as Writer { email = "ann@team.test", status = active }
+    when ShareDocument(doc, ann, false, null)
+    then fails SharingOff
+  }
+
+  scenario OnlyTheAuthorEditsADraft {
+    given {
+      ann = create auth.User { email = "ann@team.test", name = "Ann", status = active, created_at = now }
+      cy = create auth.User { email = "cy@team.test", name = "Cy", status = active, created_at = now }
+      draft = create Document { title = "Wip", text = "Notes", author = ann, created_at = now, updated_at = now }
+    }
+    as Writer { email = "cy@team.test", status = active }
+    when EditDocument(draft, cy, "Taken", "Over")
+    then refused
+  }
+}

@@ -1,0 +1,756 @@
+// Invoicing: clients, quotes they approve in a portal and that turn into invoices, invoices that are sent, paid in part or in full by hand or online, reminded when overdue or cancelled, and payments with their refunds.
+module invoicing {
+  export Client, Line, Invoice, Quote, Payment, Biller, Customer
+  export InvoiceSent, PaymentReceived, QuoteApproved
+  export Invoices, InvoicesOf, Overdue, Quotes, Payments, InvoiceRow, QuoteRow, PaymentRow, ClientRow
+  export DraftInvoice, AddLine, SendInvoice, RecordPayment, MarkPaid, ApproveQuote, ConvertQuote
+
+  role Biller { actor.enabled }
+  role Customer { actor.enabled }
+
+  actor human Bookkeeper is auth.User roles Biller
+  actor human ClientContact is auth.User roles Customer describe "A contact person of a client, signed in to the client portal" {
+    client: Client
+  }
+  actor thirdparty Gateway
+
+  // L1 Domain
+  entity Client core {
+    number: String unique
+    name: String
+    vat_number: String?
+    email: String?
+    address: Text?
+    country: String?
+    currency: String default "EUR"
+
+    policy read { actor.is(Biller) || actor.is(auth.Admin) || (actor.is(Customer) && this == actor.client) }
+    policy create, update { actor.is(Biller) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Line supporting {
+    description: Text
+    quantity: Decimal default 1
+    unit_price: Money
+    discount: Decimal default 0
+    tax_name: String?
+    tax_rate: Decimal default 0
+    net: Money = quantity * unit_price * (100 - discount) / 100
+    tax: Money = net * tax_rate / 100
+    total: Money = net + tax
+
+    invariant "discount is a percentage" { discount >= 0 && discount <= 100 }
+    invariant "tax rate never negative" { tax_rate >= 0 }
+
+    policy read, create, update, delete { actor.is(Biller) || actor.is(auth.Admin) }
+  }
+
+  enum InvoiceStatus {
+    draft
+    sent
+    cancelled
+  }
+
+  entity Invoice core {
+    number: String? unique
+    client: Client
+    lines: Line[] owned
+    status: InvoiceStatus state default draft
+    issued_at: DateTime
+    due_at: DateTime?
+    po_number: String?
+    public_notes: Text?
+    terms: Text?
+    amount: Money = sum(lines.map(l, l.total))
+    paid_to_date: Money default 0
+    balance: Money default 0
+    sent_at: DateTime?
+    reminders_sent: Int default 0
+    last_reminder_at: DateTime?
+    paid: Bool = status == sent && balance == 0
+    part_paid: Bool = status == sent && paid_to_date > 0 && balance > 0
+    overdue: Bool = status == sent && balance > 0 && has(due_at) && due_at < now
+
+    invariant "balance never negative" { balance >= 0 }
+    invariant "never paid beyond the amount" { paid_to_date <= amount }
+
+    policy read { actor.is(Biller) || actor.is(auth.Admin) || (actor.is(Customer) && status != draft && client == actor.client) }
+    policy create { actor.is(Biller) }
+    policy delete { actor.is(auth.Admin) && status == draft }
+  }
+
+  enum PaymentMethod {
+    bank_transfer
+    cash
+    card
+    online
+    other
+  }
+
+  entity Payment core {
+    invoice: Invoice
+    amount: Money
+    refunded: Money default 0
+    method: PaymentMethod
+    reference: String?
+    paid_at: DateTime
+    fully_refunded: Bool = refunded == amount
+
+    invariant "amount positive" { amount > 0 }
+    invariant "never refunded beyond the amount" { refunded >= 0 && refunded <= amount }
+
+    policy read { actor.is(Biller) || actor.is(auth.Admin) || (actor.is(Customer) && invoice.client == actor.client) }
+    policy create { actor.is(Biller) || actor.is(Gateway) }
+    policy update { actor.is(Biller) }
+    policy delete { false }
+  }
+
+  enum QuoteStatus {
+    draft
+    sent
+    approved
+    converted
+    rejected
+  }
+
+  entity Quote core {
+    number: String? unique
+    client: Client
+    lines: Line[] owned
+    status: QuoteStatus state default draft
+    issued_at: DateTime
+    valid_until: DateTime?
+    public_notes: Text?
+    terms: Text?
+    amount: Money = sum(lines.map(l, l.total))
+    approved_at: DateTime?
+    invoice: Invoice?
+    expired: Bool = status == sent && has(valid_until) && valid_until < now
+
+    policy read { actor.is(Biller) || actor.is(auth.Admin) || (actor.is(Customer) && status != draft && client == actor.client) }
+    policy create { actor.is(Biller) }
+    policy delete { actor.is(auth.Admin) && status == draft }
+  }
+
+  // L2 Behavior
+  event InvoiceSent {
+    invoice: Invoice
+  }
+
+  event PaymentReceived {
+    invoice: Invoice
+    payment: Payment
+  }
+
+  event QuoteApproved {
+    quote: Quote
+  }
+
+  action AddClient {
+    input {
+      number: String
+      name: String
+      vat_number: String?
+    }
+    effect {
+      create Client { number = number, name = name, vat_number = vat_number }
+    }
+    policy { actor.is(Biller) || actor.is(auth.Admin) }
+  }
+
+  action DraftInvoice on Client core {
+    input {
+      issued_at: DateTime
+      due_at: DateTime?
+      po_number: String?
+    }
+    effect {
+      create Invoice { client = this, issued_at = issued_at, due_at = due_at, po_number = po_number }
+    }
+    policy { actor.is(Biller) }
+  }
+
+  action AddLine on Invoice core {
+    input {
+      description: Text
+      quantity: Decimal
+      unit_price: Money
+      tax_rate: Decimal
+    }
+    requires { status == draft } else Locked
+    effect {
+      create Line as line { description = description, quantity = quantity, unit_price = unit_price, tax_rate = tax_rate }
+      set lines = lines + [line]
+    }
+    errors Locked
+    policy { actor.is(Biller) }
+  }
+
+  action SendInvoice on Invoice core does "Gives the invoice the next number of the counter when it has none" {
+    requires { lines.size() > 0 } else EmptyInvoice
+    effect {
+      set sent_at = now
+      set balance = amount
+      emit InvoiceSent { invoice = this }
+    }
+    errors EmptyInvoice
+    policy { actor.is(Biller) }
+  }
+
+  action RecordPayment on Invoice core {
+    input {
+      received: Money
+      method: PaymentMethod
+      reference: String?
+    }
+    requires { status == sent } else NotSent
+    requires { received > 0 } else NoAmount
+    requires { received <= balance } else Overpayment
+    effect {
+      create Payment as payment { invoice = this, amount = received, method = method, reference = reference, paid_at = now }
+      set paid_to_date = paid_to_date + received
+      set balance = balance - received
+      emit PaymentReceived { invoice = this, payment = payment }
+    }
+    errors NotSent, NoAmount, Overpayment
+    policy { actor.is(Biller) }
+  }
+
+  action MarkPaid on Invoice core {
+    requires { status == sent } else NotSent
+    requires { balance > 0 } else NothingDue
+    effect {
+      create Payment as payment { invoice = this, amount = balance, method = other, paid_at = now }
+      set paid_to_date = amount
+      set balance = 0
+      emit PaymentReceived { invoice = this, payment = payment }
+    }
+    errors NotSent, NothingDue
+    policy { actor.is(Biller) }
+  }
+
+  action ConfirmOnlinePayment on Invoice {
+    input {
+      received: Money
+      reference: String
+    }
+    requires { status == sent } else NotSent
+    requires { received > 0 && received <= balance } else Overpayment
+    effect {
+      create Payment as payment { invoice = this, amount = received, method = online, reference = reference, paid_at = now }
+      set paid_to_date = paid_to_date + received
+      set balance = balance - received
+      emit PaymentReceived { invoice = this, payment = payment }
+    }
+    errors NotSent, Overpayment
+    policy { actor.is(Gateway) }
+  }
+
+  action Remind on Invoice {
+    requires { overdue } else NotOverdue
+    effect {
+      set reminders_sent = reminders_sent + 1
+      set last_reminder_at = now
+    }
+    errors NotOverdue
+    policy { actor.is(Biller) }
+  }
+
+  action CancelInvoice on Invoice {
+    requires { balance > 0 } else NothingDue
+    effect {
+      set balance = 0
+    }
+    errors NothingDue
+    policy { actor.is(Biller) }
+  }
+
+  machine InvoiceFlow on Invoice.status core {
+    transition draft -> sent via SendInvoice
+    transition sent -> cancelled via CancelInvoice
+  }
+
+  action RefundPayment on Payment {
+    input {
+      refund: Money
+    }
+    requires { refund > 0 && refund <= amount - refunded } else ExceedsPayment
+    requires { invoice.status == sent } else InvoiceClosed
+    effect {
+      set refunded = refunded + refund
+      update invoice {
+        set balance = balance + refund
+        set paid_to_date = paid_to_date - refund
+      }
+    }
+    errors ExceedsPayment, InvoiceClosed
+    policy { actor.is(Biller) }
+  }
+
+  job SendReminders every "0 8 * * *" run Remind where { overdue && (!has(last_reminder_at) || last_reminder_at < now - duration("168h")) }
+
+  action DraftQuote on Client {
+    input {
+      issued_at: DateTime
+      valid_until: DateTime?
+    }
+    effect {
+      create Quote { client = this, issued_at = issued_at, valid_until = valid_until }
+    }
+    policy { actor.is(Biller) }
+  }
+
+  action AddQuoteLine on Quote {
+    input {
+      description: Text
+      quantity: Decimal
+      unit_price: Money
+      tax_rate: Decimal
+    }
+    requires { status == draft } else Locked
+    effect {
+      create Line as line { description = description, quantity = quantity, unit_price = unit_price, tax_rate = tax_rate }
+      set lines = lines + [line]
+    }
+    errors Locked
+    policy { actor.is(Biller) }
+  }
+
+  action SendQuote on Quote core {
+    requires { lines.size() > 0 } else EmptyQuote
+    errors EmptyQuote
+    policy { actor.is(Biller) }
+  }
+
+  action ApproveQuote on Quote core {
+    requires { !expired } else Expired
+    effect {
+      set approved_at = now
+      emit QuoteApproved { quote = this }
+    }
+    errors Expired
+    policy { actor.is(Biller) || (actor.is(Customer) && client == actor.client && status == sent) }
+  }
+
+  action RejectQuote on Quote {
+    policy { actor.is(Biller) || (actor.is(Customer) && client == actor.client) }
+  }
+
+  action ConvertQuote on Quote core {
+    requires { !expired } else Expired
+    effect {
+      create Invoice as created { client = client, issued_at = now, public_notes = public_notes, terms = terms }
+      for line in lines {
+        create Line as copy { description = line.description, quantity = line.quantity, unit_price = line.unit_price, discount = line.discount, tax_name = line.tax_name, tax_rate = line.tax_rate }
+        update created {
+          set lines = lines + [copy]
+        }
+      }
+      set invoice = created
+    }
+    errors Expired
+    policy { actor.is(Biller) }
+  }
+
+  machine QuoteFlow on Quote.status core {
+    transition draft -> sent via SendQuote
+    transition draft, sent -> approved via ApproveQuote
+    transition sent -> rejected via RejectQuote
+    transition draft, sent, approved -> converted via ConvertQuote
+  }
+
+  // L3 Application
+  query Clients from Client {
+    sort name asc
+    paginate 50
+  }
+
+  query Invoices from Invoice {
+    sort issued_at desc
+    paginate 50
+  }
+
+  query InvoicesOf from Invoice {
+    input {
+      of: Client
+    }
+    where { client == of }
+    sort issued_at desc
+  }
+
+  query Overdue from Invoice {
+    where { overdue }
+    sort due_at asc
+  }
+
+  query Quotes from Quote {
+    sort issued_at desc
+    paginate 50
+  }
+
+  query Payments from Payment {
+    sort paid_at desc
+    paginate 50
+  }
+
+  query MyInvoices from Invoice {
+    where { client == actor.client && status != draft }
+    sort issued_at desc
+    policy { actor.is(Customer) }
+  }
+
+  query MyQuotes from Quote {
+    where { client == actor.client && status != draft }
+    sort issued_at desc
+    policy { actor.is(Customer) }
+  }
+
+  projection ClientRow from Client {
+    number
+    name
+    email
+    vat_number
+  }
+
+  projection InvoiceRow from Invoice {
+    number
+    status
+    issued_at
+    due_at
+    amount
+    balance
+    paid
+    overdue
+    client_name = client.name
+  }
+
+  projection QuoteRow from Quote {
+    number
+    status
+    issued_at
+    valid_until
+    amount
+    expired
+    client_name = client.name
+  }
+
+  projection PaymentRow from Payment {
+    paid_at
+    amount
+    refunded
+    method
+    reference
+    invoice_number = invoice.number
+    client_name = invoice.client.name
+  }
+
+  external PaymentGateway {
+    secret api_key: String describe "The API key of the payment gateway account"
+    op Charge (amount: Money, reference: String?) returns String errors Declined
+  }
+
+  usecase BillClient (invoice: Invoice) by Biller core {
+    step "add the work and goods delivered as lines"
+    step SendInvoice(invoice)
+  }
+
+  usecase InvoiceQuote (quote: Quote) by Biller core {
+    step ConvertQuote(quote)
+    step "check the copied lines and send the new invoice"
+  }
+
+  usecase PayOnline (invoice: Invoice) by Customer core {
+    step "choose a payment method in the client portal"
+    step PaymentGateway.Charge(invoice.balance, invoice.number)
+    await PaymentReceived
+    policy { actor.is(Customer) && invoice.client == actor.client }
+  }
+
+  // L4 Interfaces
+  interface rest InvoicingApi {
+    auth bearer
+    GET "/api/invoicing/clients" -> Clients as ClientRow
+    GET "/api/invoicing/invoices" -> Invoices as InvoiceRow
+    POST "/api/invoicing/invoices/{id}/send" -> SendInvoice
+    POST "/api/invoicing/invoices/{id}/payments" -> RecordPayment
+  }
+
+  interface webhook GatewayEvents from PaymentGateway {
+    POST "/webhooks/invoicing/payments" -> ConfirmOnlinePayment
+  }
+
+  // L5 Experience
+  page ClientList route "/invoicing/clients" {
+    list Clients as ClientRow { number, name, email }
+    form AddClient
+  }
+
+  page ClientDetail route "/invoicing/clients/{of}" {
+    detail ClientRow
+    list InvoicesOf as InvoiceRow { number, status, issued_at, amount, balance } actions SendInvoice, MarkPaid
+    form DraftInvoice
+    form DraftQuote
+  }
+
+  page InvoiceList route "/invoicing/invoices" {
+    list Invoices as InvoiceRow { number, client_name, status, issued_at, due_at, amount, balance } actions SendInvoice, MarkPaid, Remind
+    list Overdue as InvoiceRow { number, client_name, balance, due_at } actions Remind
+  }
+
+  page InvoiceDetail route "/invoicing/invoices/{id}" {
+    detail InvoiceRow actions SendInvoice, MarkPaid, Remind, CancelInvoice
+    form AddLine
+    form RecordPayment
+  }
+
+  page PaymentList route "/invoicing/payments" {
+    list Payments as PaymentRow
+    form RefundPayment
+  }
+
+  page QuoteList route "/invoicing/quotes" {
+    list Quotes as QuoteRow { number, client_name, status, issued_at, valid_until, amount } actions SendQuote, ConvertQuote
+  }
+
+  page QuoteDetail route "/invoicing/quotes/{id}" {
+    detail QuoteRow actions SendQuote, ApproveQuote, RejectQuote, ConvertQuote
+    form AddQuoteLine
+  }
+
+  page Portal route "/invoicing/client" {
+    list MyInvoices as InvoiceRow { number, issued_at, due_at, amount, balance, paid }
+    list MyQuotes as QuoteRow { number, issued_at, valid_until, amount, status } actions ApproveQuote, RejectQuote
+    form PayOnline
+  }
+
+  navigation Billing {
+    "Clients" icon "users" -> ClientList
+    "Invoices" icon "file-text" -> InvoiceList
+    "Payments" icon "credit-card" -> PaymentList
+    "Quotes" icon "file-pen" -> QuoteList
+  }
+
+  navigation ClientPortal {
+    "My invoices and quotes" icon "file-text" -> Portal
+  }
+
+  flow BillFlow for BillClient { ClientDetail -> InvoiceDetail }
+  flow QuoteFlowPages for InvoiceQuote { QuoteList -> QuoteDetail -> InvoiceDetail }
+  flow PayFlow for PayOnline { Portal }
+
+  scenario BillAndCollect core describe "As a biller, I want to send an invoice and record what the client pays until nothing is due." {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      work = create Line { description = "Consulting", quantity = 10, unit_price = 100, tax_rate = 19 }
+      invoice = create Invoice { client = acme, issued_at = now, lines = [work] }
+    }
+    as Bookkeeper { status = active }
+    when BillClient(invoice)
+    then {
+      invoice.status == sent
+      invoice.balance == 1190
+      emitted InvoiceSent { invoice = invoice }
+    }
+    when RecordPayment(invoice, 190, bank_transfer)
+    then {
+      invoice.part_paid
+      invoice.balance == 1000
+      emitted PaymentReceived
+    }
+    when MarkPaid(invoice)
+    then {
+      invoice.paid
+      invoice.paid_to_date == 1190
+    }
+  }
+
+  scenario QuoteTurnsIntoInvoice core describe "As a biller, I want a quote the client approved to become an invoice without typing it again." {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      work = create Line { description = "Website", unit_price = 2000 }
+      quote = create Quote { client = acme, issued_at = now, lines = [work] }
+    }
+    as Bookkeeper { status = active }
+    when SendQuote(quote)
+    then {
+      quote.status == sent
+    }
+    as ClientContact { client = acme, status = active }
+    when ApproveQuote(quote)
+    then {
+      quote.status == approved
+      emitted QuoteApproved { quote = quote }
+    }
+    as Bookkeeper { status = active }
+    when InvoiceQuote(quote)
+    then {
+      quote.status == converted
+      has(quote.invoice)
+    }
+  }
+
+  scenario ClientPaysOnline core describe "As a client contact, I want to pay an invoice online in the portal." {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      work = create Line { description = "Hosting", unit_price = 100 }
+      invoice = create Invoice { client = acme, issued_at = now, lines = [work], status = sent, balance = 100 }
+    }
+    when PayOnline(invoice)
+    then {
+      invoice.balance == 100
+    }
+    as Gateway
+    when ConfirmOnlinePayment(invoice, 100, "ch_1")
+    then {
+      invoice.paid
+      emitted PaymentReceived { invoice = invoice }
+    }
+  }
+
+  scenario RefundOpensBalanceAgain describe "As a biller, I want a refund to put the refunded amount back on the invoice." {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      work = create Line { description = "Hosting", unit_price = 100 }
+      invoice = create Invoice { client = acme, issued_at = now, lines = [work], status = sent, paid_to_date = 100 }
+      payment = create Payment { invoice = invoice, amount = 100, method = cash, paid_at = now }
+    }
+    as Bookkeeper { status = active }
+    when RefundPayment(payment, 40)
+    then {
+      payment.refunded == 40
+      payment.invoice.balance == 40
+      !payment.invoice.paid
+    }
+    when RefundPayment(payment, 80)
+    then fails ExceedsPayment
+  }
+
+  scenario EmptyInvoiceIsNotSent {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      invoice = create Invoice { client = acme, issued_at = now }
+    }
+    as Bookkeeper { status = active }
+    when SendInvoice(invoice)
+    then fails EmptyInvoice
+  }
+
+  scenario NoPaymentBeyondTheBalance {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      invoice = create Invoice { client = acme, issued_at = now, status = sent, balance = 0 }
+    }
+    as Bookkeeper { status = active }
+    when RecordPayment(invoice, 10, cash)
+    then fails Overpayment
+  }
+
+  scenario PaidInvoiceIsNotCancelled {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      invoice = create Invoice { client = acme, issued_at = now, status = sent, balance = 0 }
+    }
+    as Bookkeeper { status = active }
+    when CancelInvoice(invoice)
+    then fails NothingDue
+  }
+
+  scenario ExpiredQuoteIsNotApproved {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      quote = create Quote { client = acme, issued_at = now, status = sent, valid_until = now - duration("48h") }
+    }
+    as ClientContact { client = acme, status = active }
+    when ApproveQuote(quote)
+    then fails Expired
+  }
+
+  scenario ContactCannotRecordPayments {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      invoice = create Invoice { client = acme, issued_at = now, status = sent, balance = 100 }
+    }
+    as ClientContact { client = acme, status = active }
+    when RecordPayment(invoice, 100, cash)
+    then refused
+  }
+
+  scenario OtherClientsQuoteIsRefused {
+    given {
+      acme = create Client { number = "C-1", name = "Acme" }
+      rival = create Client { number = "C-2", name = "Rival" }
+      quote = create Quote { client = acme, issued_at = now, status = sent }
+    }
+    as ClientContact { client = rival, status = active }
+    when ApproveQuote(quote)
+    then refused
+  }
+
+  layout InvoicingShell {
+    area top as banner
+    area menu as navigation {
+      navigation Billing
+      navigation ClientPortal
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show InvoiceDetail, QuoteDetail in panel
+    place ClientList {
+      list span 12
+      form in dialog
+    }
+    place ClientDetail {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place InvoiceList {
+      list span 12
+      list in side
+    }
+    place InvoiceDetail {
+      detail span 12
+      form in dialog
+      form in dialog
+    }
+    place PaymentList {
+      list span 12
+      form in dialog
+    }
+    place QuoteList {
+      list span 12
+    }
+    place QuoteDetail {
+      detail span 12
+      form in dialog
+    }
+    place Portal {
+      list span 12
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+}

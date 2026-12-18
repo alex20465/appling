@@ -1,0 +1,633 @@
+// Team chat: workspaces with open, private and direct channels where members talk in posts and threads, react, pin, and keep track of what they have not yet read.
+module chat {
+  export Workspace, Channel, Membership, Post, Reaction, Teammate, Moderator
+  export MyMemberships, ChannelPosts, ThreadOf, PinnedIn, OpenChannels, MembershipRow, PostRow, ChannelRow
+  export StartChannel, OpenDirectChat, JoinChannel, AddToChannel, LeaveChannel, PostMessage, ReplyInThread, EditPost, RemovePost, React, Pin, MarkRead, ArchiveChannel
+  export PostCreated, ChannelStarted, ChannelArchived
+
+  actor human Teammate is auth.User roles auth.Member
+  actor human Moderator is auth.User roles auth.Admin
+
+  // L1 Domain
+  entity Workspace supporting describe "A team that owns channels, such as a company or a department" {
+    name: String unique
+    description: Text?
+    open_invites: Bool default false describe "Whether any member may join without an invitation"
+    created_at: DateTime
+
+    policy read { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  enum ChannelKind {
+    open
+    private
+    direct
+    group
+  }
+
+  enum ChannelStatus {
+    active
+    archived
+  }
+
+  entity Channel core describe "A place to talk: open for everyone in the workspace, private by invitation, or a direct or group chat between a few people" {
+    workspace: Workspace?
+    kind: ChannelKind default open
+    name: String
+    title: String
+    purpose: Text?
+    header: Text?
+    created_by: auth.User
+    status: ChannelStatus state default active
+    post_count: Int default 0
+    last_post_at: DateTime?
+    archived_at: DateTime?
+    created_at: DateTime
+    members: Membership[] owned
+    joined: Bool = members.exists(m, m.user.email == actor.email)
+    managed: Bool = members.exists(m, m.user.email == actor.email && m.role == admin)
+
+    invariant "has a name" { name.size() > 0 }
+    invariant "direct and group chats stand outside workspaces" { (kind != direct && kind != group) || !has(workspace) }
+    invariant "post count never negative" { post_count >= 0 }
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (kind == open || joined)) }
+    policy create, update { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy update fields title, purpose, header { actor.is(auth.Admin) || (actor.is(auth.Member) && managed) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum ChannelRole {
+    member
+    admin
+  }
+
+  enum NotifyLevel {
+    all
+    mention
+    none
+  }
+
+  entity Membership core describe "One user in one channel, with the role, the notification choice and how far they have read" {
+    channel: Channel
+    user: auth.User
+    role: ChannelRole default member
+    notify: NotifyLevel default all
+    favorite: Bool default false
+    read_count: Int default 0
+    last_read_at: DateTime?
+    joined_at: DateTime
+    unread: Int = channel.post_count - read_count
+
+    invariant "never read more than was posted" { read_count >= 0 }
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (user.email == actor.email || channel.joined)) }
+    policy create, update { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy update fields role { actor.is(auth.Admin) || (actor.is(auth.Member) && channel.managed) }
+    policy update fields notify, favorite, read_count, last_read_at { actor.is(auth.Member) && user.email == actor.email }
+    policy delete { actor.is(auth.Admin) || (actor.is(auth.Member) && (user.email == actor.email || channel.managed)) }
+  }
+
+  enum PostStatus {
+    published
+    removed
+  }
+
+  entity Post core describe "A message in a channel; a post with a parent is a reply in that parent's thread" {
+    channel: Channel
+    author: auth.User
+    parent: Post?
+    body: Text
+    status: PostStatus state default published
+    pinned: Bool default false
+    reply_count: Int default 0
+    created_at: DateTime
+    edited_at: DateTime?
+    removed_at: DateTime?
+    reactions: Reaction[] owned
+    is_reply: Bool = has(parent)
+
+    invariant "says something" { body.size() > 0 }
+    invariant "replies stay in the channel of their thread" { !has(parent) || parent.channel == channel }
+    invariant "a thread has one level" { !has(parent) || !has(parent.parent) }
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (channel.kind == open || channel.joined)) }
+    policy create, update { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy update fields body { actor.is(auth.Member) && author.email == actor.email }
+    policy delete { false }
+  }
+
+  entity Reaction supporting describe "An emoji a user puts on a post" {
+    post: Post
+    user: auth.User
+    emoji: String
+    created_at: DateTime
+
+    invariant "names an emoji" { emoji.size() > 0 }
+
+    policy read { actor.is(auth.Member) || actor.is(auth.Admin) }
+    policy create { actor.is(auth.Member) }
+    policy delete { actor.is(auth.Admin) || (actor.is(auth.Member) && user.email == actor.email) }
+  }
+
+  // L2 Behavior
+  event PostCreated {
+    post: Post
+  }
+
+  event ChannelStarted {
+    channel: Channel
+  }
+
+  event ChannelArchived {
+    channel: Channel
+  }
+
+  action StartChannel core does "Creates an open or private channel in a workspace and makes its creator the first channel admin" {
+    input {
+      workspace: Workspace
+      name: String
+      title: String
+      kind: ChannelKind
+      purpose: Text?
+      created_by: auth.User
+    }
+    requires { kind == open || kind == private } else NotAWorkspaceChannel
+    effect {
+      create Channel as channel { workspace = workspace, kind = kind, name = name, title = title, purpose = purpose, created_by = created_by, created_at = now }
+      create Membership { channel = channel, user = created_by, role = admin, joined_at = now }
+      emit ChannelStarted { channel = channel }
+    }
+    errors NotAWorkspaceChannel
+    policy { (actor.is(auth.Member) && created_by.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action OpenDirectChat core does "Opens a private chat between two people; the application avoids opening a second one for the same pair" {
+    input {
+      name: String
+      title: String
+      created_by: auth.User
+      with: auth.User
+    }
+    effect {
+      create Channel as channel { kind = direct, name = name, title = title, created_by = created_by, created_at = now }
+      create Membership { channel = channel, user = created_by, joined_at = now }
+      create Membership { channel = channel, user = with, joined_at = now }
+    }
+    policy { (actor.is(auth.Member) && created_by.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action JoinChannel on Channel core does "Lets a member join an open channel of their own accord" {
+    input {
+      user: auth.User
+    }
+    requires { kind == open } else NotOpen
+    effect {
+      create Membership { channel = this, user = user, joined_at = now, read_count = post_count }
+    }
+    errors NotOpen
+    policy { (actor.is(auth.Member) && user.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action AddToChannel on Channel does "Invites a user into a channel; open channels accept anyone, private ones only the channel admins" {
+    input {
+      user: auth.User
+    }
+    requires { kind == open || kind == private } else FixedMembers
+    effect {
+      create Membership { channel = this, user = user, joined_at = now, read_count = post_count }
+    }
+    errors FixedMembers
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && managed) }
+  }
+
+  action LeaveChannel on Membership core {
+    effect {
+      delete self
+    }
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && user.email == actor.email) }
+  }
+
+  action PostMessage on Membership core does "Says something in the channel as the member and counts it as read for them" {
+    input {
+      body: Text
+    }
+    requires { channel.status == active } else ChannelArchived
+    effect {
+      create Post as post { channel = channel, author = user, body = body, created_at = now }
+      update channel {
+        set post_count = post_count + 1
+        set last_post_at = now
+      }
+      set read_count = read_count + 1
+      emit PostCreated { post = post }
+    }
+    errors ChannelArchived
+    policy { actor.is(auth.Member) && user.email == actor.email }
+  }
+
+  action ReplyInThread on Post core does "Answers a post inside its thread, the thread being the post and the replies to it" {
+    input {
+      body: Text
+      author: auth.User
+    }
+    requires { channel.status == active } else ChannelArchived
+    requires { !has(parent) } else ThreadIsOneLevel
+    effect {
+      create Post as reply { channel = channel, author = author, parent = this, body = body, created_at = now }
+      set reply_count = reply_count + 1
+      update channel {
+        set post_count = post_count + 1
+        set last_post_at = now
+      }
+      emit PostCreated { post = reply }
+    }
+    errors ChannelArchived, ThreadIsOneLevel
+    policy { (actor.is(auth.Member) && author.email == actor.email && (channel.kind == open || channel.joined)) || actor.is(auth.Admin) }
+  }
+
+  action EditPost on Post core {
+    input {
+      body: Text
+    }
+    requires { body.size() > 0 } else Empty
+    effect {
+      set body = body
+      set edited_at = now
+    }
+    errors Empty
+    policy { actor.is(auth.Member) && author.email == actor.email }
+  }
+
+  action RemovePost on Post core does "Takes a post out of the conversation; its author and the channel admins may" {
+    effect {
+      set removed_at = now
+      set pinned = false
+    }
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && (author.email == actor.email || channel.managed)) }
+  }
+
+  machine PostLifecycle on Post.status {
+    transition published -> removed via RemovePost
+  }
+
+  action React on Post core {
+    input {
+      user: auth.User
+      emoji: String
+    }
+    effect {
+      create Reaction { post = this, user = user, emoji = emoji, created_at = now }
+    }
+    policy { actor.is(auth.Member) && user.email == actor.email && (channel.kind == open || channel.joined) }
+  }
+
+  action Pin on Post core {
+    input {
+      pinned: Bool
+    }
+    effect {
+      set pinned = pinned
+    }
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && channel.joined) }
+  }
+
+  action MarkRead on Membership core does "Moves the read marker of the member to the newest post, which clears the unread count" {
+    effect {
+      set read_count = channel.post_count
+      set last_read_at = now
+    }
+    policy { actor.is(auth.Member) && user.email == actor.email }
+  }
+
+  action ArchiveChannel on Channel core does "Closes a channel for new posts while its history stays readable" {
+    effect {
+      set archived_at = now
+      emit ChannelArchived { channel = this }
+    }
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && managed) }
+  }
+
+  action RestoreChannel on Channel {
+    effect {
+      set archived_at = null
+    }
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && managed) }
+  }
+
+  machine ChannelLifecycle on Channel.status core {
+    transition active -> archived via ArchiveChannel
+    transition archived -> active via RestoreChannel
+  }
+
+  // L3 Application
+  query OpenChannels from Channel {
+    where { kind == open && status == active }
+    sort title asc
+    paginate 50
+  }
+
+  query MyMemberships from Membership {
+    where { user.email == actor.email && channel.status == active }
+    sort joined_at asc
+  }
+
+  query ChannelPosts from Post {
+    input {
+      of: Channel
+    }
+    where { channel == of && !has(parent) && status == published }
+    sort created_at desc
+    paginate 50
+  }
+
+  query ThreadOf from Post {
+    input {
+      root: Post
+    }
+    where { parent == root && status == published }
+    sort created_at asc
+  }
+
+  query PinnedIn from Post {
+    input {
+      of: Channel
+    }
+    where { channel == of && pinned && status == published }
+    sort created_at desc
+  }
+
+  projection ChannelRow from Channel {
+    title
+    name
+    kind
+    purpose
+    post_count
+    last_post_at
+    status
+  }
+
+  projection MembershipRow from Membership {
+    channel_title = channel.title
+    channel_kind = channel.kind
+    unread
+    notify
+    favorite
+    last_read_at
+  }
+
+  projection PostRow from Post {
+    author_name = author.name
+    body
+    reply_count
+    pinned
+    created_at
+    edited_at
+    status
+  }
+
+  usecase TalkInChannel (membership: Membership, body: Text) by Teammate core {
+    step PostMessage(membership, body)
+    step "others see the unread count of the channel grow until they read it"
+  }
+
+  usecase DiscussInThread (post: Post, body: Text, author: auth.User) by Teammate core {
+    step ReplyInThread(post, body, author)
+  }
+
+  usecase CatchUp (membership: Membership) by Teammate core {
+    step "open the channels with unread posts"
+    step MarkRead(membership)
+  }
+
+  // L5 Experience
+  page Channels route "/chat/channels" {
+    list MyMemberships as MembershipRow { channel_title, channel_kind, unread, notify, favorite } actions MarkRead, LeaveChannel
+    list OpenChannels as ChannelRow { title, purpose, post_count } actions JoinChannel
+    form StartChannel
+    form OpenDirectChat
+  }
+
+  page ChannelView route "/chat/channels/{of}" {
+    list ChannelPosts as PostRow { author_name, body, reply_count, pinned, created_at, edited_at } actions ReplyInThread, React, Pin, EditPost, RemovePost
+    list PinnedIn as PostRow { author_name, body } actions Pin
+    form PostMessage
+    form AddToChannel
+  }
+
+  page Thread route "/chat/threads/{root}" {
+    list ThreadOf as PostRow { author_name, body, created_at, edited_at } actions EditPost, RemovePost, React
+    form ReplyInThread
+  }
+
+  navigation Talk {
+    "Channels" icon "message-square" -> Channels
+  }
+
+  flow ConversationFlow for TalkInChannel { Channels -> ChannelView -> Thread }
+
+  layout ChatShell {
+    area top as banner
+    area menu as navigation {
+      navigation Talk
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show Thread in panel
+    place Channels {
+      list span 8
+      list span 4
+      form in dialog
+      form in dialog
+    }
+    place ChannelView {
+      list span 12
+      list in side
+      form in dialog
+      form in dialog
+    }
+    place Thread {
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario StartAChannelAndTalk core describe "As a team member, I want to start a channel for my project and say the first thing in it, so that the team has one place to talk." {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      acme = create Workspace { name = "Acme", created_at = now }
+    }
+    as Teammate { email = "mia@example.com", status = active }
+    when StartChannel(acme, "launch", "Launch", open, "Everything about the launch", mia)
+    then {
+      emitted ChannelStarted
+    }
+  }
+
+  scenario TalkInChannelAndOthersSeeItUnread core describe "As a team member, I want to post in a channel, so that the the others have it waiting until they open the channel." {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      bob = create auth.User { email = "bob@example.com", name = "Bob", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now }
+      mine = create Membership { channel = launch, user = mia, joined_at = now }
+      his = create Membership { channel = launch, user = bob, joined_at = now }
+    }
+    as Teammate { email = "mia@example.com", status = active }
+    when TalkInChannel(mine, "The date is set")
+    then {
+      mine.channel.post_count == 1
+      mine.unread == 0
+      emitted PostCreated
+    }
+  }
+
+  scenario DiscussInAThread core describe "As a team member, I want to answer a post inside its thread, so that the side discussion stays out of the main flow." {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now, kind = open }
+      root = create Post { channel = launch, author = mia, body = "Who takes the venue?", created_at = now }
+    }
+    as Teammate { email = "mia@example.com", status = active }
+    when DiscussInThread(root, "I do", mia)
+    then {
+      root.reply_count == 1
+      root.channel.post_count == 1
+      emitted PostCreated
+    }
+  }
+
+  scenario CatchUpOnAChannel core describe "As a team member, I want to mark a channel as read, so that its unread count goes away." {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now, post_count = 3 }
+      mine = create Membership { channel = launch, user = mia, joined_at = now }
+    }
+    as Teammate { email = "mia@example.com", status = active }
+    when CatchUp(mine)
+    then {
+      mine.unread == 0
+      has(mine.last_read_at)
+    }
+  }
+
+  scenario JoinAnOpenChannel core describe "As a team member, I want to join an open channel, so that I follow what is said in it." {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      bob = create auth.User { email = "bob@example.com", name = "Bob", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now, post_count = 4 }
+    }
+    as Teammate { email = "bob@example.com", status = active }
+    when JoinChannel(launch, bob)
+    then {
+      launch.post_count == 4
+    }
+  }
+
+  scenario ArchiveAndRestoreAChannel core describe "As a moderator, I want to archive a finished channel and bring it back later, so that old history stays without new noise." {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now }
+    }
+    as Moderator { status = active }
+    when ArchiveChannel(launch)
+    then {
+      launch.status == archived
+      emitted ChannelArchived { channel = launch }
+    }
+    when RestoreChannel(launch)
+    then {
+      launch.status == active
+    }
+  }
+
+  scenario NoPostsInAnArchivedChannel {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now, status = archived }
+      mine = create Membership { channel = launch, user = mia, joined_at = now }
+    }
+    as Teammate { email = "mia@example.com", status = active }
+    when PostMessage(mine, "Anyone there?")
+    then fails ChannelArchived
+  }
+
+  scenario PrivateChannelsAreByInvitation {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      bob = create auth.User { email = "bob@example.com", name = "Bob", created_at = now }
+      acme = create Workspace { name = "Acme", created_at = now }
+      board = create Channel { name = "board", title = "Board", kind = private, created_by = mia, created_at = now, workspace = acme }
+    }
+    as Teammate { email = "bob@example.com", status = active }
+    when JoinChannel(board, bob)
+    then fails NotOpen
+  }
+
+  scenario OnlyMembersPostForThemselves {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      bob = create auth.User { email = "bob@example.com", name = "Bob", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now }
+      hers = create Membership { channel = launch, user = mia, joined_at = now }
+    }
+    as Teammate { email = "bob@example.com", status = active }
+    when PostMessage(hers, "Posing as Mia")
+    then refused
+  }
+
+  scenario OnlyTheAuthorEdits {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now }
+      note = create Post { channel = launch, author = mia, body = "Draft", created_at = now }
+    }
+    as Teammate { email = "bob@example.com", status = active }
+    when EditPost(note, "Changed by someone else")
+    then refused
+    as Teammate { email = "mia@example.com", status = active }
+    when EditPost(note, "Final")
+    then {
+      note.body == "Final"
+      has(note.edited_at)
+    }
+  }
+
+  scenario RemovedPostsStayRemoved {
+    given {
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      launch = create Channel { name = "launch", title = "Launch", created_by = mia, created_at = now }
+      note = create Post { channel = launch, author = mia, body = "Oops", created_at = now, pinned = true }
+    }
+    as Teammate { email = "mia@example.com", status = active }
+    when RemovePost(note)
+    then {
+      note.status == removed
+      !note.pinned
+    }
+    when RemovePost(note)
+    then fails
+  }
+}

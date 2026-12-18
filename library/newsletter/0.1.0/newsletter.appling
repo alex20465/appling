@@ -1,0 +1,809 @@
+// Newsletter: mailing lists people join with single or double opt-in, campaigns written from templates and sent or scheduled to those lists, and the bounces that come back.
+module newsletter {
+  export MailingList, Subscriber, Subscription, Campaign, Template
+  export Editor, Sender, Recipient
+  export SignUp, Unsubscribe, Blocklist, CreateCampaign, Start, Schedule
+  export ActiveLists, PublicLists, AllSubscribers, AllCampaigns, ListRow, SubscriberRow, CampaignRow
+  export JoinList, SendCampaign
+  export SignedUp, CampaignStarted, CampaignFinished, BounceRecorded
+
+  role Editor { actor.enabled }
+  role Sender { actor.enabled }
+  role Recipient
+
+  actor human Writer is auth.User roles Editor
+  actor human Dispatcher is auth.User roles Editor, Sender
+  actor human Reader roles Recipient {
+    subscriber: Subscriber? describe "The subscriber a signed link in a message identifies; empty for a visitor of the sign up form"
+  }
+  actor thirdparty MailProvider
+
+  // L1 Domain
+  enum Visibility {
+    public
+    private
+  }
+
+  enum OptIn {
+    single
+    double
+  }
+
+  enum ListStatus {
+    active
+    archived
+  }
+
+  entity MailingList core {
+    name: String
+    description: Text?
+    visibility: Visibility default private
+    opt_in: OptIn default single
+    status: ListStatus state default active
+    tags: String[]
+    created_at: DateTime
+    open_to_signup: Bool = visibility == public && status == active
+
+    policy read { actor.is(Editor) || actor.is(auth.Admin) || actor.is(auth.Member) || (actor.is(Recipient) && open_to_signup) }
+    policy create, update { actor.is(Editor) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum SubscriberStatus {
+    enabled
+    blocklisted
+  }
+
+  entity Subscriber core {
+    email: String unique
+    name: String
+    attributes: Text? describe "Free properties such as city or plan, to segment subscribers and to personalize messages"
+    status: SubscriberStatus state default enabled
+    bounces: Bounce[]
+    created_at: DateTime
+    bounced_out: Bool = bounces.exists(b, b.kind != soft)
+
+    invariant "email has an at sign" { email.contains("@") }
+
+    policy read, delete { actor.is(Editor) || actor.is(auth.Admin) || (actor.is(Recipient) && this == actor.subscriber) }
+    policy update { actor.is(Editor) || actor.is(auth.Admin) || actor.is(MailProvider) || (actor.is(Recipient) && this == actor.subscriber) }
+    policy create { actor.is(Editor) || actor.is(auth.Admin) || actor.is(Recipient) }
+  }
+
+  enum SubscriptionStatus {
+    unconfirmed
+    confirmed
+    unsubscribed
+  }
+
+  entity Subscription core describe "A subscriber on one list; a double opt-in list mails only those who confirmed" {
+    subscriber: Subscriber
+    list: MailingList
+    status: SubscriptionStatus state default unconfirmed
+    created_at: DateTime
+    changed_at: DateTime?
+    receives: Bool = status != unsubscribed && subscriber.status != blocklisted && (list.opt_in == single || status == confirmed)
+
+    policy read, update { actor.is(Editor) || actor.is(auth.Admin) || (actor.is(Recipient) && subscriber == actor.subscriber) }
+    policy create { actor.is(Editor) || actor.is(auth.Admin) || actor.is(Recipient) }
+    policy delete { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  enum TemplateKind {
+    campaign
+    visual
+    transactional
+  }
+
+  entity Template supporting {
+    name: String
+    kind: TemplateKind default campaign
+    subject: String?
+    body: Text describe "The layout around the content of a campaign, or the whole text of a transactional message"
+    is_default: Bool default false
+    created_at: DateTime
+
+    invariant "transactional messages carry a subject" { kind != transactional || has(subject) }
+    invariant "only a campaign layout is the default" { !is_default || kind == campaign }
+
+    policy read { actor.is(Editor) || actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, update, delete { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  enum CampaignKind {
+    regular
+    optin
+  }
+
+  enum CampaignStatus {
+    draft
+    scheduled
+    running
+    paused
+    cancelled
+    finished
+  }
+
+  entity Campaign core {
+    name: String
+    subject: String
+    from_email: String
+    kind: CampaignKind default regular describe "An optin campaign asks the unconfirmed subscribers of double opt-in lists to confirm"
+    body: Text
+    template: Template?
+    lists: MailingList[]
+    status: CampaignStatus state default draft
+    send_at: DateTime?
+    to_send: Int default 0
+    sent: Int default 0
+    started_at: DateTime?
+    created_at: DateTime
+    editable: Bool = status in [draft, scheduled, paused]
+
+    invariant "counts never negative" { to_send >= 0 && sent >= 0 }
+
+    policy read { actor.is(Editor) || actor.is(Sender) || actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, delete { actor.is(Editor) || actor.is(auth.Admin) }
+    policy update { actor.is(Editor) || actor.is(Sender) || actor.is(auth.Admin) }
+  }
+
+  enum BounceKind {
+    soft
+    hard
+    complaint
+  }
+
+  entity Bounce supporting {
+    subscriber: Subscriber
+    campaign: Campaign?
+    kind: BounceKind default hard
+    source: String describe "The bounce mailbox or the mail provider that reported it"
+    created_at: DateTime
+
+    policy read, delete { actor.is(Editor) || actor.is(auth.Admin) }
+    policy create { actor.is(MailProvider) || actor.is(Editor) || actor.is(auth.Admin) }
+    policy update { false }
+  }
+
+  // L2 Behavior
+  event SignedUp {
+    subscription: Subscription
+  }
+
+  event CampaignStarted {
+    campaign: Campaign
+  }
+
+  event CampaignFinished {
+    campaign: Campaign
+  }
+
+  event BounceRecorded {
+    bounce: Bounce
+  }
+
+  action CreateList {
+    input {
+      name: String
+      visibility: Visibility
+      opt_in: OptIn
+    }
+    effect {
+      create MailingList { name = name, visibility = visibility, opt_in = opt_in, created_at = now }
+    }
+    policy { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  action ArchiveList on MailingList {
+    policy { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  action RestoreList on MailingList {
+    policy { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  machine ListLifecycle on MailingList.status {
+    transition active -> archived via ArchiveList
+    transition archived -> active via RestoreList
+  }
+
+  action SignUp does "Adds the list to the subscriber when the email is already known" {
+    input {
+      list: MailingList
+      email: String
+      name: String
+    }
+    requires { list.open_to_signup } else ListClosed
+    effect {
+      create Subscriber as subscriber { email = email, name = name, created_at = now }
+      create Subscription as subscription { subscriber = subscriber, list = list, created_at = now }
+      emit SignedUp { subscription = subscription }
+    }
+    errors ListClosed
+    policy { actor.is(Recipient) }
+  }
+
+  action AddSubscriber on MailingList does "Adds the list to the subscriber when the email is already known" {
+    input {
+      email: String
+      name: String
+    }
+    effect {
+      create Subscriber as subscriber { email = email, name = name, created_at = now }
+      create Subscription { subscriber = subscriber, list = this, created_at = now }
+    }
+    policy { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  action Confirm on Subscription {
+    effect {
+      set changed_at = now
+    }
+    policy { actor.is(Editor) || actor.is(auth.Admin) || (actor.is(Recipient) && subscriber == actor.subscriber) }
+  }
+
+  action Unsubscribe on Subscription {
+    effect {
+      set changed_at = now
+    }
+    policy { actor.is(Editor) || actor.is(auth.Admin) || (actor.is(Recipient) && subscriber == actor.subscriber) }
+  }
+
+  machine SubscriptionFlow on Subscription.status {
+    transition unconfirmed -> confirmed via Confirm
+    transition unconfirmed, confirmed -> unsubscribed via Unsubscribe
+  }
+
+  action Blocklist on Subscriber does "Also marks every subscription of the subscriber unsubscribed" {
+    policy { actor.is(Editor) || actor.is(auth.Admin) || (actor.is(Recipient) && this == actor.subscriber) }
+  }
+
+  action Reinstate on Subscriber {
+    policy { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  machine SubscriberFlow on Subscriber.status {
+    transition enabled -> blocklisted via Blocklist
+    transition blocklisted -> enabled via Reinstate
+  }
+
+  action Forget on Subscriber does "Subscriptions and bounces go with the subscriber" {
+    effect {
+      delete self
+    }
+    policy { actor.is(Editor) || actor.is(auth.Admin) || (actor.is(Recipient) && this == actor.subscriber) }
+  }
+
+  action RecordBounce on Subscriber {
+    input {
+      kind: BounceKind
+      campaign: Campaign?
+      source: String
+    }
+    requires { status != blocklisted } else Blocklisted
+    effect {
+      create Bounce as bounce { subscriber = this, campaign = campaign, kind = kind, source = source, created_at = now }
+      set bounces = bounces + [bounce]
+      emit BounceRecorded { bounce = bounce }
+    }
+    errors Blocklisted
+    policy { actor.is(MailProvider) || actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  job BlocklistBounced on BounceRecorded run Blocklist where { status != blocklisted && bounced_out } does "Follows the rule of each bounce kind: after how many bounces a subscriber is unsubscribed, blocklisted or deleted; one hard bounce or complaint blocklists by default"
+
+  action CreateCampaign {
+    input {
+      name: String
+      subject: String
+      from_email: String
+      kind: CampaignKind
+      to: MailingList[]
+      body: Text
+      template: Template?
+    }
+    requires { to.size() > 0 } else NoLists
+    requires { kind != optin || to.exists(l, l.opt_in == double) } else NoDoubleOptInList
+    effect {
+      create Campaign { name = name, subject = subject, from_email = from_email, kind = kind, lists = to, body = body, template = template, created_at = now }
+    }
+    errors NoLists, NoDoubleOptInList
+    policy { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  action EditCampaign on Campaign {
+    input {
+      subject: String
+      body: Text
+      to: MailingList[]
+    }
+    requires { editable } else NotEditable
+    requires { to.size() > 0 } else NoLists
+    effect {
+      set subject = subject
+      set body = body
+      set lists = to
+    }
+    errors NotEditable, NoLists
+    policy { actor.is(Editor) || actor.is(auth.Admin) }
+  }
+
+  action Schedule on Campaign {
+    input {
+      at: DateTime
+    }
+    requires { at > now } else SendTimeInPast
+    requires { lists.size() > 0 } else NoLists
+    effect {
+      set send_at = at
+    }
+    errors SendTimeInPast, NoLists
+    policy { actor.is(Sender) || actor.is(auth.Admin) }
+  }
+
+  action Unschedule on Campaign {
+    effect {
+      set send_at = null
+    }
+    policy { actor.is(Sender) || actor.is(auth.Admin) }
+  }
+
+  action Start on Campaign {
+    requires { lists.size() > 0 } else NoLists
+    effect {
+      set started_at = now
+    }
+    errors NoLists
+    policy { actor.is(Sender) || actor.is(auth.Admin) }
+  }
+
+  action Launch on Campaign {
+    requires { has(send_at) && send_at <= now } else NotDue
+    effect {
+      set started_at = now
+    }
+    errors NotDue
+    policy { actor.is(auth.Admin) }
+  }
+
+  action Pause on Campaign {
+    policy { actor.is(Sender) || actor.is(auth.Admin) }
+  }
+
+  action Resume on Campaign {
+    policy { actor.is(Sender) || actor.is(auth.Admin) }
+  }
+
+  action Cancel on Campaign {
+    policy { actor.is(Sender) || actor.is(auth.Admin) }
+  }
+
+  action Finish on Campaign {
+    requires { sent >= to_send } else StillSending
+    errors StillSending
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine CampaignFlow on Campaign.status core does "While running, mails every subscriber whose subscription on one of the lists receives it, once, in batches; counts them into to_send and the delivered messages into sent; pauses after too many send errors" {
+    transition draft, paused -> scheduled via Schedule
+    transition scheduled -> draft via Unschedule
+    transition draft -> running via Start effect { emit CampaignStarted { campaign = this } }
+    transition scheduled -> running via Launch effect { emit CampaignStarted { campaign = this } }
+    transition running -> paused via Pause
+    transition paused -> running via Resume
+    transition running, paused -> cancelled via Cancel
+    transition running -> finished via Finish effect { emit CampaignFinished { campaign = this } }
+  }
+
+  job LaunchDue every "* * * * *" run Launch where { status == scheduled && has(send_at) && send_at <= now }
+
+  job FinishDelivered every "* * * * *" run Finish where { status == running && sent >= to_send }
+
+  // L3 Application
+  external Mailer describe "The mail server or messaging service that delivers messages and reports bounces" {
+    op Send (to: String, subject: String?, body: Text) errors Rejected
+  }
+
+  query ActiveLists from MailingList {
+    where { status == active }
+    sort name asc
+    paginate 50
+  }
+
+  query PublicLists from MailingList {
+    where { open_to_signup }
+    sort name asc
+  }
+
+  query ListMembers from Subscription {
+    input {
+      of: MailingList
+    }
+    where { list == of }
+    sort created_at desc
+    paginate 50
+  }
+
+  query AllSubscribers from Subscriber {
+    sort created_at desc
+    paginate 50
+  }
+
+  query Me from Subscriber {
+    where { this == actor.subscriber }
+    policy { actor.is(Recipient) }
+  }
+
+  query MySubscriptions from Subscription {
+    where { subscriber == actor.subscriber && status != unsubscribed }
+    policy { actor.is(Recipient) }
+  }
+
+  query RecentBounces from Bounce {
+    sort created_at desc
+    paginate 50
+  }
+
+  query AllCampaigns from Campaign {
+    sort created_at desc
+    paginate 50
+  }
+
+  projection ListRow from MailingList {
+    name
+    description
+    visibility
+    opt_in
+    status
+  }
+
+  projection SubscriberRow from Subscriber {
+    email
+    name
+    status
+    created_at
+  }
+
+  projection MyProfile from Me {
+    email
+    name
+  }
+
+  projection SubscriptionRow from Subscription {
+    status
+    receives
+    email = subscriber.email
+    list_name = list.name
+  }
+
+  projection BounceRow from Bounce {
+    kind
+    source
+    created_at
+    email = subscriber.email
+    campaign_name = campaign.name
+  }
+
+  projection CampaignRow from Campaign {
+    name
+    subject
+    kind
+    status
+    send_at
+    started_at
+    sent
+    to_send
+  }
+
+  usecase JoinList (list: MailingList, email: String, name: String) by Recipient core {
+    step SignUp(list, email, name)
+    step "mail the confirmation request when the list is double opt-in"
+  }
+
+  usecase LeaveList (subscription: Subscription) by Recipient core {
+    step Unsubscribe(subscription)
+  }
+
+  usecase SendCampaign (campaign: Campaign) by Sender core {
+    step "check the preview and a test message"
+    step Start(campaign)
+    await CampaignFinished
+  }
+
+  usecase ScheduleCampaign (campaign: Campaign, at: DateTime) by Sender core {
+    step Schedule(campaign, at)
+    await CampaignStarted
+  }
+
+  usecase ReportBounce (subscriber: Subscriber, kind: BounceKind, campaign: Campaign?, source: String) by MailProvider {
+    step RecordBounce(subscriber, kind, campaign, source)
+  }
+
+  // L4 Interfaces
+  interface webhook BounceEvents from Mailer {
+    POST "/webhooks/newsletter/bounce" -> ReportBounce
+  }
+
+  interface rest PublicApi {
+    GET "/api/newsletter/public/lists" -> PublicLists as ListRow { name, description }
+    POST "/api/newsletter/public/subscription" -> JoinList
+  }
+
+  // L5 Experience
+  page Lists route "/newsletter/lists" {
+    list ActiveLists as ListRow { name, visibility, opt_in, status } actions ArchiveList
+    form CreateList
+  }
+
+  page ListDetail route "/newsletter/lists/{id}" {
+    detail ListRow actions ArchiveList, RestoreList
+    list ListMembers as SubscriptionRow { email, status, receives } actions Confirm, Unsubscribe
+    form AddSubscriber
+  }
+
+  page Subscribers route "/newsletter/subscribers" {
+    list AllSubscribers as SubscriberRow { email, name, status, created_at } actions Blocklist, Reinstate, Forget
+  }
+
+  page Bounces route "/newsletter/subscribers/bounces" {
+    list RecentBounces as BounceRow { email, kind, source, campaign_name, created_at }
+  }
+
+  page Campaigns route "/newsletter/campaigns" {
+    list AllCampaigns as CampaignRow { name, status, send_at, sent, to_send } actions Start, Pause, Resume, Cancel
+    form CreateCampaign
+  }
+
+  page CampaignDetail route "/newsletter/campaigns/{id}" {
+    detail CampaignRow actions Start, Pause, Resume, Cancel, Unschedule
+    form EditCampaign
+    form Schedule
+  }
+
+  page SubscriptionForm route "/newsletter/subscription/form" {
+    list PublicLists as ListRow { name, description }
+    form JoinList
+  }
+
+  page Preferences route "/newsletter/subscription/preferences" {
+    detail MyProfile actions Blocklist, Forget
+    list MySubscriptions as SubscriptionRow { list_name, status } actions Confirm, Unsubscribe
+  }
+
+  navigation Newsletter {
+    "Lists" icon "list" -> Lists
+    "Subscribers" icon "at-sign" -> Subscribers {
+      "Bounces" -> Bounces
+    }
+    "Campaigns" icon "send" -> Campaigns
+  }
+
+  flow SendFlow for SendCampaign { Campaigns -> CampaignDetail }
+
+  flow JoinFlow for JoinList { SubscriptionForm -> Preferences }
+
+  layout NewsletterShell {
+    area top as banner
+    area menu as navigation {
+      navigation Newsletter
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    place Lists {
+      list span 12
+      form in dialog
+    }
+    place ListDetail {
+      detail span 12
+      list span 12
+      form in dialog
+    }
+    place Subscribers {
+      list span 12
+    }
+    place Bounces {
+      list span 12
+    }
+    place Campaigns {
+      list span 12
+      form in dialog
+    }
+    place CampaignDetail {
+      detail span 12
+      form in dialog
+      form in dialog
+    }
+    place SubscriptionForm {
+      list span 6
+      form span 6
+    }
+    place Preferences {
+      detail span 12
+      list span 12
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario WriteAndSendCampaign core describe "As an editor who also sends, I want to write a campaign for my list, send it and hold it when something needs a fix, so that the list hears from us when I choose." {
+    given {
+      news = create MailingList { name = "News", created_at = now }
+      launch = create Campaign { name = "Launch", subject = "We are live", from_email = "hello@example.com", body = "Hello", lists = [news], created_at = now }
+    }
+    as Dispatcher { status = active }
+    when EditCampaign(launch, "We are live today", "Hello again", [news])
+    then {
+      launch.subject == "We are live today"
+    }
+    when SendCampaign(launch)
+    then {
+      launch.status == running
+      emitted CampaignStarted { campaign = launch }
+    }
+    when Pause(launch)
+    then {
+      launch.editable
+    }
+  }
+
+  scenario ScheduleForLater core describe "As a sender, I want to schedule a campaign and take it back when plans change, so that it goes out at the right time." {
+    given {
+      news = create MailingList { name = "News", created_at = now }
+      digest = create Campaign { name = "Digest", subject = "Digest", from_email = "hello@example.com", body = "Hi", lists = [news], created_at = now }
+    }
+    as Dispatcher { status = active }
+    when ScheduleCampaign(digest, now + duration("24h"))
+    then {
+      digest.status == scheduled
+    }
+    when Unschedule(digest)
+    then {
+      digest.status == draft
+      !has(digest.send_at)
+    }
+  }
+
+  scenario DueCampaignRunsToTheEnd describe "The application starts a scheduled campaign when its time comes and finishes it once every message is out." {
+    given {
+      news = create MailingList { name = "News", created_at = now }
+      digest = create Campaign { name = "Digest", subject = "Digest", from_email = "hello@example.com", body = "Hi", lists = [news], status = scheduled, send_at = now - duration("1m"), to_send = 2, sent = 2, created_at = now }
+    }
+    when Launch(digest)
+    then {
+      digest.status == running
+    }
+    when Finish(digest)
+    then {
+      digest.status == finished
+      emitted CampaignFinished { campaign = digest }
+    }
+  }
+
+  scenario CampaignNeedsLists {
+    given {
+      empty = create Campaign { name = "Empty", subject = "Hi", from_email = "hello@example.com", body = "Hi", created_at = now }
+    }
+    as Dispatcher { status = active }
+    when Start(empty)
+    then fails NoLists
+  }
+
+  scenario WriterMayNotSend {
+    given {
+      news = create MailingList { name = "News", created_at = now }
+      launch = create Campaign { name = "Launch", subject = "Hi", from_email = "hello@example.com", body = "Hi", lists = [news], created_at = now }
+    }
+    as Writer { status = active }
+    when Start(launch)
+    then refused
+  }
+
+  scenario RunningCampaignIsLocked {
+    given {
+      news = create MailingList { name = "News", created_at = now }
+      launch = create Campaign { name = "Launch", subject = "Hi", from_email = "hello@example.com", body = "Hi", lists = [news], status = running, created_at = now }
+    }
+    as Writer { status = active }
+    when EditCampaign(launch, "Changed", "Changed", [news])
+    then fails NotEditable
+  }
+
+  scenario JoinPublicList core describe "As a reader, I want to sign up to a public list with my email, so that I receive its newsletter." {
+    given {
+      news = create MailingList { name = "News", visibility = public, opt_in = double, created_at = now }
+    }
+    as Reader { subscriber = null }
+    when JoinList(news, "ann@example.com", "Ann")
+    then {
+      emitted SignedUp
+    }
+  }
+
+  scenario PrivateListsTakeNoSignUps {
+    given {
+      staff = create MailingList { name = "Staff", created_at = now }
+    }
+    as Reader { subscriber = null }
+    when SignUp(staff, "ann@example.com", "Ann")
+    then fails ListClosed
+  }
+
+  scenario ConfirmAndLeave core describe "As a subscriber of a double opt-in list, I want to confirm my subscription and later leave the list, so that I only get mail I asked for." {
+    given {
+      news = create MailingList { name = "News", visibility = public, opt_in = double, created_at = now }
+      ann = create Subscriber { email = "ann@example.com", name = "Ann", created_at = now }
+      membership = create Subscription { subscriber = ann, list = news, created_at = now }
+    }
+    as Reader { subscriber = ann }
+    when Confirm(membership)
+    then {
+      membership.receives
+    }
+    when LeaveList(membership)
+    then {
+      membership.status == unsubscribed
+      !membership.receives
+    }
+  }
+
+  scenario OnlyOwnSubscription {
+    given {
+      news = create MailingList { name = "News", visibility = public, created_at = now }
+      ann = create Subscriber { email = "ann@example.com", name = "Ann", created_at = now }
+      bob = create Subscriber { email = "bob@example.com", name = "Bob", created_at = now }
+      membership = create Subscription { subscriber = ann, list = news, created_at = now }
+    }
+    as Reader { subscriber = bob }
+    when Unsubscribe(membership)
+    then refused
+  }
+
+  scenario HardBounceStopsMail core describe "As a mail provider, I report a hard bounce, and the editor blocklists the address, so that no list mails it again." {
+    given {
+      news = create MailingList { name = "News", created_at = now }
+      ann = create Subscriber { email = "ann@example.com", name = "Ann", created_at = now }
+      membership = create Subscription { subscriber = ann, list = news, created_at = now }
+    }
+    as MailProvider
+    when ReportBounce(ann, hard, null, "provider")
+    then {
+      ann.bounced_out
+      emitted BounceRecorded
+    }
+    as Writer { status = active }
+    when Blocklist(ann)
+    then {
+      ann.status == blocklisted
+      !membership.receives
+    }
+  }
+
+  scenario ReaderMayNotReportBounces {
+    given {
+      ann = create Subscriber { email = "ann@example.com", name = "Ann", created_at = now }
+    }
+    as Reader { subscriber = ann }
+    when RecordBounce(ann, hard, null, "self")
+    then refused
+  }
+}

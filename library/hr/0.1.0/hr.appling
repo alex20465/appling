@@ -1,0 +1,608 @@
+// Human resources: employee records with departments, job titles and reporting lines, and leave that employees apply for against their entitlements and their supervisor approves.
+module hr {
+  export Employee, Department, JobTitle, LeaveType, LeaveEntitlement, LeaveRequest
+  export HrManager, Staff
+  export Employees, MyLeaveRequests, LeaveToDecide, EmployeeRow, LeaveRow, EntitlementRow
+  export AddEmployee, Terminate, GrantEntitlement, ApplyForLeave, ApproveLeave, RejectLeave, CancelLeave
+  export EmployeeTerminated, LeaveApplied
+
+  role HrManager { actor.enabled }
+  role Staff { actor.enabled && has(actor.employee) }
+
+  actor human HrOfficer is auth.User roles HrManager
+  actor human Colleague is auth.User roles Staff, auth.Member {
+    employee: Employee describe "The employee record this user signs in as"
+  }
+
+  // L1 Domain
+  entity Department supporting {
+    name: String unique
+    parent: Department?
+
+    policy read { actor.is(auth.Member) || actor.is(HrManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  entity JobTitle supporting {
+    name: String unique
+    description: Text?
+
+    policy read { actor.is(auth.Member) || actor.is(HrManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  enum EmploymentStatus {
+    active
+    terminated
+  }
+
+  entity Employee core {
+    employee_id: String? unique
+    first_name: String
+    last_name: String
+    full_name: String = first_name + " " + last_name
+    work_email: String?
+    phone: String?
+    birthday: Date?
+    job_title: JobTitle?
+    department: Department?
+    employment_type: String? describe "Such as full time permanent, part time or freelance"
+    supervisor: Employee?
+    joined_at: DateTime?
+    user: auth.User? describe "The login of the employee, when they use the application themselves"
+    status: EmploymentStatus state default active
+    terminated_at: DateTime?
+    termination_reason: String?
+
+    invariant "terminated after joining" { !has(terminated_at) || !has(joined_at) || terminated_at >= joined_at }
+
+    policy read { actor.is(HrManager) || actor.is(auth.Admin) || (actor.is(Staff) && (this == actor.employee || supervisor == actor.employee)) }
+    policy create, update, delete { actor.is(HrManager) || actor.is(auth.Admin) }
+    policy update fields first_name, last_name, birthday, work_email, phone { actor.is(Staff) && (this == actor.employee || supervisor == actor.employee) }
+  }
+
+  entity LeaveType supporting {
+    name: String unique
+
+    policy read { actor.is(auth.Member) || actor.is(HrManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  entity Holiday supporting {
+    name: String
+    date: Date
+    half_day: Bool default false
+    recurring: Bool default false
+
+    policy read { actor.is(auth.Member) || actor.is(HrManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  entity LeaveEntitlement core {
+    employee: Employee
+    leave_type: LeaveType
+    valid_from: DateTime
+    valid_until: DateTime
+    entitled: Decimal
+    used: Decimal default 0
+    balance: Decimal = entitled - used
+    credited_at: DateTime
+
+    invariant "period ends after it starts" { valid_until >= valid_from }
+    invariant "entitled never negative" { entitled >= 0 }
+
+    policy read, update { actor.is(HrManager) || actor.is(auth.Admin) || (actor.is(Staff) && (employee == actor.employee || employee.supervisor == actor.employee)) }
+    policy create, delete { actor.is(HrManager) || actor.is(auth.Admin) }
+    policy update fields employee, leave_type, valid_from, valid_until, entitled { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  enum LeaveStatus {
+    pending
+    scheduled
+    taken
+    rejected
+    cancelled
+  }
+
+  entity LeaveRequest core {
+    entitlement: LeaveEntitlement
+    employee: Employee
+    leave_type: LeaveType = entitlement.leave_type
+    starts_at: DateTime
+    ends_at: DateTime
+    days: Decimal
+    comment: Text?
+    status: LeaveStatus state default pending
+    applied_at: DateTime
+    decided_at: DateTime?
+
+    invariant "ends after it starts" { ends_at >= starts_at }
+    invariant "drawn from own entitlement" { employee == entitlement.employee }
+    invariant "at least part of a day" { days > 0 }
+
+    policy read, create, update { actor.is(HrManager) || actor.is(auth.Admin) || (actor.is(Staff) && (employee == actor.employee || employee.supervisor == actor.employee)) }
+    policy update fields entitlement, employee, starts_at, ends_at, days { false }
+    policy delete { false }
+  }
+
+  // L2 Behavior
+  event EmployeeTerminated {
+    employee: Employee
+  }
+
+  event LeaveApplied {
+    request: LeaveRequest
+  }
+
+  action AddEmployee core {
+    input {
+      first_name: String
+      last_name: String
+      employee_id: String?
+      job_title: JobTitle?
+      department: Department?
+      supervisor: Employee?
+      joined_at: DateTime?
+    }
+    effect {
+      create Employee { first_name = first_name, last_name = last_name, employee_id = employee_id, job_title = job_title, department = department, supervisor = supervisor, joined_at = joined_at, status = active }
+    }
+    policy { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  action Terminate on Employee core {
+    input {
+      last_day: DateTime
+      reason: String
+    }
+    requires { !has(joined_at) || last_day >= joined_at } else BeforeJoining
+    effect {
+      set terminated_at = last_day
+      set termination_reason = reason
+      emit EmployeeTerminated { employee = this }
+    }
+    errors BeforeJoining
+    policy { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  action Reactivate on Employee {
+    effect {
+      set terminated_at = null
+      set termination_reason = null
+    }
+    policy { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  machine Employment on Employee.status {
+    transition active -> terminated via Terminate
+    transition terminated -> active via Reactivate
+  }
+
+  action GrantEntitlement core {
+    input {
+      employee: Employee
+      leave_type: LeaveType
+      valid_from: DateTime
+      valid_until: DateTime
+      days: Decimal
+    }
+    effect {
+      create LeaveEntitlement { employee = employee, leave_type = leave_type, valid_from = valid_from, valid_until = valid_until, entitled = days, credited_at = now }
+    }
+    policy { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  action AdjustEntitlement on LeaveEntitlement {
+    input {
+      days: Decimal
+    }
+    requires { days >= used } else BelowUsed
+    effect {
+      set entitled = days
+    }
+    errors BelowUsed
+    policy { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  action ApplyForLeave on LeaveEntitlement core does "Counts the days as the working days of the period, without weekends and @Holiday dates, and refuses days that overlap leave the employee already has" {
+    input {
+      first_day: DateTime
+      last_day: DateTime
+      days: Decimal
+      comment: Text?
+    }
+    requires { first_day >= valid_from && last_day <= valid_until } else OutsidePeriod
+    requires { days > 0 } else NoWorkingDays
+    requires { days <= balance } else BalanceExceeded
+    effect {
+      set used = used + days
+      create LeaveRequest as request { entitlement = this, employee = employee, starts_at = first_day, ends_at = last_day, days = days, comment = comment, status = pending, applied_at = now }
+      emit LeaveApplied { request = request }
+    }
+    errors OutsidePeriod, NoWorkingDays, BalanceExceeded
+    policy { actor.is(Staff) && employee == actor.employee }
+  }
+
+  action AssignLeave on LeaveEntitlement {
+    input {
+      first_day: DateTime
+      last_day: DateTime
+      days: Decimal
+      comment: Text?
+    }
+    requires { first_day >= valid_from && last_day <= valid_until } else OutsidePeriod
+    requires { days > 0 } else NoWorkingDays
+    effect {
+      set used = used + days
+      create LeaveRequest { entitlement = this, employee = employee, starts_at = first_day, ends_at = last_day, days = days, comment = comment, status = scheduled, applied_at = now, decided_at = now }
+    }
+    errors OutsidePeriod, NoWorkingDays
+    policy { actor.is(HrManager) || actor.is(auth.Admin) || (actor.is(Staff) && employee.supervisor == actor.employee) }
+  }
+
+  action ApproveLeave on LeaveRequest core {
+    effect {
+      set decided_at = now
+    }
+    policy { actor.is(HrManager) || actor.is(auth.Admin) || (actor.is(Staff) && employee.supervisor == actor.employee) }
+  }
+
+  action RejectLeave on LeaveRequest core {
+    effect {
+      set decided_at = now
+      update entitlement {
+        set used = used - days
+      }
+    }
+    policy { actor.is(HrManager) || actor.is(auth.Admin) || (actor.is(Staff) && employee.supervisor == actor.employee) }
+  }
+
+  action CancelLeave on LeaveRequest {
+    effect {
+      update entitlement {
+        set used = used - days
+      }
+    }
+    policy { actor.is(HrManager) || actor.is(auth.Admin) || (actor.is(Staff) && status in [pending, scheduled] && (employee == actor.employee || employee.supervisor == actor.employee)) }
+  }
+
+  action RecordTaken on LeaveRequest internal {
+    policy { actor.is(HrManager) || actor.is(auth.Admin) }
+  }
+
+  machine LeaveFlow on LeaveRequest.status core {
+    transition pending -> scheduled via ApproveLeave
+    transition pending -> rejected via RejectLeave
+    transition pending, scheduled, taken -> cancelled via CancelLeave
+    transition scheduled -> taken via RecordTaken
+  }
+
+  job TakeLeave every "0 0 * * *" run RecordTaken where { status == scheduled && ends_at < now }
+
+  // L3 Application
+  query Employees from Employee {
+    where { status == active }
+    sort last_name asc
+    paginate 50
+  }
+
+  query EntitlementsOf from LeaveEntitlement {
+    input {
+      of: Employee
+    }
+    where { employee == of }
+    sort valid_from desc
+  }
+
+  query MyEntitlements from LeaveEntitlement {
+    where { employee == actor.employee && valid_until >= now }
+    sort valid_from desc
+  }
+
+  query MyLeaveRequests from LeaveRequest {
+    where { employee == actor.employee }
+    sort starts_at desc
+    paginate 50
+  }
+
+  query LeaveToDecide from LeaveRequest {
+    where { status in [pending, scheduled] }
+    sort starts_at asc
+    paginate 50
+  }
+
+  projection EmployeeRow from Employee {
+    employee_id
+    full_name
+    status
+    employment_type
+    job_title_name = job_title.name
+    department_name = department.name
+    supervisor_name = supervisor.full_name
+  }
+
+  projection EntitlementRow from LeaveEntitlement {
+    leave_type_name = leave_type.name
+    valid_from
+    valid_until
+    entitled
+    used
+    balance
+  }
+
+  projection LeaveRow from LeaveRequest {
+    employee_name = employee.full_name
+    leave_type_name = leave_type.name
+    starts_at
+    ends_at
+    days
+    balance = entitlement.balance
+    status
+    comment
+  }
+
+  usecase TakeTimeOff (entitlement: LeaveEntitlement, first_day: DateTime, last_day: DateTime, days: Decimal) by Staff {
+    step ApplyForLeave(entitlement, first_day, last_day, days)
+    step "the supervisor approves or rejects the request"
+  }
+
+  usecase Offboard (employee: Employee, last_day: DateTime, reason: String) by HrManager {
+    step Terminate(employee, last_day, reason)
+  }
+
+  // L5 Experience
+  page EmployeeList route "/hr/employees" {
+    list Employees as EmployeeRow { employee_id, full_name, job_title_name, employment_type, department_name, supervisor_name } actions Terminate
+    form AddEmployee
+  }
+
+  page EmployeeDetail route "/hr/employees/{of}" {
+    detail EmployeeRow actions Terminate, Reactivate
+    list EntitlementsOf as EntitlementRow actions AssignLeave, AdjustEntitlement
+    form Terminate
+    form GrantEntitlement
+  }
+
+  page MyLeave route "/hr/leave/mine" {
+    list MyLeaveRequests as LeaveRow { leave_type_name, starts_at, ends_at, days, status, comment } actions CancelLeave
+    list MyEntitlements as EntitlementRow { leave_type_name, entitled, used, balance } actions ApplyForLeave
+    form ApplyForLeave
+  }
+
+  page LeaveList route "/hr/leave" {
+    list LeaveToDecide as LeaveRow { employee_name, leave_type_name, starts_at, ends_at, days, balance, status } actions ApproveLeave, RejectLeave, CancelLeave
+  }
+
+  page LeaveDetail route "/hr/leave/{id}" {
+    detail LeaveRow actions ApproveLeave, RejectLeave, CancelLeave
+  }
+
+  navigation People {
+    "Employees" icon "users" -> EmployeeList
+    "Leave" icon "calendar" -> LeaveList {
+      "My leave" -> MyLeave
+    }
+  }
+
+  flow TimeOffFlow for TakeTimeOff { MyLeave -> LeaveList -> LeaveDetail }
+
+  flow OffboardFlow for Offboard { EmployeeList -> EmployeeDetail }
+
+  layout HrShell {
+    area top as banner
+    area menu as navigation {
+      navigation People
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    place EmployeeList {
+      list span 12
+      form in dialog
+    }
+    place EmployeeDetail {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place MyLeave {
+      list span 12
+      list in side
+      form in dialog
+    }
+    place LeaveList {
+      list span 12
+    }
+    place LeaveDetail {
+      detail span 12
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  scenario ApplyHoldsTheDays core describe "As an employee, I want to apply for leave against my entitlement, so that the days are held for me until my supervisor decides." {
+    given {
+      lead = create Employee { first_name = "Lea", last_name = "Lind" }
+      ann = create Employee { first_name = "Ann", last_name = "Berg", supervisor = lead }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("8760h"), entitled = 20, credited_at = now }
+    }
+    as Colleague { employee = ann, status = active }
+    when TakeTimeOff(ent, now + duration("240h"), now + duration("312h"), 3)
+    then {
+      ent.used == 3
+      ent.balance == 17
+      emitted LeaveApplied
+    }
+  }
+
+  scenario LeaveIsApprovedAndTaken core describe "As a supervisor, I want to approve the leave my team member asked for, so that it is scheduled and counts as taken once it is over." {
+    given {
+      lead = create Employee { first_name = "Lea", last_name = "Lind" }
+      ann = create Employee { first_name = "Ann", last_name = "Berg", supervisor = lead }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("8760h"), entitled = 20, used = 3, credited_at = now }
+      request = create LeaveRequest { entitlement = ent, employee = ann, starts_at = now + duration("240h"), ends_at = now + duration("312h"), days = 3, applied_at = now }
+    }
+    as Colleague { employee = lead, status = active }
+    when ApproveLeave(request)
+    then {
+      request.status == scheduled
+      has(request.decided_at)
+    }
+    as HrOfficer { status = active }
+    when RecordTaken(request)
+    then {
+      request.status == taken
+      ent.balance == 17
+    }
+  }
+
+  scenario RejectedLeaveReturnsTheDays core describe "As a supervisor, I want to reject a leave request, so that the employee gets the days back." {
+    given {
+      lead = create Employee { first_name = "Lea", last_name = "Lind" }
+      ann = create Employee { first_name = "Ann", last_name = "Berg", supervisor = lead }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("8760h"), entitled = 20, used = 3, credited_at = now }
+      request = create LeaveRequest { entitlement = ent, employee = ann, starts_at = now + duration("240h"), ends_at = now + duration("312h"), days = 3, applied_at = now }
+    }
+    as Colleague { employee = lead, status = active }
+    when RejectLeave(request)
+    then {
+      request.status == rejected
+      request.entitlement.used == 0
+    }
+  }
+
+  scenario LeaveBeyondTheBalanceFails {
+    given {
+      ann = create Employee { first_name = "Ann", last_name = "Berg" }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("8760h"), entitled = 2, credited_at = now }
+    }
+    as Colleague { employee = ann, status = active }
+    when ApplyForLeave(ent, now + duration("240h"), now + duration("312h"), 3)
+    then fails BalanceExceeded
+  }
+
+  scenario LeaveOutsideThePeriodFails {
+    given {
+      ann = create Employee { first_name = "Ann", last_name = "Berg" }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("240h"), entitled = 20, credited_at = now }
+    }
+    as Colleague { employee = ann, status = active }
+    when ApplyForLeave(ent, now + duration("216h"), now + duration("312h"), 3)
+    then fails OutsidePeriod
+  }
+
+  scenario NobodyAppliesForAColleague {
+    given {
+      ann = create Employee { first_name = "Ann", last_name = "Berg" }
+      bob = create Employee { first_name = "Bob", last_name = "Holm" }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("8760h"), entitled = 20, credited_at = now }
+    }
+    as Colleague { employee = bob, status = active }
+    when ApplyForLeave(ent, now + duration("240h"), now + duration("312h"), 3)
+    then refused
+  }
+
+  scenario OnlyTheSupervisorApproves {
+    given {
+      lead = create Employee { first_name = "Lea", last_name = "Lind" }
+      ann = create Employee { first_name = "Ann", last_name = "Berg", supervisor = lead }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("8760h"), entitled = 20, used = 3, credited_at = now }
+      request = create LeaveRequest { entitlement = ent, employee = ann, starts_at = now + duration("240h"), ends_at = now + duration("312h"), days = 3, applied_at = now }
+    }
+    as Colleague { employee = ann, status = active }
+    when ApproveLeave(request)
+    then refused
+  }
+
+  scenario TakenLeaveIsCancelledByHrOnly {
+    given {
+      ann = create Employee { first_name = "Ann", last_name = "Berg" }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("720h"), valid_until = now + duration("8760h"), entitled = 20, used = 3, credited_at = now }
+      request = create LeaveRequest { entitlement = ent, employee = ann, starts_at = now - duration("312h"), ends_at = now - duration("240h"), days = 3, applied_at = now, status = taken }
+    }
+    as Colleague { employee = ann, status = active }
+    when CancelLeave(request)
+    then refused
+    as HrOfficer { status = active }
+    when CancelLeave(request)
+    then {
+      request.status == cancelled
+      request.entitlement.used == 0
+    }
+  }
+
+  scenario EntitlementNeverBelowUsed {
+    given {
+      ann = create Employee { first_name = "Ann", last_name = "Berg" }
+      annual = create LeaveType { name = "Annual" }
+      ent = create LeaveEntitlement { employee = ann, leave_type = annual, valid_from = now - duration("24h"), valid_until = now + duration("8760h"), entitled = 20, used = 5, credited_at = now }
+    }
+    as HrOfficer { status = active }
+    when AdjustEntitlement(ent, 4)
+    then fails BelowUsed
+  }
+
+  scenario OffboardAnEmployee core describe "As an HR manager, I want to terminate an employee who leaves and reactivate them when they return." {
+    given {
+      ann = create Employee { first_name = "Ann", last_name = "Berg" }
+    }
+    as HrOfficer { status = active }
+    when Offboard(ann, now, "Resigned")
+    then {
+      ann.status == terminated
+      ann.termination_reason == "Resigned"
+      emitted EmployeeTerminated { employee = ann }
+    }
+    when Reactivate(ann)
+    then {
+      ann.status == active
+      !has(ann.terminated_at)
+    }
+  }
+
+  scenario NoTerminationBeforeJoining {
+    given {
+      ann = create Employee { first_name = "Ann", last_name = "Berg", joined_at = now }
+    }
+    as HrOfficer { status = active }
+    when Terminate(ann, now - duration("240h"), "Resigned")
+    then fails BeforeJoining
+  }
+
+  scenario OnlyHrTerminates {
+    given {
+      lead = create Employee { first_name = "Lea", last_name = "Lind" }
+      ann = create Employee { first_name = "Ann", last_name = "Berg", supervisor = lead }
+    }
+    as Colleague { employee = lead, status = active }
+    when Terminate(ann, now, "Resigned")
+    then refused
+  }
+}

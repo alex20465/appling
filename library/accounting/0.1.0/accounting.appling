@@ -1,0 +1,709 @@
+// Accounting: bank and credit card accounts with their income and expenses, invoices to customers and bills from vendors paid in part or in full, and the reconciliation of an account with its bank statement.
+module accounting {
+  export Account, Transaction, Invoice, Contact, Category, Bookkeeper, Accountant
+  export CreateInvoice, IssueInvoice, RecordPayment, RecordPartPayment, RecordTransaction
+  export Invoices, Bills, Receivables, Payables, Accounts, TransactionsOf, ProfitAndLoss, InvoiceRow, AccountRow, TransactionRow
+  export PaymentRecorded
+
+  role Bookkeeper { actor.enabled }
+  role Accountant { actor.enabled }
+
+  actor human Keeper is auth.User roles Bookkeeper
+  actor human Advisor is auth.User roles Accountant
+
+  // L1 Domain
+  enum Direction {
+    income
+    expense
+  }
+
+  enum ContactKind {
+    customer
+    vendor
+  }
+
+  entity Contact supporting {
+    kind: ContactKind
+    name: String
+    email: String?
+    vat_number: String?
+    address: Text?
+    currency: String
+    enabled: Bool default true
+
+    policy read { actor.is(Bookkeeper) || actor.is(Accountant) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  entity Category supporting {
+    name: String
+    kind: Direction
+    parent: Category?
+    enabled: Bool default true
+
+    policy read { actor.is(Bookkeeper) || actor.is(Accountant) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  entity LineItem supporting {
+    name: String
+    quantity: Decimal default 1
+    price: Money
+    tax_rate: Decimal default 0 describe "The rate of the tax when the line was added"
+    amount: Money = price * quantity
+    total: Money = amount + amount * tax_rate / 100
+
+    invariant "quantity never negative" { quantity >= 0 }
+
+    policy read { actor.is(Bookkeeper) || actor.is(Accountant) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  enum AccountKind {
+    bank
+    credit_card
+  }
+
+  entity Account core {
+    kind: AccountKind default bank
+    name: String
+    number: String
+    currency: String
+    opening_balance: Money default 0
+    bank_name: String?
+    enabled: Bool default true
+    transactions: Transaction[]
+    reconciliations: Reconciliation[]
+    balance: Money = opening_balance + sum(transactions.filter(t, t.kind == income).map(t, t.amount)) - sum(transactions.filter(t, t.kind == expense).map(t, t.amount))
+
+    policy read { actor.is(Bookkeeper) || actor.is(Accountant) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  entity Transaction core {
+    number: String unique describe "Given in sequence, such as TRA-00012"
+    kind: Direction
+    account: Account
+    paid_at: DateTime
+    amount: Money
+    method: String describe "How the money moved: cash, bank transfer, card"
+    category: Category?
+    contact: Contact?
+    invoice: Invoice?
+    reference: String?
+    description: Text?
+    reconciled: Bool default false
+
+    invariant "amount never negative" { amount >= 0 }
+
+    policy read { actor.is(Bookkeeper) || actor.is(Accountant) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  enum InvoiceStatus {
+    draft
+    sent
+    received
+    partial
+    paid
+    cancelled
+  }
+
+  entity Invoice core {
+    kind: Direction describe "income for an invoice to a customer, expense for a bill from a vendor"
+    number: String unique
+    contact: Contact
+    issued_at: DateTime
+    due_at: DateTime
+    currency: String
+    category: Category?
+    lines: LineItem[] owned
+    notes: Text?
+    status: InvoiceStatus state default draft
+    paid: Money default 0
+    payments: Transaction[]
+    total: Money = sum(lines.map(l, l.total))
+    due: Money = total - paid
+    overdue: Bool = status in [sent, received, partial] && due_at < now
+
+    invariant "due on or after the issue" { due_at >= issued_at }
+    invariant "paid never above the total" { paid <= total }
+
+    policy read { actor.is(Bookkeeper) || actor.is(Accountant) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  enum ReconciliationStatus {
+    open
+    reconciled
+  }
+
+  entity Reconciliation core {
+    account: Account
+    started_at: DateTime
+    ended_at: DateTime
+    closing_balance: Money describe "The balance the bank statement shows at the end of the period"
+    transactions: Transaction[]
+    status: ReconciliationStatus state default open
+    opening_balance: Money = account.opening_balance + sum(account.transactions.filter(t, t.kind == income && t.paid_at < started_at).map(t, t.amount)) - sum(account.transactions.filter(t, t.kind == expense && t.paid_at < started_at).map(t, t.amount))
+    cleared: Money = sum(transactions.filter(t, t.kind == income).map(t, t.amount)) - sum(transactions.filter(t, t.kind == expense).map(t, t.amount))
+    difference: Money = closing_balance - opening_balance - cleared
+
+    invariant "period ends after it starts" { ended_at >= started_at }
+
+    policy read { actor.is(Bookkeeper) || actor.is(Accountant) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  // L2 Behavior
+  event PaymentRecorded {
+    invoice: Invoice
+    payment: Transaction
+  }
+
+  action CreateInvoice {
+    input {
+      kind: Direction
+      number: String
+      contact: Contact
+      issued_at: DateTime
+      due_at: DateTime
+      currency: String
+    }
+    effect {
+      create Invoice { kind = kind, number = number, contact = contact, issued_at = issued_at, due_at = due_at, currency = currency }
+    }
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action AddLine on Invoice {
+    input {
+      name: String
+      quantity: Decimal
+      price: Money
+      tax_rate: Decimal
+    }
+    requires { price > 0 } else NoPrice
+    effect {
+      create LineItem as line { name = name, quantity = quantity, price = price, tax_rate = tax_rate }
+      set lines = lines + [line]
+    }
+    errors NoPrice
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action IssueInvoice on Invoice core does "Emails an invoice to the customer when asked; a bill is only marked received" {
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action RecordPartPayment on Invoice core does "Converts the amount when the account keeps another currency than the invoice" {
+    input {
+      amount: Money
+      account: Account
+      method: String
+    }
+    requires { amount > 0 } else NoAmount
+    requires { amount <= due } else Overpayment
+    requires { amount < due } else PaysInFull
+    effect {
+      create Transaction as payment { kind = kind, account = account, paid_at = now, amount = amount, method = method, contact = contact, invoice = this, category = category }
+      update payment.account {
+        set transactions = transactions + [payment]
+      }
+      set payments = payments + [payment]
+      set paid = paid + amount
+      emit PaymentRecorded { invoice = this, payment = payment }
+    }
+    errors NoAmount, Overpayment, PaysInFull
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action RecordPayment on Invoice core {
+    input {
+      account: Account
+      method: String
+    }
+    effect {
+      create Transaction as payment { kind = kind, account = account, paid_at = now, amount = due, method = method, contact = contact, invoice = this, category = category }
+      update payment.account {
+        set transactions = transactions + [payment]
+      }
+      set payments = payments + [payment]
+      set paid = total
+      emit PaymentRecorded { invoice = this, payment = payment }
+    }
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action CancelInvoice on Invoice {
+    requires { !payments.exists(p, p.reconciled) } else Reconciled
+    effect {
+      for p in payments {
+        delete p
+      }
+      set paid = 0
+    }
+    errors Reconciled
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action RestoreInvoice on Invoice {
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  machine InvoiceFlow on Invoice.status core {
+    transition draft -> paid via IssueInvoice when { total == 0 }
+    transition draft -> sent via IssueInvoice when { kind == income }
+    transition draft -> received via IssueInvoice when { kind == expense }
+    transition sent, received, partial -> partial via RecordPartPayment
+    transition sent, received, partial -> paid via RecordPayment
+    transition sent, received, partial, paid -> cancelled via CancelInvoice
+    transition cancelled -> draft via RestoreInvoice
+  }
+
+  action RecordTransaction on Account core {
+    input {
+      kind: Direction
+      amount: Money
+      method: String
+      category: Category?
+      contact: Contact?
+    }
+    effect {
+      create Transaction as entry { kind = kind, account = this, paid_at = now, amount = amount, method = method, category = category, contact = contact }
+      set transactions = transactions + [entry]
+    }
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action DeleteTransaction on Transaction {
+    requires { !reconciled } else Reconciled
+    effect {
+      delete self
+    }
+    errors Reconciled
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action StartReconciliation on Account {
+    input {
+      started_at: DateTime
+      ended_at: DateTime
+      closing_balance: Money
+    }
+    effect {
+      create Reconciliation as statement { account = this, started_at = started_at, ended_at = ended_at, closing_balance = closing_balance }
+      set reconciliations = reconciliations + [statement]
+    }
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action ClearTransaction on Reconciliation {
+    input {
+      transaction: Transaction
+    }
+    requires { status == open } else Closed
+    requires { transaction.account == account && transaction.paid_at >= started_at && transaction.paid_at <= ended_at } else NotOnStatement
+    requires { !transaction.reconciled } else ClearedBefore
+    effect {
+      set transactions = transactions + [transaction]
+    }
+    errors Closed, NotOnStatement, ClearedBefore
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  action Reconcile on Reconciliation core {
+    requires { difference == 0 } else DifferenceNotZero
+    requires { !account.reconciliations.exists(r, r.status == reconciled && r.started_at <= ended_at && r.ended_at >= started_at) } else Overlapping
+    effect {
+      for t in transactions {
+        update t {
+          set reconciled = true
+        }
+      }
+    }
+    errors DifferenceNotZero, Overlapping
+    policy { actor.is(Bookkeeper) || actor.is(auth.Admin) }
+  }
+
+  machine ReconciliationFlow on Reconciliation.status {
+    transition open -> reconciled via Reconcile
+  }
+
+  // L3 Application
+  query Invoices from Invoice {
+    where { kind == income }
+    sort issued_at desc
+    paginate 25
+  }
+
+  query Bills from Invoice {
+    where { kind == expense }
+    sort issued_at desc
+    paginate 25
+  }
+
+  query Receivables from Invoice {
+    where { kind == income && status in [sent, partial] }
+    sort due_at asc
+  }
+
+  query Payables from Invoice {
+    where { kind == expense && status in [received, partial] }
+    sort due_at asc
+  }
+
+  query LinesOf from LineItem {
+    input {
+      of: Invoice
+    }
+    where { of.lines.exists(l, l == this) }
+  }
+
+  query Accounts from Account {
+    where { enabled }
+    sort name asc
+  }
+
+  query TransactionsOf from Transaction {
+    input {
+      of: Account
+    }
+    where { account == of }
+    sort paid_at desc
+    paginate 50
+  }
+
+  query Reconciliations from Reconciliation {
+    sort ended_at desc
+    paginate 25
+  }
+
+  query Reconcilable from Transaction {
+    input {
+      of: Reconciliation
+    }
+    where { account == of.account && !reconciled && paid_at >= of.started_at && paid_at <= of.ended_at }
+    sort paid_at asc
+  }
+
+  query ProfitAndLoss from Transaction handles "Sums income and expense per category and month; on the accrual basis it reads the invoices and bills by their issue date instead" {
+    input {
+      since: DateTime
+      until: DateTime
+    }
+    where { paid_at >= since && paid_at <= until }
+    sort paid_at asc
+  }
+
+  projection InvoiceRow from Invoice {
+    number
+    status
+    issued_at
+    due_at
+    total
+    due
+    overdue
+    contact_name = contact.name
+  }
+
+  projection LineRow from LineItem {
+    name
+    quantity
+    price
+    tax_rate
+    total
+  }
+
+  projection AccountRow from Account {
+    name
+    number
+    kind
+    currency
+    balance
+  }
+
+  projection TransactionRow from Transaction {
+    number
+    paid_at
+    kind
+    amount
+    method
+    reconciled
+    account_name = account.name
+    contact_name = contact.name
+  }
+
+  projection ReconciliationRow from Reconciliation {
+    started_at
+    ended_at
+    closing_balance
+    difference
+    status
+    account_name = account.name
+  }
+
+  usecase GetPaid (invoice: Invoice, into: Account) by Bookkeeper core {
+    step IssueInvoice(invoice)
+    step "wait until the customer's money shows on the account"
+    step RecordPayment(invoice, into, "bank_transfer")
+  }
+
+  usecase PayBill (bill: Invoice, from: Account) by Bookkeeper core {
+    step IssueInvoice(bill)
+    step RecordPayment(bill, from, "bank_transfer")
+  }
+
+  usecase ReconcileStatement (statement: Reconciliation) by Bookkeeper core {
+    step "tick every transaction the bank statement shows"
+    step Reconcile(statement)
+  }
+
+  // L5 Experience
+  page InvoiceList route "/accounting/sales/invoices" {
+    list Invoices as InvoiceRow { number, contact_name, issued_at, due_at, status, total, due } actions IssueInvoice
+    form CreateInvoice
+  }
+
+  page BillList route "/accounting/purchases/bills" {
+    list Bills as InvoiceRow { number, contact_name, issued_at, due_at, status, total, due } actions IssueInvoice
+    form CreateInvoice
+  }
+
+  page InvoiceDetail route "/accounting/invoices/{of}" {
+    detail InvoiceRow actions IssueInvoice, RecordPayment, CancelInvoice, RestoreInvoice
+    list LinesOf as LineRow
+    form AddLine
+    form RecordPartPayment
+  }
+
+  page AccountList route "/accounting/banking/accounts" {
+    list Accounts as AccountRow
+  }
+
+  page AccountDetail route "/accounting/banking/accounts/{of}" {
+    detail AccountRow
+    list TransactionsOf as TransactionRow { number, paid_at, kind, amount, contact_name, reconciled } actions DeleteTransaction
+    form RecordTransaction
+    form StartReconciliation
+  }
+
+  page ReconciliationList route "/accounting/banking/reconciliations" {
+    list Reconciliations as ReconciliationRow
+  }
+
+  page ReconciliationDetail route "/accounting/banking/reconciliations/{of}" {
+    detail ReconciliationRow actions Reconcile
+    list Reconcilable as TransactionRow { number, paid_at, kind, amount, contact_name }
+    form ClearTransaction
+  }
+
+  page ProfitAndLossReport route "/accounting/reports/profit-loss" {
+    list ProfitAndLoss as TransactionRow { paid_at, kind, amount, account_name }
+  }
+
+  navigation Books {
+    "Sales" icon "receipt" -> InvoiceList
+    "Purchases" icon "shopping-bag" -> BillList
+    "Banking" icon "landmark" -> AccountList {
+      "Accounts" -> AccountList
+      "Reconciliations" -> ReconciliationList
+    }
+    "Reports" icon "chart-pie" -> ProfitAndLossReport
+  }
+
+  flow GetPaidFlow for GetPaid { InvoiceList -> InvoiceDetail }
+
+  flow PayBillFlow for PayBill { BillList -> InvoiceDetail }
+
+  flow ReconcileFlow for ReconcileStatement { ReconciliationList -> ReconciliationDetail }
+
+  layout AccountingShell {
+    area top as banner
+    area menu as navigation {
+      navigation Books
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show InvoiceDetail in panel
+    place InvoiceList {
+      list span 12
+      form in dialog
+    }
+    place BillList {
+      list span 12
+      form in dialog
+    }
+    place InvoiceDetail {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place AccountList {
+      list span 12
+    }
+    place AccountDetail {
+      detail span 4
+      list span 8
+      form in dialog
+      form in dialog
+    }
+    place ReconciliationList {
+      list span 12
+    }
+    place ReconciliationDetail {
+      detail in side
+      list span 12
+      form in dialog
+    }
+    place ProfitAndLossReport {
+      list span 12
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario InvoiceIsPaidInTwoParts core describe "As a bookkeeper, I want to send an invoice and record the customer's payments against it, so that I always know what the customer still owes." {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR", opening_balance = 100 }
+      acme = create Contact { kind = customer, name = "Acme", currency = "EUR" }
+      work = create LineItem { name = "Consulting", quantity = 2, price = 50, tax_rate = 20 }
+      inv = create Invoice { kind = income, number = "INV-1", contact = acme, issued_at = now, due_at = now + duration("336h"), currency = "EUR", lines = [work] }
+    }
+    as Keeper { status = active }
+    when IssueInvoice(inv)
+    then {
+      inv.status == sent
+      inv.total == 120
+    }
+    when RecordPartPayment(inv, 40, bank, "bank_transfer")
+    then {
+      inv.status == partial
+      inv.due == 80
+      emitted PaymentRecorded
+    }
+    when RecordPayment(inv, bank, "bank_transfer")
+    then {
+      inv.status == paid
+      inv.due == 0
+      inv.payments [1].account.balance == 220
+    }
+  }
+
+  scenario BillIsPaid core describe "As a bookkeeper, I want to record a vendor's bill and pay it from an account, so that the payables and the account balance stay true." {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR", opening_balance = 500 }
+      office = create Contact { kind = vendor, name = "Office Supplies", currency = "EUR" }
+      paper = create LineItem { name = "Paper", quantity = 10, price = 5 }
+      bill = create Invoice { kind = expense, number = "B-1", contact = office, issued_at = now, due_at = now + duration("720h"), currency = "EUR", lines = [paper] }
+    }
+    as Keeper { status = active }
+    when IssueInvoice(bill)
+    then {
+      bill.status == received
+    }
+    when RecordPayment(bill, bank, "bank_transfer")
+    then {
+      bill.status == paid
+      bill.payments [0].account.balance == 450
+    }
+  }
+
+  scenario OverpaymentFails {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR" }
+      acme = create Contact { kind = customer, name = "Acme", currency = "EUR" }
+      work = create LineItem { name = "Consulting", price = 100 }
+      inv = create Invoice { kind = income, number = "INV-2", contact = acme, issued_at = now, due_at = now, currency = "EUR", lines = [work], status = sent }
+    }
+    as Keeper { status = active }
+    when RecordPartPayment(inv, 150, bank, "cash")
+    then fails Overpayment
+  }
+
+  scenario AccountantCannotRecordPayments {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR" }
+      acme = create Contact { kind = customer, name = "Acme", currency = "EUR" }
+      work = create LineItem { name = "Consulting", price = 100 }
+      inv = create Invoice { kind = income, number = "INV-3", contact = acme, issued_at = now, due_at = now, currency = "EUR", lines = [work], status = sent }
+    }
+    as Advisor { status = active }
+    when RecordPayment(inv, bank, "cash")
+    then refused
+  }
+
+  scenario StatementIsReconciled core describe "As a bookkeeper, I want to tick off the transactions on my bank statement until nothing is left over, so that my books match the bank." {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR", opening_balance = 100 }
+      fee = create Transaction { number = "TRA-1", kind = expense, account = bank, paid_at = now - duration("48h"), amount = 30, method = "bank_transfer" }
+      sale = create Transaction { number = "TRA-2", kind = income, account = bank, paid_at = now - duration("24h"), amount = 50, method = "bank_transfer" }
+      month = create Reconciliation { account = bank, started_at = now - duration("720h"), ended_at = now, closing_balance = 120 }
+    }
+    as Keeper { status = active }
+    when ClearTransaction(month, fee)
+    then {
+      month.difference == 50
+    }
+    when ClearTransaction(month, sale)
+    then {
+      month.difference == 0
+    }
+    when Reconcile(month)
+    then {
+      month.status == reconciled
+      month.transactions.all(t, t.reconciled)
+    }
+  }
+
+  scenario ReconcileWithDifferenceFails {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR", opening_balance = 100 }
+      month = create Reconciliation { account = bank, started_at = now - duration("720h"), ended_at = now, closing_balance = 120 }
+    }
+    as Keeper { status = active }
+    when Reconcile(month)
+    then fails DifferenceNotZero
+  }
+
+  scenario AccountantCannotReconcile {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR", opening_balance = 100 }
+      month = create Reconciliation { account = bank, started_at = now - duration("720h"), ended_at = now, closing_balance = 100 }
+    }
+    as Advisor { status = active }
+    when Reconcile(month)
+    then refused
+  }
+
+  scenario ReconciledTransactionStays {
+    given {
+      bank = create Account { name = "Bank", number = "DE01", currency = "EUR" }
+      fee = create Transaction { number = "TRA-1", kind = expense, account = bank, paid_at = now, amount = 30, method = "cash", reconciled = true }
+    }
+    as Keeper { status = active }
+    when DeleteTransaction(fee)
+    then fails Reconciled
+  }
+}

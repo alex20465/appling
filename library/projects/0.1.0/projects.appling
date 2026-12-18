@@ -1,0 +1,641 @@
+// Project management: projects with versions, and the work packages (tasks, bugs, milestones) planned into them, scheduled, related and delivered.
+module projects {
+  export Project, Version, WorkPackage, WorkRelation
+  export ProjectManager, Contributor
+  export Projects, WorkPackagesOf, MyWork, VersionsOf, ProjectRow, WorkPackageRow, VersionRow
+  export CreateProject, CreateWorkPackage, Start, Finish, Close, AssignVersion, CloseVersion
+  export ProjectCreated, WorkPackageFinished, VersionClosed
+
+  role ProjectManager { actor.enabled }
+  role Contributor { actor.enabled }
+
+  actor human Lead is auth.User roles ProjectManager
+  actor human Teammate is auth.User roles Contributor, auth.Member
+
+  // L1 Domain
+  enum ProjectStatus {
+    active
+    archived
+  }
+
+  enum Health {
+    not_started
+    on_track
+    at_risk
+    off_track
+    finished
+    discontinued
+  }
+
+  entity Project core {
+    name: String
+    identifier: String unique describe "Short unique name used in addresses"
+    description: Text?
+    parent: Project? describe "The project this is a subproject of"
+    public: Bool default false
+    status: ProjectStatus state default active
+    health: Health default not_started
+
+    invariant "not its own parent" { !has(parent) || parent != this }
+
+    policy read { actor.is(auth.Member) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  enum VersionStatus {
+    open
+    locked
+    closed
+  }
+
+  entity Version core {
+    project: Project
+    name: String
+    description: Text?
+    starts_at: DateTime?
+    due_at: DateTime?
+    status: VersionStatus state default open
+
+    invariant "ends after it starts" { !has(starts_at) || !has(due_at) || due_at >= starts_at }
+
+    policy read { actor.is(auth.Member) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  enum Kind {
+    task
+    bug
+    feature
+    epic
+    user_story
+    phase
+    milestone
+  }
+
+  enum Priority {
+    low
+    normal
+    high
+    immediate
+  }
+
+  enum WorkStatus {
+    new
+    in_progress
+    done
+    closed
+    rejected
+  }
+
+  entity WorkPackage core {
+    project: Project
+    kind: Kind default task
+    subject: String
+    description: Text?
+    status: WorkStatus state default new
+    priority: Priority default normal
+    author: auth.User
+    assignee: auth.User?
+    responsible: auth.User?
+    parent: WorkPackage?
+    version: Version?
+    starts_at: DateTime?
+    due_at: DateTime?
+    estimated_hours: Decimal?
+    remaining_hours: Decimal?
+    done_ratio: Int default 0
+    created_at: DateTime
+    open: Bool = !(status in [done, closed, rejected])
+    overdue: Bool = has(due_at) && due_at < now && !(status in [done, closed, rejected])
+
+    invariant "due after start" { !has(starts_at) || !has(due_at) || due_at >= starts_at }
+    invariant "a milestone is a single day" { kind != milestone || !has(starts_at) || !has(due_at) || starts_at == due_at }
+    invariant "percent between 0 and 100" { done_ratio >= 0 && done_ratio <= 100 }
+    invariant "remaining within the work" { !has(estimated_hours) || !has(remaining_hours) || remaining_hours <= estimated_hours }
+    invariant "not its own parent" { !has(parent) || parent != this }
+    invariant "parent in the same project" { !has(parent) || parent.project == project }
+    invariant "milestones have no children" { !has(parent) || parent.kind != milestone }
+    invariant "version of the same project" { !has(version) || version.project == project }
+
+    policy read { actor.is(auth.Member) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+    policy create, update { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+    policy delete { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  enum RelationType {
+    relates
+    precedes
+    blocks
+    duplicates
+    includes
+    needs
+  }
+
+  entity WorkRelation supporting {
+    from: WorkPackage
+    to: WorkPackage
+    relation_type: RelationType default relates
+    lag: Int default 0 describe "Working days between the end of the predecessor and the start of the follower"
+    description: Text?
+
+    invariant "relates two different work packages" { from != to }
+    invariant "lag never negative" { lag >= 0 }
+
+    policy read { actor.is(auth.Member) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  // L2 Behavior
+  event ProjectCreated {
+    project: Project
+  }
+
+  event WorkPackageFinished {
+    work_package: WorkPackage
+  }
+
+  event VersionClosed {
+    version: Version
+  }
+
+  action CreateProject core {
+    input {
+      name: String
+      identifier: String
+      description: Text?
+      parent: Project?
+      public: Bool
+    }
+    effect {
+      create Project as project { name = name, identifier = identifier, description = description, parent = parent, public = public }
+      emit ProjectCreated { project = project }
+    }
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Archive on Project core does "Archives the project with its subprojects; it stays readable but takes no new work" {
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Unarchive on Project {
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  machine ProjectLife on Project.status {
+    transition active -> archived via Archive
+    transition archived -> active via Unarchive
+  }
+
+  action CreateVersion core {
+    input {
+      project: Project
+      name: String
+      starts_at: DateTime?
+      due_at: DateTime?
+    }
+    effect {
+      create Version { project = project, name = name, starts_at = starts_at, due_at = due_at }
+    }
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action LockVersion on Version {
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action UnlockVersion on Version {
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action CloseVersion on Version core {
+    effect {
+      emit VersionClosed { version = this }
+    }
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  machine VersionFlow on Version.status core {
+    transition open -> locked via LockVersion
+    transition open, locked -> closed via CloseVersion
+    transition locked, closed -> open via UnlockVersion
+  }
+
+  action CreateWorkPackage core does "Creates a work package in an active project; the parent and the version must belong to the same project" {
+    input {
+      project: Project
+      kind: Kind
+      subject: String
+      description: Text?
+      priority: Priority
+      author: auth.User
+      assignee: auth.User?
+      parent: WorkPackage?
+      version: Version?
+      starts_at: DateTime?
+      due_at: DateTime?
+      estimated_hours: Decimal?
+    }
+    requires { project.status == active } else ProjectArchived
+    requires { author.email == actor.email } else NotYourAuthorship
+    requires { !has(version) || version.status == open } else VersionNotOpen
+    effect {
+      create WorkPackage { project = project, kind = kind, subject = subject, description = description, priority = priority, author = author, assignee = assignee, parent = parent, version = version, starts_at = starts_at, due_at = due_at, estimated_hours = estimated_hours, created_at = now }
+    }
+    errors ProjectArchived, NotYourAuthorship, VersionNotOpen
+    policy { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Reschedule on WorkPackage core does "Moves the dates by hand; followers of a precedes relation are to start after the end plus the lag" {
+    input {
+      starts_at: DateTime?
+      due_at: DateTime?
+    }
+    requires { !has(starts_at) || !has(due_at) || due_at >= starts_at } else DueBeforeStart
+    requires { kind != milestone || !has(starts_at) || !has(due_at) || starts_at == due_at } else MilestoneIsOneDay
+    effect {
+      set starts_at = starts_at
+      set due_at = due_at
+    }
+    errors DueBeforeStart, MilestoneIsOneDay
+    policy { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action AssignVersion on WorkPackage core does "Plans the work package into a version that is still open" {
+    input {
+      version: Version?
+    }
+    requires { !has(version) || version.status == open } else VersionNotOpen
+    requires { !has(version) || version.project == project } else OtherProject
+    effect {
+      set version = version
+    }
+    errors VersionNotOpen, OtherProject
+    policy { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Start on WorkPackage core {
+    policy { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Finish on WorkPackage core {
+    effect {
+      set done_ratio = 100
+      set remaining_hours = 0
+      emit WorkPackageFinished { work_package = this }
+    }
+    policy { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Close on WorkPackage core {
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Reject on WorkPackage {
+    policy { actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  action Reopen on WorkPackage does "Takes finished, closed or rejected work up again, unless its version is closed" {
+    requires { !has(version) || version.status != closed } else VersionClosed
+    errors VersionClosed
+    policy { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  machine WorkFlow on WorkPackage.status core {
+    transition new -> in_progress via Start
+    transition in_progress -> done via Finish
+    transition done -> closed via Close
+    transition new, in_progress -> rejected via Reject
+    transition done, closed, rejected -> in_progress via Reopen
+  }
+
+  action AddRelation {
+    input {
+      from: WorkPackage
+      to: WorkPackage
+      relation_type: RelationType
+      lag: Int
+    }
+    requires { from != to } else SameWorkPackage
+    effect {
+      create WorkRelation { from = from, to = to, relation_type = relation_type, lag = lag }
+    }
+    errors SameWorkPackage
+    policy { actor.is(Contributor) || actor.is(ProjectManager) || actor.is(auth.Admin) }
+  }
+
+  // L3 Application
+  query Projects from Project {
+    where { status == active }
+    sort name asc
+    paginate 50
+  }
+
+  query VersionsOf from Version {
+    input {
+      of: Project
+    }
+    where { project == of }
+    sort due_at asc
+  }
+
+  query WorkPackagesOf from WorkPackage {
+    input {
+      of: Project
+    }
+    where { project == of }
+    sort created_at desc
+    paginate 50
+  }
+
+  query MyWork from WorkPackage {
+    where { has(assignee) && assignee.email == actor.email && status in [new, in_progress] }
+    sort due_at asc
+    paginate 50
+  }
+
+  query RelationsOf from WorkRelation {
+    input {
+      of: WorkPackage
+    }
+    where { from == of || to == of }
+  }
+
+  projection ProjectRow from Project {
+    identifier
+    name
+    status
+    health
+    parent_name = parent.name
+    public
+  }
+
+  projection VersionRow from Version {
+    name
+    starts_at
+    due_at
+    status
+  }
+
+  projection WorkPackageRow from WorkPackage {
+    subject
+    kind
+    status
+    priority
+    assignee_name = assignee.name
+    version_name = version.name
+    starts_at
+    due_at
+    done_ratio
+    estimated_hours
+    overdue
+    description
+  }
+
+  projection RelationRow from WorkRelation {
+    from_subject = from.subject
+    relation_type
+    to_subject = to.subject
+    lag
+  }
+
+  usecase StartProject (name: String, identifier: String, parent: Project?, public: Bool) by ProjectManager {
+    step CreateProject(name, identifier, null, parent, public)
+    step "the manager plans the first versions"
+  }
+
+  usecase PlanWork (work: WorkPackage, version: Version?) by Contributor {
+    step AssignVersion(work, version)
+    step "the team schedules the work package and estimates it"
+  }
+
+  usecase DeliverWork (work: WorkPackage) by Contributor {
+    step Start(work)
+    step Finish(work)
+    step "the manager closes the finished work package"
+  }
+
+  usecase ReleaseVersion (version: Version) by ProjectManager {
+    step CloseVersion(version)
+  }
+
+  // L5 Experience
+  page ProjectList route "/projects/projects" {
+    list Projects as ProjectRow { identifier, name, health, parent_name, public } actions Archive
+    form CreateProject
+  }
+
+  page ProjectDetail route "/projects/projects/{of}" {
+    detail ProjectRow actions Archive, Unarchive
+    list VersionsOf as VersionRow { name, due_at, status } actions LockVersion, CloseVersion
+    form CreateVersion
+  }
+
+  page WorkPackageList route "/projects/projects/{of}/work-packages" {
+    list WorkPackagesOf as WorkPackageRow { subject, kind, status, priority, assignee_name, version_name, due_at, done_ratio } actions Start, Finish
+    form CreateWorkPackage
+  }
+
+  page WorkPackageDetail route "/projects/work-packages/{of}" {
+    detail WorkPackageRow actions Start, Finish, Close, Reject, Reopen
+    list RelationsOf as RelationRow { from_subject, relation_type, to_subject, lag }
+    form AddRelation
+    form Reschedule
+    form AssignVersion
+  }
+
+  page MyWorkList route "/projects/my/work" {
+    list MyWork as WorkPackageRow { subject, kind, status, priority, due_at, overdue } actions Start, Finish
+  }
+
+  navigation Planning {
+    "Projects" icon "folder" -> ProjectList
+    "My work" icon "check" -> MyWorkList
+  }
+
+  flow DeliverFlow for DeliverWork { MyWorkList -> WorkPackageDetail }
+
+  flow PlanFlow for PlanWork { ProjectDetail -> WorkPackageList -> WorkPackageDetail }
+
+  layout ProjectsShell {
+    area top as banner
+    area menu as navigation {
+      navigation Planning
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show WorkPackageDetail in panel
+    place ProjectList {
+      list span 12
+      form in dialog
+    }
+    place ProjectDetail {
+      detail span 12
+      list span 12
+      form in dialog
+    }
+    place WorkPackageList {
+      list span 12
+      form in dialog
+    }
+    place WorkPackageDetail {
+      detail span 8
+      list in side
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place MyWorkList {
+      list span 12
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  scenario ProjectIsStarted core describe "As a project manager, I want to open a project, so that work can be planned in it." {
+    as Lead { enabled = true }
+    when StartProject("Website relaunch", "relaunch", null, true)
+    then {
+      emitted ProjectCreated
+    }
+  }
+
+  scenario WorkIsPlannedIntoAVersion core describe "As a team member, I want to plan a work package into the next version, so that it ships with that release." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+      v1 = create Version { project = project, name = "1.0" }
+      work = create WorkPackage { project = project, subject = "Design the start page", author = ann, created_at = now }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when PlanWork(work, v1)
+    then {
+      work.version == v1
+    }
+    when Reschedule(work, now, now + duration("240h"))
+    then {
+      work.due_at > work.starts_at
+    }
+  }
+
+  scenario WorkIsDelivered core describe "As a team member, I want to take a work package up and finish it, so that the manager can close it." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+      work = create WorkPackage { project = project, subject = "Design the start page", author = ann, estimated_hours = 8, created_at = now }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when DeliverWork(work)
+    then {
+      work.status == done
+      work.done_ratio == 100
+      !work.open
+      emitted WorkPackageFinished
+    }
+    as Lead { enabled = true }
+    when Close(work)
+    then {
+      work.status == closed
+    }
+  }
+
+  scenario VersionIsReleased core describe "As a project manager, I want to lock and close a version, so that nothing new is planned into a release that has shipped." {
+    given {
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+      v1 = create Version { project = project, name = "1.0" }
+    }
+    as Lead { enabled = true }
+    when LockVersion(v1)
+    then {
+      v1.status == locked
+    }
+    when ReleaseVersion(v1)
+    then {
+      v1.status == closed
+      emitted VersionClosed { version = v1 }
+    }
+  }
+
+  scenario ArchivedProjectTakesNoWork {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      project = create Project { name = "Old", identifier = "old", status = archived }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when CreateWorkPackage(project, task, "Late idea", null, normal, ann, null, null, null, null, null, null)
+    then fails ProjectArchived
+  }
+
+  scenario NoWorkInAClosedVersion {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+      v1 = create Version { project = project, name = "1.0", status = closed }
+      work = create WorkPackage { project = project, subject = "Design the start page", author = ann, created_at = now }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when AssignVersion(work, v1)
+    then fails VersionNotOpen
+  }
+
+  scenario ClosedVersionKeepsFinishedWorkFinished {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+      v1 = create Version { project = project, name = "1.0", status = closed }
+      work = create WorkPackage { project = project, subject = "Design the start page", author = ann, version = v1, status = done, created_at = now }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when Reopen(work)
+    then fails VersionClosed
+  }
+
+  scenario MilestoneIsOneDay {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+      launch = create WorkPackage { project = project, kind = milestone, subject = "Go live", author = ann, created_at = now }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when Reschedule(launch, now, now + duration("48h"))
+    then fails MilestoneIsOneDay
+  }
+
+  scenario OnlyManagersCloseWork {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+      work = create WorkPackage { project = project, subject = "Design the start page", author = ann, status = done, created_at = now }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when Close(work)
+    then refused
+  }
+
+  scenario OnlyManagersArchiveProjects {
+    given {
+      project = create Project { name = "Relaunch", identifier = "relaunch" }
+    }
+    as Teammate { email = "ann@example.com", status = active }
+    when Archive(project)
+    then refused
+  }
+}

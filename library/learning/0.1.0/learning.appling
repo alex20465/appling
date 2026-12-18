@@ -1,0 +1,653 @@
+// Learning platform: courses of activities, learners enrolled manually or by key, assignments handed in and graded, quiz attempts scored, and completion that closes a learner's course.
+module learning {
+  export Course, Activity, Enrolment, ActivityCompletion, Submission, QuizAttempt
+  export Instructor, Learner
+  export Catalog, MyEnrolments, CourseEnrolments, ActivitiesOf, Gradebook, AttemptsToScore
+  export CourseRow, ActivityRow, EnrolmentRow, SubmissionRow, AttemptRow
+  export CreateCourse, PublishCourse, AddActivity, Enrol, SelfEnrol, StartSubmission, Submit, GradeSubmission, StartAttempt, FinishAttempt, ScoreAttempt, MarkDone, CompleteCourse
+  export LearnerEnrolled, SubmissionStarted, AttemptStarted, WorkGraded, CourseCompleted
+
+  role Instructor { actor.enabled }
+  role Learner { actor.enabled }
+
+  actor human Teacher is auth.User roles Instructor, auth.Member
+  actor human Student is auth.User roles Learner, auth.Member
+
+  // L1 Domain
+  enum CourseStatus {
+    draft
+    open
+  }
+
+  entity Course core {
+    name: String
+    short_name: String unique
+    instructor: auth.User describe "The teacher who owns the course"
+    self_enrolment: Bool default false
+    enrol_key: String? describe "The key a learner gives to enrol themselves, when the course asks for one"
+    activity_count: Int default 0 describe "The activities a learner completes to finish the course"
+    status: CourseStatus state default draft
+
+    policy read { actor.is(auth.Admin) || (actor.is(Instructor) && instructor.email == actor.email) || (actor.is(auth.Member) && status == open) }
+    policy create { actor.is(Instructor) || actor.is(auth.Admin) }
+    policy update, delete { actor.is(auth.Admin) || (actor.is(Instructor) && instructor.email == actor.email) }
+  }
+
+  enum ActivityKind {
+    assignment
+    quiz
+  }
+
+  entity Activity core {
+    course: Course
+    teacher: auth.User = course.instructor
+    kind: ActivityKind
+    name: String
+    max_grade: Decimal default 100
+    due_at: DateTime? describe "Work handed in after it counts as late"
+    closes_at: DateTime? describe "Nothing is accepted after it"
+
+    policy read { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || actor.is(Learner) }
+    policy create { actor.is(Instructor) || actor.is(auth.Admin) }
+    policy update, delete { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) }
+  }
+
+  enum EnrolmentStatus {
+    active
+    completed
+  }
+
+  entity Enrolment core {
+    course: Course
+    learner: auth.User
+    teacher: auth.User = course.instructor
+    status: EnrolmentStatus state default active
+    enrolled_at: DateTime
+    completed_count: Int default 0
+    remaining: Int = course.activity_count - completed_count
+    completed_at: DateTime?
+
+    policy read { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+    policy create { actor.is(Learner) || actor.is(Instructor) || actor.is(auth.Admin) }
+    policy update { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+  }
+
+  entity ActivityCompletion supporting {
+    enrolment: Enrolment
+    activity: Activity
+    learner: auth.User = enrolment.learner
+    teacher: auth.User = enrolment.course.instructor
+    completed_at: DateTime
+
+    policy read { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+    policy create { actor.is(Learner) || actor.is(Instructor) || actor.is(auth.Admin) }
+  }
+
+  enum SubmissionStatus {
+    draft
+    submitted
+    graded
+  }
+
+  entity Submission core {
+    activity: Activity
+    enrolment: Enrolment
+    learner: auth.User = enrolment.learner
+    teacher: auth.User = activity.course.instructor
+    status: SubmissionStatus state default draft
+    text: Text?
+    started_at: DateTime
+    submitted_at: DateTime?
+    late: Bool default false
+    score: Decimal?
+    feedback: Text?
+
+    policy read { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+    policy create { actor.is(Learner) || actor.is(Instructor) || actor.is(auth.Admin) }
+    policy update { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+    policy read fields score, feedback { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email && status == graded) }
+    policy update fields score, feedback { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) }
+  }
+
+  enum AttemptStatus {
+    ongoing
+    finished
+    graded
+  }
+
+  entity QuizAttempt core {
+    activity: Activity
+    enrolment: Enrolment
+    learner: auth.User = enrolment.learner
+    teacher: auth.User = activity.course.instructor
+    status: AttemptStatus state default ongoing
+    started_at: DateTime
+    finished_at: DateTime?
+    score: Decimal?
+
+    policy read { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+    policy create { actor.is(Learner) || actor.is(Instructor) || actor.is(auth.Admin) }
+    policy update { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+    policy update fields score { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) }
+  }
+
+  // L2 Behavior
+  event LearnerEnrolled {
+    enrolment: Enrolment
+  }
+
+  event SubmissionStarted {
+    submission: Submission
+  }
+
+  event AttemptStarted {
+    attempt: QuizAttempt
+  }
+
+  event WorkGraded {
+    submission: Submission
+  }
+
+  event CourseCompleted {
+    enrolment: Enrolment
+  }
+
+  action CreateCourse core {
+    input {
+      name: String
+      short_name: String
+      instructor: auth.User
+    }
+    effect {
+      create Course { name = name, short_name = short_name, instructor = instructor, status = draft }
+    }
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && instructor.email == actor.email) }
+  }
+
+  action PublishCourse on Course core {
+    requires { activity_count > 0 } else NoActivities
+    errors NoActivities
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && instructor.email == actor.email) }
+  }
+
+  machine CourseLifecycle on Course.status core {
+    transition draft -> open via PublishCourse
+  }
+
+  action AddActivity on Course core {
+    input {
+      kind: ActivityKind
+      name: String
+      max_grade: Decimal
+    }
+    effect {
+      create Activity { course = this, kind = kind, name = name, max_grade = max_grade }
+      set activity_count = activity_count + 1
+    }
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && instructor.email == actor.email) }
+  }
+
+  action Enrol on Course core does "Refuses a learner who already holds an enrolment in the course" {
+    input {
+      learner: auth.User
+    }
+    effect {
+      create Enrolment as enrolment { course = this, learner = learner, enrolled_at = now }
+      emit LearnerEnrolled { enrolment = enrolment }
+    }
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && instructor.email == actor.email) }
+  }
+
+  action SelfEnrol core does "Refuses a learner who already holds an enrolment in the course" {
+    input {
+      course: Course
+      learner: auth.User
+      key: String?
+    }
+    requires { course.status == open } else NotOpen
+    requires { course.self_enrolment } else NoSelfEnrolment
+    requires { !has(course.enrol_key) || key == course.enrol_key } else WrongKey
+    effect {
+      create Enrolment as enrolment { course = course, learner = learner, enrolled_at = now }
+      emit LearnerEnrolled { enrolment = enrolment }
+    }
+    errors NotOpen, NoSelfEnrolment, WrongKey
+    policy { actor.is(Learner) && learner.email == actor.email }
+  }
+
+  action CompleteCourse on Enrolment core {
+    requires { course.activity_count > 0 && completed_count >= course.activity_count } else Incomplete
+    effect {
+      set completed_at = now
+      emit CourseCompleted { enrolment = this }
+    }
+    errors Incomplete
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+  }
+
+  machine EnrolmentFlow on Enrolment.status core {
+    transition active -> completed via CompleteCourse
+  }
+
+  action MarkDone on Enrolment core does "Counts an activity once; refuses an activity that is already marked done for the enrolment" {
+    input {
+      activity: Activity
+    }
+    requires { activity.course == course } else WrongCourse
+    effect {
+      create ActivityCompletion { enrolment = this, activity = activity, completed_at = now }
+      set completed_count = completed_count + 1
+    }
+    errors WrongCourse
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) || (actor.is(Learner) && learner.email == actor.email) }
+  }
+
+  action StartSubmission core {
+    input {
+      enrolment: Enrolment
+      activity: Activity
+      text: Text?
+    }
+    requires { activity.kind == assignment } else NotAnAssignment
+    requires { enrolment.course == activity.course } else WrongCourse
+    requires { !has(activity.closes_at) || now <= activity.closes_at } else PastClosing
+    effect {
+      create Submission as submission { activity = activity, enrolment = enrolment, text = text, started_at = now }
+      emit SubmissionStarted { submission = submission }
+    }
+    errors NotAnAssignment, WrongCourse, PastClosing
+    policy { actor.is(Learner) && enrolment.learner.email == actor.email }
+  }
+
+  action Submit on Submission core {
+    input {
+      text: Text
+    }
+    requires { !has(activity.closes_at) || now <= activity.closes_at } else PastClosing
+    effect {
+      set text = text
+      set submitted_at = now
+      set late = has(activity.due_at) && now > activity.due_at
+    }
+    errors PastClosing
+    policy { actor.is(Learner) && learner.email == actor.email }
+  }
+
+  action GradeSubmission on Submission core {
+    input {
+      score: Decimal
+      feedback: Text?
+    }
+    requires { score >= 0 && score <= activity.max_grade } else OutOfRange
+    effect {
+      set score = score
+      set feedback = feedback
+      emit WorkGraded { submission = this }
+    }
+    errors OutOfRange
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) }
+  }
+
+  machine SubmissionFlow on Submission.status core {
+    transition draft -> submitted via Submit
+    transition submitted -> graded via GradeSubmission
+  }
+
+  action StartAttempt core {
+    input {
+      enrolment: Enrolment
+      activity: Activity
+    }
+    requires { activity.kind == quiz } else NotAQuiz
+    requires { enrolment.course == activity.course } else WrongCourse
+    requires { !has(activity.closes_at) || now <= activity.closes_at } else PastClosing
+    effect {
+      create QuizAttempt as attempt { activity = activity, enrolment = enrolment, started_at = now }
+      emit AttemptStarted { attempt = attempt }
+    }
+    errors NotAQuiz, WrongCourse, PastClosing
+    policy { actor.is(Learner) && enrolment.learner.email == actor.email }
+  }
+
+  action FinishAttempt on QuizAttempt core {
+    effect {
+      set finished_at = now
+    }
+    policy { actor.is(Learner) && learner.email == actor.email }
+  }
+
+  action ScoreAttempt on QuizAttempt core does "The answers are marked outside the module; the grader records the resulting score" {
+    input {
+      score: Decimal
+    }
+    requires { score >= 0 && score <= activity.max_grade } else OutOfRange
+    effect {
+      set score = score
+    }
+    errors OutOfRange
+    policy { actor.is(auth.Admin) || (actor.is(Instructor) && teacher.email == actor.email) }
+  }
+
+  machine AttemptFlow on QuizAttempt.status core {
+    transition ongoing -> finished via FinishAttempt
+    transition finished -> graded via ScoreAttempt
+  }
+
+  // L3 Application
+  query Catalog from Course {
+    where { status == open }
+    sort name asc
+  }
+
+  query MyEnrolments from Enrolment {
+    where { learner.email == actor.email }
+    sort enrolled_at desc
+  }
+
+  query CourseEnrolments from Enrolment {
+    input {
+      of: Course
+    }
+    where { course == of }
+    sort enrolled_at asc
+  }
+
+  query ActivitiesOf from Activity {
+    input {
+      of: Course
+    }
+    where { course == of }
+    sort name asc
+  }
+
+  query Gradebook from Submission {
+    input {
+      of: Course
+    }
+    where { activity.course == of && status in [submitted, graded] }
+    sort started_at desc
+  }
+
+  query AttemptsToScore from QuizAttempt {
+    input {
+      of: Course
+    }
+    where { activity.course == of && status == finished }
+    sort finished_at asc
+  }
+
+  projection CourseRow from Course {
+    name
+    instructor_name = instructor.name
+    status
+  }
+
+  projection ActivityRow from Activity {
+    name
+    kind
+    max_grade
+  }
+
+  projection EnrolmentRow from Enrolment {
+    learner_name = learner.name
+    course_name = course.name
+    status
+    completed_count
+  }
+
+  projection SubmissionRow from Submission {
+    learner_name = learner.name
+    activity_name = activity.name
+    status
+    late
+    score
+  }
+
+  projection AttemptRow from QuizAttempt {
+    learner_name = learner.name
+    activity_name = activity.name
+    status
+    score
+  }
+
+  usecase StartWork (enrolment: Enrolment, activity: Activity, text: Text) by Learner {
+    step StartSubmission(enrolment, activity, text)
+    step "the learner hands the draft in with Submit"
+  }
+
+  usecase MarkWork (submission: Submission, score: Decimal, feedback: Text) by Instructor {
+    step GradeSubmission(submission, score, feedback)
+  }
+
+  usecase SitQuiz (enrolment: Enrolment, activity: Activity) by Learner {
+    step StartAttempt(enrolment, activity)
+    step "the learner finishes the attempt and the grader records the score"
+  }
+
+  // L5 Experience
+  page CourseList route "/learning/courses" {
+    list Catalog as CourseRow { name, instructor_name, status } actions PublishCourse
+    form CreateCourse
+  }
+
+  page CourseDetail route "/learning/courses/{of}" {
+    detail CourseRow actions PublishCourse
+    list ActivitiesOf as ActivityRow { name, kind, max_grade }
+    list Gradebook as SubmissionRow { learner_name, activity_name, status, late, score } actions GradeSubmission
+    list AttemptsToScore as AttemptRow { learner_name, activity_name, status } actions ScoreAttempt
+    list CourseEnrolments as EnrolmentRow { learner_name, status, completed_count }
+    form AddActivity
+    form Enrol
+    form SelfEnrol
+  }
+
+  page MyLearning route "/learning/learning" {
+    list MyEnrolments as EnrolmentRow { course_name, status, completed_count } actions MarkDone, CompleteCourse
+    form StartSubmission
+    form Submit
+    form StartAttempt
+    form FinishAttempt
+  }
+
+  navigation Learning {
+    "Courses" icon "book" -> CourseList
+    "My learning" icon "graduation-cap" -> MyLearning
+  }
+
+  layout LearningShell {
+    area top as banner
+    area menu as navigation {
+      navigation Learning
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show CourseDetail in panel
+    place CourseList {
+      list span 12
+      form in dialog
+    }
+    place CourseDetail {
+      detail span 12
+      list span 12
+      list span 12
+      list span 8
+      list span 4
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place MyLearning {
+      list span 12
+      form in dialog
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario BuildAndOpenACourse core describe "As an instructor, I want to add activities to my course and open it, so that learners can find and join it." {
+    given {
+      tea = create auth.User { email = "tea@school.test", name = "Tea", status = active, created_at = now }
+      oth = create auth.User { email = "oth@school.test", name = "Oth", status = active, created_at = now }
+      course = create Course { name = "Biology", short_name = "BIO1", instructor = tea }
+    }
+    as Teacher { email = "tea@school.test", status = active }
+    when PublishCourse(course)
+    then fails NoActivities
+    when AddActivity(course, assignment, "Essay", 100)
+    then {
+      course.activity_count == 1
+    }
+    as Teacher { email = "oth@school.test", status = active }
+    when PublishCourse(course)
+    then refused
+    as Teacher { email = "tea@school.test", status = active }
+    when PublishCourse(course)
+    then {
+      course.status == open
+    }
+  }
+
+  scenario EnrolLearners core describe "As a learner, I want to enrol with the course key, and as an instructor to enrol anyone myself, so that everyone can take part." {
+    given {
+      tea = create auth.User { email = "tea@school.test", name = "Tea", status = active, created_at = now }
+      ann = create auth.User { email = "ann@school.test", name = "Ann", status = active, created_at = now }
+      course = create Course { name = "Biology", short_name = "BIO1", instructor = tea, status = open, self_enrolment = true, enrol_key = "bio" }
+    }
+    as Student { email = "ann@school.test", status = active }
+    when SelfEnrol(course, ann, "nope")
+    then fails WrongKey
+    when SelfEnrol(course, ann, "bio")
+    then {
+      emitted LearnerEnrolled
+    }
+    as Teacher { email = "tea@school.test", status = active }
+    when Enrol(course, ann)
+    then {
+      emitted LearnerEnrolled
+    }
+  }
+
+  scenario StartAnAssignment core describe "As a learner, I want to start an assignment of my course, so that I can work on my answer before handing it in." {
+    given {
+      tea = create auth.User { email = "tea@school.test", name = "Tea", status = active, created_at = now }
+      ann = create auth.User { email = "ann@school.test", name = "Ann", status = active, created_at = now }
+      course = create Course { name = "Biology", short_name = "BIO1", instructor = tea, status = open, activity_count = 2 }
+      enr = create Enrolment { course = course, learner = ann, enrolled_at = now }
+      essay = create Activity { course = course, kind = assignment, name = "Essay" }
+      closed = create Activity { course = course, kind = assignment, name = "Old", closes_at = now - duration("24h") }
+    }
+    as Student { email = "ann@school.test", status = active }
+    when StartWork(enr, closed, "Too late")
+    then fails PastClosing
+    when StartWork(enr, essay, "First thoughts")
+    then {
+      emitted SubmissionStarted
+    }
+  }
+
+  scenario HandInAndGetGraded core describe "As an instructor, I want to grade the work a learner handed in, so that the learner gets a score and feedback." {
+    given {
+      tea = create auth.User { email = "tea@school.test", name = "Tea", status = active, created_at = now }
+      ann = create auth.User { email = "ann@school.test", name = "Ann", status = active, created_at = now }
+      oth = create auth.User { email = "oth@school.test", name = "Oth", status = active, created_at = now }
+      course = create Course { name = "Biology", short_name = "BIO1", instructor = tea, status = open, activity_count = 2 }
+      enr = create Enrolment { course = course, learner = ann, enrolled_at = now }
+      essay = create Activity { course = course, kind = assignment, name = "Essay" }
+      sub = create Submission { activity = essay, enrolment = enr, started_at = now }
+    }
+    as Student { email = "ann@school.test", status = active }
+    when Submit(sub, "My final essay")
+    then {
+      sub.status == submitted
+      !sub.late
+    }
+    as Teacher { email = "oth@school.test", status = active }
+    when MarkWork(sub, 70, "Fine")
+    then refused
+    as Teacher { email = "tea@school.test", status = active }
+    when MarkWork(sub, 150, "Too much")
+    then fails OutOfRange
+    when MarkWork(sub, 85, "Well argued")
+    then {
+      sub.status == graded
+      sub.score == 85
+      emitted WorkGraded
+    }
+  }
+
+  scenario SitAQuiz core describe "As a learner, I want to take a quiz and see my score once it is marked, so that I know how I did." {
+    given {
+      tea = create auth.User { email = "tea@school.test", name = "Tea", status = active, created_at = now }
+      ann = create auth.User { email = "ann@school.test", name = "Ann", status = active, created_at = now }
+      course = create Course { name = "Biology", short_name = "BIO1", instructor = tea, status = open, activity_count = 2 }
+      enr = create Enrolment { course = course, learner = ann, enrolled_at = now }
+      quiz = create Activity { course = course, kind = quiz, name = "Midterm" }
+      att = create QuizAttempt { activity = quiz, enrolment = enr, started_at = now }
+    }
+    as Student { email = "ann@school.test", status = active }
+    when SitQuiz(enr, quiz)
+    then {
+      emitted AttemptStarted
+    }
+    when FinishAttempt(att)
+    then {
+      att.status == finished
+    }
+    as Teacher { email = "tea@school.test", status = active }
+    when ScoreAttempt(att, 70)
+    then {
+      att.status == graded
+      att.score == 70
+    }
+  }
+
+  scenario FinishTheCourse core describe "As a learner, I want to finish a course once I completed every activity, so that my enrolment shows it as done." {
+    given {
+      tea = create auth.User { email = "tea@school.test", name = "Tea", status = active, created_at = now }
+      ann = create auth.User { email = "ann@school.test", name = "Ann", status = active, created_at = now }
+      course = create Course { name = "Biology", short_name = "BIO1", instructor = tea, status = open, activity_count = 2 }
+      enr = create Enrolment { course = course, learner = ann, enrolled_at = now, completed_count = 1 }
+      quiz = create Activity { course = course, kind = quiz, name = "Midterm" }
+      other = create Course { name = "Chemistry", short_name = "CHE1", instructor = tea, status = open }
+      foreign = create Activity { course = other, kind = quiz, name = "Quiz" }
+    }
+    as Student { email = "ann@school.test", status = active }
+    when CompleteCourse(enr)
+    then fails Incomplete
+    when MarkDone(enr, foreign)
+    then fails WrongCourse
+    when MarkDone(enr, quiz)
+    then {
+      enr.completed_count == 2
+      enr.remaining == 0
+    }
+    when CompleteCourse(enr)
+    then {
+      enr.status == completed
+      emitted CourseCompleted
+    }
+  }
+}

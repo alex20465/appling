@@ -1,0 +1,641 @@
+// Electronic signature: documents prepared with recipients and placed fields, sent for signing in parallel or in turn, and sealed once every recipient has signed.
+module esign {
+  export Document, Recipient, Field, AuditEntry
+  export Sender, Signatory
+  export Documents, RecipientsOf, EventsOf, MyFields
+  export DocumentRow, RecipientRow, FieldRow, EventRow
+  export CreateDocument, AddRecipient, AddField, Send, Cancel, Sign, Reject, InsertField
+  export DocumentSent, RecipientSigned, DocumentDeclined, DocumentCompleted, DocumentCreated
+
+  role Sender { actor.enabled }
+  role Signatory { has(actor.recipient) }
+
+  actor human Author is auth.User roles Sender, auth.Member
+  actor human Signer roles Signatory {
+    recipient: Recipient describe "The recipient this person acts as, reached through the link they were sent"
+  }
+
+  // L1 Domain
+  enum SigningMode {
+    parallel
+    sequential
+  }
+
+  enum DocumentStatus {
+    draft
+    pending
+    completed
+    rejected
+    cancelled
+  }
+
+  enum RecipientRole {
+    signer
+    approver
+    viewer
+  }
+
+  enum SigningStatus {
+    waiting
+    signed
+    rejected
+  }
+
+  enum FieldKind {
+    signature
+    initials
+    name
+    email
+    date
+    text
+  }
+
+  enum EventKind {
+    sent
+    signed
+    declined
+    completed
+    cancelled
+  }
+
+  entity Document core {
+    title: String
+    owner: auth.User
+    message: Text?
+    signing_mode: SigningMode default parallel
+    status: DocumentStatus state default draft
+    created_at: DateTime
+    sent_at: DateTime?
+    completed_at: DateTime?
+    required_count: Int default 0 describe "Recipients who have to act before the document is complete"
+    signed_count: Int default 0
+    declined_count: Int default 0
+    current_order: Int default 1 describe "With sequential signing, the signing order that is up next"
+    mine: Bool = owner.email == actor.email
+    all_signed: Bool = required_count > 0 && signed_count == required_count
+    declined: Bool = declined_count > 0
+    invariant "never more signatures than recipients" { signed_count <= required_count }
+
+    invariant "has a title" { title.size() > 0 }
+    invariant "completed after sent" { !has(completed_at) || !has(sent_at) || completed_at >= sent_at }
+
+    policy read { actor.is(auth.Admin) || (actor.is(Sender) && mine) || (actor.is(Signatory) && actor.recipient.document == this) }
+    policy create, update { actor.is(Sender) || actor.is(Signatory) || actor.is(auth.Admin) }
+    policy update fields title, message, signing_mode { actor.is(Sender) && mine && status == draft }
+    policy delete { actor.is(auth.Admin) || (actor.is(Sender) && mine && status == draft) }
+  }
+
+  entity Recipient core {
+    document: Document
+    name: String
+    email: String
+    role: RecipientRole default signer
+    signing_order: Int default 1
+    status: SigningStatus state default waiting
+    signed_at: DateTime?
+    rejection_reason: Text?
+    open_fields: Int default 0
+    my_turn: Bool = document.signing_mode == parallel || signing_order == document.current_order
+
+    invariant "order starts at one" { signing_order >= 1 }
+    invariant "has an address" { email.size() > 0 }
+
+    policy read { actor.is(auth.Admin) || (actor.is(Sender) && document.mine) || (actor.is(Signatory) && this == actor.recipient) }
+    policy create, update { actor.is(Sender) || actor.is(Signatory) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) || (actor.is(Sender) && document.mine && document.status == draft) }
+  }
+
+  entity Field core {
+    document: Document
+    recipient: Recipient
+    kind: FieldKind
+    page: Int
+    x: Decimal describe "Left edge as a percentage of the page width"
+    y: Decimal describe "Top edge as a percentage of the page height"
+    width: Decimal
+    height: Decimal
+    value: Text?
+    inserted: Bool default false
+
+    invariant "pages start at one" { page >= 1 }
+    invariant "inside the page" { x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 100 && y + height <= 100 }
+    invariant "belongs to a recipient of the document" { recipient.document == document }
+
+    policy read { actor.is(auth.Admin) || (actor.is(Sender) && document.mine) || (actor.is(Signatory) && recipient == actor.recipient) }
+    policy create, update { actor.is(Sender) || actor.is(Signatory) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) || (actor.is(Sender) && document.mine && document.status == draft) }
+  }
+
+  entity AuditEntry supporting {
+    document: Document
+    kind: EventKind
+    actor_email: String?
+    occurred_at: DateTime
+    detail: String?
+
+    policy read { actor.is(auth.Admin) || (actor.is(Sender) && document.mine) }
+    policy create { actor.is(Sender) || actor.is(Signatory) || actor.is(auth.Admin) }
+    policy update, delete { false }
+  }
+
+  // L2 Behavior
+  event DocumentSent {
+    document: Document
+  }
+
+  event RecipientSigned {
+    recipient: Recipient
+  }
+
+  event DocumentDeclined {
+    recipient: Recipient
+  }
+
+  event DocumentCompleted {
+    document: Document
+  }
+
+  event DocumentCreated {
+    document: Document
+  }
+
+  action CreateDocument core {
+    input {
+      owner: auth.User
+      title: String
+      signing_mode: SigningMode
+    }
+    effect {
+      create Document as document { title = title, owner = owner, signing_mode = signing_mode, status = draft, created_at = now }
+      emit DocumentCreated { document = document }
+    }
+    policy { actor.is(Sender) && owner.email == actor.email }
+  }
+
+  action AddRecipient on Document core does "Refuses an address that already is a recipient of the document" {
+    input {
+      name: String
+      email: String
+      role: RecipientRole
+      signing_order: Int
+    }
+    requires { status == draft } else NotDraft
+    effect {
+      set required_count = required_count + 1
+      create Recipient { document = this, name = name, email = email, role = role, signing_order = signing_order }
+    }
+    errors NotDraft
+    policy { actor.is(Sender) && mine }
+  }
+
+  action AddField on Recipient core {
+    input {
+      kind: FieldKind
+      page: Int
+      x: Decimal
+      y: Decimal
+      width: Decimal
+      height: Decimal
+    }
+    requires { document.status == draft } else NotDraft
+    effect {
+      set open_fields = open_fields + 1
+      create Field { document = document, recipient = this, kind = kind, page = page, x = x, y = y, width = width, height = height }
+    }
+    errors NotDraft
+    policy { actor.is(Sender) && document.mine }
+  }
+
+  action Send on Document core does "Emails the signing link to the recipients; with sequential signing the next recipient in order is invited after each signature" {
+    requires { required_count > 0 } else NoRecipients
+    effect {
+      set sent_at = now
+      create AuditEntry { document = this, kind = sent, occurred_at = now }
+      emit DocumentSent { document = this }
+    }
+    errors NoRecipients
+    policy { actor.is(Sender) && mine }
+  }
+
+  action Cancel on Document core {
+    input {
+      reason: String?
+    }
+    effect {
+      create AuditEntry { document = this, kind = cancelled, actor_email = actor.email, occurred_at = now, detail = reason }
+    }
+    policy { actor.is(Sender) && mine }
+  }
+
+  action Seal on Document internal does "Merges the inserted fields and the signing certificate into the stored file, which is then frozen" {
+    requires { all_signed } else NotAllSigned
+    effect {
+      set completed_at = now
+      create AuditEntry { document = this, kind = completed, occurred_at = now }
+      emit DocumentCompleted { document = this }
+    }
+    errors NotAllSigned
+    policy { actor.is(auth.Admin) || (actor.is(Sender) && mine) }
+  }
+
+  action MarkRejected on Document internal {
+    requires { declined } else NobodyDeclined
+    errors NobodyDeclined
+    policy { actor.is(auth.Admin) || (actor.is(Sender) && mine) }
+  }
+
+  machine DocumentFlow on Document.status core {
+    transition draft -> pending via Send
+    transition pending -> completed via Seal
+    transition pending -> rejected via MarkRejected
+    transition pending -> cancelled via Cancel
+  }
+
+  job SealDocuments every "*/5 * * * *" run Seal where { status == pending && all_signed }
+  job CloseDeclined every "*/5 * * * *" run MarkRejected where { status == pending && declined }
+
+  action InsertField on Field core {
+    input {
+      value: Text
+    }
+    requires { document.status == pending } else NotPending
+    requires { !inserted } else AlreadyInserted
+    effect {
+      set value = value
+      set inserted = true
+      update recipient {
+        set open_fields = open_fields - 1
+      }
+    }
+    errors NotPending, AlreadyInserted
+    policy { actor.is(Signatory) && recipient == actor.recipient }
+  }
+
+  action Sign on Recipient core does "Signing, approving and acknowledging all use this action; the role of the recipient decides the wording only" {
+    requires { document.status == pending } else NotPending
+    requires { my_turn } else NotYourTurn
+    requires { open_fields == 0 } else FieldsOpen
+    effect {
+      set signed_at = now
+      update document {
+        set signed_count = signed_count + 1
+        set current_order = current_order + 1
+      }
+      create AuditEntry { document = document, kind = signed, actor_email = email, occurred_at = now }
+      emit RecipientSigned { recipient = this }
+    }
+    errors NotPending, NotYourTurn, FieldsOpen
+    policy { actor.is(Signatory) && this == actor.recipient }
+  }
+
+  action Reject on Recipient core {
+    input {
+      reason: Text
+    }
+    requires { document.status == pending } else NotPending
+    effect {
+      set rejection_reason = reason
+      update document {
+        set declined_count = declined_count + 1
+      }
+      create AuditEntry { document = document, kind = declined, actor_email = email, occurred_at = now, detail = reason }
+      emit DocumentDeclined { recipient = this }
+    }
+    errors NotPending
+    policy { actor.is(Signatory) && this == actor.recipient }
+  }
+
+  machine SigningFlow on Recipient.status core {
+    transition waiting -> signed via Sign
+    transition waiting -> rejected via Reject
+  }
+
+  // L3 Application
+  query Documents from Document {
+    where { mine }
+    sort created_at desc
+    paginate 50
+  }
+
+  query RecipientsOf from Recipient {
+    input {
+      of: Document
+    }
+    where { document == of }
+    sort signing_order asc
+  }
+
+  query EventsOf from AuditEntry {
+    input {
+      of: Document
+    }
+    where { document == of }
+    sort occurred_at asc
+  }
+
+  query MyFields from Field {
+    where { recipient == actor.recipient }
+    sort page asc
+  }
+
+  projection DocumentRow from Document {
+    title
+    status
+    signing_mode
+    required_count
+    signed_count
+    created_at
+    completed_at
+    owner_name = owner.name
+  }
+
+  projection RecipientRow from Recipient {
+    name
+    email
+    role
+    signing_order
+    status
+    open_fields
+    signed_at
+  }
+
+  projection FieldRow from Field {
+    kind
+    page
+    recipient_name = recipient.name
+    inserted
+    value
+  }
+
+  projection EventRow from AuditEntry {
+    kind
+    actor_email
+    occurred_at
+    detail
+  }
+
+  usecase PrepareDocument (owner: auth.User, title: String, signing_mode: SigningMode) by Sender {
+    step CreateDocument(owner, title, signing_mode)
+    step "the sender adds recipients and places their fields"
+  }
+
+  usecase SendForSigning (document: Document) by Sender {
+    step Send(document)
+    step "each recipient signs or declines"
+    step "the document is sealed once everyone has signed"
+  }
+
+  usecase SignDocument (recipient: Recipient) by Signatory {
+    step Sign(recipient)
+  }
+
+  usecase DeclineToSign (recipient: Recipient, reason: Text) by Signatory {
+    step Reject(recipient, reason)
+  }
+
+  // L5 Experience
+  page DocumentList route "/esign/documents" {
+    list Documents as DocumentRow { title, status, signing_mode, signed_count, required_count, created_at } actions Send, Cancel
+    form CreateDocument
+  }
+
+  page DocumentDetail route "/esign/documents/{of}" {
+    detail DocumentRow actions Send, Cancel
+    list RecipientsOf as RecipientRow { name, email, role, signing_order, status, open_fields, signed_at } actions AddField
+    list EventsOf as EventRow { kind, actor_email, occurred_at, detail }
+    form AddRecipient
+  }
+
+  page SigningPage route "/esign/sign/{id}" {
+    detail RecipientRow actions Sign, Reject
+    list MyFields as FieldRow { kind, page, inserted, value } actions InsertField
+  }
+
+  navigation Signing {
+    "Documents" icon "file-signature" -> DocumentList
+  }
+
+  layout EsignShell {
+    area top as banner
+    area menu as navigation {
+      navigation Signing
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    place DocumentList {
+      list span 12
+      form in dialog
+    }
+    place DocumentDetail {
+      detail span 12
+      list span 12
+      list span 12
+      form in dialog
+    }
+    place SigningPage {
+      detail span 4
+      list span 8
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  scenario PrepareADocument core describe "As a sender, I want to start a document for signing, so that I can add its recipients and fields next." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+    }
+    as Author { email = "ann@example.com", status = active }
+    when PrepareDocument(ann, "NDA", parallel)
+    then {
+      emitted DocumentCreated
+    }
+  }
+
+  scenario RecipientsAndFieldsAreAddedToADraft core describe "As a sender, I want to add a recipient and place their signature field, so that the document is ready to send." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+    }
+    as Author { email = "ann@example.com", status = active }
+    when AddRecipient(doc, "Cid", "cid@example.com", signer, 2)
+    then {
+      doc.required_count == 1
+    }
+    when AddField(bea, signature, 1, 10, 10, 20, 5)
+    then {
+      bea.open_fields == 1
+    }
+  }
+
+  scenario SendForSigningInvitesTheRecipients core describe "As a sender, I want to send a prepared document, so that its recipients can sign it." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Author { email = "ann@example.com", status = active }
+    when SendForSigning(doc)
+    then {
+      doc.status == pending
+      has(doc.sent_at)
+      emitted DocumentSent
+    }
+  }
+
+  scenario SignedByEveryoneIsSealed core describe "As a recipient, I want to fill my fields and sign, so that the document is completed and sealed once everyone has signed." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, status = pending, sent_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com", open_fields = 1 }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Signer { recipient = bea }
+    when InsertField(sig, "Bea")
+    then {
+      sig.inserted
+      sig.recipient.open_fields == 0
+    }
+    when SignDocument(sig.recipient)
+    then {
+      sig.recipient.status == signed
+      sig.recipient.document.signed_count == 1
+      emitted RecipientSigned
+    }
+    as Author { email = "ann@example.com", status = active }
+    when Seal(sig.recipient.document)
+    then {
+      sig.recipient.document.status == completed
+      has(sig.recipient.document.completed_at)
+      emitted DocumentCompleted
+    }
+  }
+
+  scenario DecliningClosesTheDocument core describe "As a recipient, I want to decline a document I disagree with, so that the sender sees it rejected and nobody signs it." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, status = pending, sent_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Signer { recipient = bea }
+    when DeclineToSign(bea, "Wrong terms")
+    then {
+      bea.status == rejected
+      bea.document.declined_count == 1
+      emitted DocumentDeclined
+    }
+    as Author { email = "ann@example.com", status = active }
+    when MarkRejected(bea.document)
+    then {
+      bea.document.status == rejected
+    }
+  }
+
+  scenario SenderWithdrawsAPendingDocument core describe "As a sender, I want to cancel a document that is out for signing, so that nobody can sign it any more." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, status = pending, sent_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Author { email = "ann@example.com", status = active }
+    when Cancel(doc, "Superseded")
+    then {
+      doc.status == cancelled
+    }
+  }
+
+  scenario SendNeedsARecipient {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Author { email = "ann@example.com", status = active }
+    when Send(doc)
+    then fails NoRecipients
+  }
+
+  scenario SigningNeedsEveryFieldFilled {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, status = pending, sent_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com", open_fields = 1 }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Signer { recipient = bea }
+    when SignDocument(bea)
+    then fails FieldsOpen
+  }
+
+  scenario SequentialSigningKeepsTheOrder {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, status = pending, signing_mode = sequential, required_count = 2 }
+      first = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      bea = create Recipient { document = doc, name = "Cid", email = "cid@example.com", signing_order = 2 }
+    }
+    as Signer { recipient = bea }
+    when SignDocument(bea)
+    then fails NotYourTurn
+  }
+
+  scenario OnlyTheRecipientSigns {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, status = pending, sent_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+      cid = create Recipient { document = doc, name = "Cid", email = "cid@example.com" }
+    }
+    as Signer { recipient = cid }
+    when SignDocument(bea)
+    then refused
+  }
+
+  scenario OnlyTheOwnerSends {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Author { email = "eve@example.com", status = active }
+    when Send(doc)
+    then refused
+  }
+
+  scenario RecipientsCannotCancel {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      doc = create Document { title = "NDA", owner = ann, created_at = now, status = pending, sent_at = now, required_count = 1 }
+      bea = create Recipient { document = doc, name = "Bea", email = "bea@example.com" }
+      sig = create Field { document = doc, recipient = bea, kind = signature, page = 1, x = 10, y = 10, width = 20, height = 5 }
+    }
+    as Signer { recipient = bea }
+    when Cancel(doc, null)
+    then refused
+  }
+}

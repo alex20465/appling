@@ -1,0 +1,588 @@
+// CRM: companies, their contacts and leads that sales reps move through a pipeline until they are won or lost, with the follow-up tasks and notes that keep each relationship going.
+module crm {
+  export Company, Contact, Lead, SalesRep
+  export Task, Note, LeadStage, TaskStatus
+  export OpenLeads, MyLeads, MyTasks, LeadRow, CompanyRow, ContactRow, TaskRow
+  export AddLead, Qualify, Meet, Propose, Win, Lose, Reopen, ScheduleFollowUp, LogNote
+  export LeadWon, LeadLost
+
+  role SalesRep { actor.enabled }
+
+  actor human Rep is auth.User roles SalesRep
+
+  // L1 Domain
+  entity Company core {
+    name: String unique
+    website: String?
+    linkedin: String?
+    address: Text?
+    annual_revenue: Money?
+    owner: auth.User? describe "The rep who owns the account"
+
+    invariant "revenue never negative" { !has(annual_revenue) || annual_revenue >= 0 }
+
+    policy read, create, update { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Contact core {
+    name: String
+    email: String?
+    phone: String?
+    job_title: String?
+    linkedin: String?
+    company: Company?
+
+    policy read, create, update { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum LeadStage {
+    new
+    qualified
+    meeting
+    proposal
+    won
+    lost
+  }
+
+  entity Lead core {
+    title: String
+    contact: Contact? describe "The point of contact"
+    company: Company?
+    owner: auth.User
+    value: Money default 0
+    stage: LeadStage state default new
+    created_at: DateTime
+    close_date: DateTime? describe "When the rep expects the deal to close"
+    closed_at: DateTime?
+    lost_reason: String?
+
+    invariant "value never negative" { value >= 0 }
+
+    policy read, create { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy update { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum TaskStatus {
+    todo
+    in_progress
+    done
+  }
+
+  entity Task supporting {
+    title: String
+    body: Text?
+    due_at: DateTime?
+    status: TaskStatus state default todo
+    assignee: auth.User?
+    company: Company?
+    contact: Contact?
+    lead: Lead?
+    completed_at: DateTime?
+
+    policy read, create, update { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Note supporting {
+    title: String
+    body: Text?
+    author: auth.User
+    created_at: DateTime
+    company: Company?
+    contact: Contact?
+    lead: Lead?
+
+    policy read { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy create { actor.is(SalesRep) || actor.is(auth.Admin) }
+    policy update, delete { actor.is(auth.Admin) || (actor.is(SalesRep) && author.email == actor.email) }
+  }
+
+  // L2 Behavior
+  event LeadWon {
+    lead: Lead
+  }
+
+  event LeadLost {
+    lead: Lead
+  }
+
+  action AddLead core {
+    input {
+      title: String
+      owner: auth.User
+      contact: Contact?
+      company: Company?
+      value: Money?
+      close_date: DateTime?
+    }
+    requires { !has(value) || value >= 0 } else NegativeValue
+    effect {
+      create Lead { title = title, owner = owner, contact = contact, company = company, value = value, close_date = close_date, created_at = now, stage = new }
+    }
+    errors NegativeValue
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action Qualify on Lead core {
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action Meet on Lead {
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action Propose on Lead core {
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action Win on Lead core {
+    effect {
+      set closed_at = now
+      emit LeadWon { lead = this }
+    }
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action Lose on Lead core {
+    input {
+      reason: String?
+    }
+    effect {
+      set closed_at = now
+      set lost_reason = reason
+      emit LeadLost { lead = this }
+    }
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action Reopen on Lead {
+    effect {
+      set closed_at = null
+      set lost_reason = null
+    }
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action Reassign on Lead {
+    input {
+      to: auth.User
+    }
+    effect {
+      set owner = to
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine Pipeline on Lead.stage core {
+    transition new -> qualified via Qualify
+    transition qualified -> meeting via Meet
+    transition qualified, meeting -> proposal via Propose
+    transition proposal -> won via Win
+    transition new, qualified, meeting, proposal -> lost via Lose
+    transition lost -> new via Reopen
+  }
+
+  action ScheduleFollowUp on Lead core {
+    input {
+      title: String
+      due_at: DateTime
+      assignee: auth.User?
+    }
+    effect {
+      create Task { title = title, due_at = due_at, assignee = assignee, lead = this, company = company, contact = contact }
+    }
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && owner.email == actor.email) }
+  }
+
+  action AddTask {
+    input {
+      title: String
+      due_at: DateTime?
+      assignee: auth.User?
+      company: Company?
+      contact: Contact?
+      lead: Lead?
+    }
+    effect {
+      create Task { title = title, due_at = due_at, assignee = assignee, company = company, contact = contact, lead = lead }
+    }
+    policy { actor.is(SalesRep) || actor.is(auth.Admin) }
+  }
+
+  action StartTask on Task {
+    policy { actor.is(SalesRep) || actor.is(auth.Admin) }
+  }
+
+  action CompleteTask on Task core {
+    effect {
+      set completed_at = now
+    }
+    policy { actor.is(SalesRep) || actor.is(auth.Admin) }
+  }
+
+  action ReopenTask on Task {
+    effect {
+      set completed_at = null
+    }
+    policy { actor.is(SalesRep) || actor.is(auth.Admin) }
+  }
+
+  machine TaskFlow on Task.status {
+    transition todo -> in_progress via StartTask
+    transition todo, in_progress -> done via CompleteTask
+    transition done -> todo via ReopenTask
+  }
+
+  action LogNote core {
+    input {
+      title: String
+      body: Text?
+      author: auth.User
+      company: Company?
+      contact: Contact?
+      lead: Lead?
+    }
+    effect {
+      create Note { title = title, body = body, author = author, created_at = now, company = company, contact = contact, lead = lead }
+    }
+    policy { actor.is(auth.Admin) || (actor.is(SalesRep) && author.email == actor.email) }
+  }
+
+  // L3 Application
+  query OpenLeads from Lead {
+    where { stage in [new, qualified, meeting, proposal] }
+    sort created_at desc
+    paginate 50
+  }
+
+  query MyLeads from Lead {
+    where { owner.email == actor.email && stage in [new, qualified, meeting, proposal] }
+    sort created_at desc
+  }
+
+  query LeadsOf from Lead {
+    input {
+      of: Company
+    }
+    where { company == of }
+    sort created_at desc
+  }
+
+  query AllCompanies from Company {
+    sort name asc
+    paginate 50
+  }
+
+  query AllContacts from Contact {
+    sort name asc
+    paginate 50
+  }
+
+  query ContactsOf from Contact {
+    input {
+      of: Company
+    }
+    where { company == of }
+    sort name asc
+  }
+
+  query MyTasks from Task {
+    where { assignee.email == actor.email && status in [todo, in_progress] }
+    sort due_at asc
+  }
+
+  query OverdueTasks from Task {
+    where { status in [todo, in_progress] && due_at < now }
+    sort due_at asc
+    paginate 50
+  }
+
+  query NotesOfLead from Note {
+    input {
+      of: Lead
+    }
+    where { lead == of }
+    sort created_at desc
+  }
+
+  projection LeadRow from Lead {
+    title
+    stage
+    value
+    close_date
+    contact_name = contact.name
+    company_name = company.name
+    owner_email = owner.email
+  }
+
+  projection CompanyRow from Company {
+    name
+    website
+    address
+    annual_revenue
+  }
+
+  projection ContactRow from Contact {
+    name
+    email
+    phone
+    job_title
+    company_name = company.name
+  }
+
+  projection TaskRow from Task {
+    title
+    due_at
+    status
+    assignee_email = assignee.email
+  }
+
+  projection NoteRow from Note {
+    title
+    body
+    created_at
+    author_email = author.email
+  }
+
+  usecase WorkLead (lead: Lead, title: String, due_at: DateTime) by SalesRep {
+    step Qualify(lead)
+    step ScheduleFollowUp(lead, title, due_at)
+  }
+
+  usecase CloseLead (lead: Lead) by SalesRep {
+    step Propose(lead)
+    step Win(lead)
+  }
+
+  usecase LoseLead (lead: Lead, reason: String) by SalesRep {
+    step Lose(lead, reason)
+  }
+
+  // L5 Experience
+  page Leads route "/crm/leads" {
+    list OpenLeads as LeadRow { title, stage, value, close_date, contact_name, company_name, owner_email } actions Qualify, Lose
+    form AddLead
+  }
+
+  page LeadDetail route "/crm/leads/{id}" {
+    detail LeadRow actions Qualify, Meet, Propose, Win, Lose, Reopen, ScheduleFollowUp
+    list NotesOfLead as NoteRow { title, body, created_at, author_email }
+    form Lose
+    form ScheduleFollowUp
+    form LogNote
+  }
+
+  page Companies route "/crm/companies" {
+    list AllCompanies as CompanyRow { name, website, address, annual_revenue }
+  }
+
+  page CompanyDetail route "/crm/companies/{id}" {
+    detail CompanyRow
+    list ContactsOf as ContactRow { name, email, phone, job_title }
+    list LeadsOf as LeadRow { title, stage, value, owner_email }
+  }
+
+  page Contacts route "/crm/contacts" {
+    list AllContacts as ContactRow { name, email, phone, job_title, company_name }
+  }
+
+  page Tasks route "/crm/tasks" {
+    list MyTasks as TaskRow { title, due_at, status } actions StartTask, CompleteTask
+    list OverdueTasks as TaskRow { title, due_at, assignee_email, status } actions CompleteTask
+    form AddTask
+  }
+
+  navigation Sales {
+    "Leads" icon "target" -> Leads
+    "Companies" icon "building" -> Companies
+    "Contacts" icon "users" -> Contacts
+    "Tasks" icon "check" -> Tasks
+  }
+
+  flow CloseFlow for CloseLead { Leads -> LeadDetail }
+
+  flow WorkFlow for WorkLead { Leads -> LeadDetail -> Tasks }
+
+  layout CrmShell {
+    area top as banner
+    area menu as navigation {
+      navigation Sales
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show LeadDetail in panel
+    place Leads {
+      list span 12
+      form in dialog
+    }
+    place LeadDetail {
+      detail span 8
+      list span 12
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place Companies {
+      list span 12
+    }
+    place CompanyDetail {
+      detail span 12
+      list span 6
+      list span 6
+    }
+    place Contacts {
+      list span 12
+    }
+    place Tasks {
+      list span 8
+      list in side
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario QualifyAndFollowUp core describe "As a sales rep, I want to qualify a new lead and schedule a follow-up, so that no lead is left waiting." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      pat = create Contact { name = "Pat Moss" }
+      lead = create Lead { title = "Pilot", owner = ann, contact = pat, created_at = now }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when WorkLead(lead, "Call Pat", now + duration("72h"))
+    then {
+      lead.stage == qualified
+    }
+  }
+
+  scenario LeadIsWon core describe "As a sales rep, I want to walk my lead through the pipeline to won, so that the deal is booked." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      lead = create Lead { title = "Pilot", owner = ann, created_at = now, value = 5000 }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when Qualify(lead)
+    then {
+      lead.stage == qualified
+    }
+    when Meet(lead)
+    then {
+      lead.stage == meeting
+    }
+    when CloseLead(lead)
+    then {
+      lead.stage == won
+      has(lead.closed_at)
+      emitted LeadWon { lead = lead }
+    }
+  }
+
+  scenario LeadIsLostAndReopened core describe "As a sales rep, I want to record why a lead was lost and bring it back when the customer returns." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      lead = create Lead { title = "Pilot", owner = ann, created_at = now, stage = proposal }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when LoseLead(lead, "Budget")
+    then {
+      lead.stage == lost
+      lead.lost_reason == "Budget"
+    }
+    when Reopen(lead)
+    then {
+      lead.stage == new
+      !has(lead.closed_at)
+    }
+  }
+
+  scenario TaskIsWorked core describe "As a sales rep, I want to start and complete a follow-up task, so that the work is visible to the team." {
+    given {
+      task = create Task { title = "Call Pat" }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when StartTask(task)
+    then {
+      task.status == in_progress
+    }
+    when CompleteTask(task)
+    then {
+      task.status == done
+      has(task.completed_at)
+    }
+  }
+
+  scenario NoteIsLogged core describe "As a sales rep, I want to log a note on a lead, so that the team knows what was agreed." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      lead = create Lead { title = "Pilot", owner = ann, created_at = now }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when LogNote("Kickoff call", "Wants a pilot in March", ann, null, null, lead)
+    then {
+      lead.stage == new
+    }
+  }
+
+  scenario NegativeValueFails {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when AddLead("Pilot", ann, null, null, -5, null)
+    then fails NegativeValue
+  }
+
+  scenario OnlyTheOwnerMovesALead {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      lead = create Lead { title = "Pilot", owner = ann, created_at = now }
+    }
+    as Rep { email = "bob@example.com", status = active }
+    when Qualify(lead)
+    then refused
+  }
+
+  scenario AWonLeadCannotBeLost {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      lead = create Lead { title = "Pilot", owner = ann, created_at = now, stage = won }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when Lose(lead, "Late")
+    then fails
+  }
+
+  scenario OnlyAdminReassigns {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      bob = create auth.User { email = "bob@example.com", name = "Bob", status = active, created_at = now }
+      lead = create Lead { title = "Pilot", owner = ann, created_at = now }
+    }
+    as Rep { email = "ann@example.com", status = active }
+    when Reassign(lead, bob)
+    then refused
+  }
+}

@@ -1,0 +1,649 @@
+// Inventory: tagged assets of a given model that are registered, checked out to people or places and checked back in, audited, serviced and retired, and equipment that colleagues request.
+module inventory {
+  export Asset, AssetModel, Category, Location, StatusLabel, Maintenance, AssetRequest, Movement
+  export InventoryManager, Requester
+  export Assets, MyAssets, Requestable, OpenMaintenance, PendingRequests, MyRequests, MovementsOf
+  export AssetRow, MovementRow, MaintenanceRow, RequestRow
+  export RegisterAsset, CheckOut, CheckIn, Audit, Retire, Restore, LogMaintenance, CompleteMaintenance, RequestAsset, FulfilRequest, CancelRequest
+  export AssetCheckedOut, AssetCheckedIn, AssetRequested
+
+  role InventoryManager { actor.enabled }
+  role Requester { actor.enabled }
+
+  actor human Keeper is auth.User roles InventoryManager
+  actor human Colleague is auth.User roles Requester, auth.Member
+
+  // L1 Domain
+  entity Location supporting {
+    name: String
+
+    policy read { actor.is(auth.Member) || actor.is(InventoryManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  entity Category supporting {
+    name: String unique
+
+    policy read { actor.is(auth.Member) || actor.is(InventoryManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  enum StatusKind {
+    deployable
+    pending
+    undeployable
+    archived
+  }
+
+  entity StatusLabel supporting {
+    name: String unique
+    kind: StatusKind
+
+    policy read { actor.is(auth.Member) || actor.is(InventoryManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  entity AssetModel core {
+    name: String
+    model_number: String?
+    category: Category
+    manufacturer: String?
+
+    policy read { actor.is(auth.Member) || actor.is(InventoryManager) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  enum AssetCustody {
+    available
+    checked_out
+    retired
+  }
+
+  entity Asset core {
+    asset_tag: String unique
+    name: String?
+    model: AssetModel
+    serial: String?
+    status: StatusLabel
+    custody: AssetCustody state default available
+    location: Location? describe "Where the asset is now"
+    purchase_cost: Money?
+    requestable: Bool default false
+    holder: auth.User? describe "The person the asset is checked out to"
+    holder_location: Location? describe "The place the asset is checked out to"
+    checked_out_at: DateTime?
+    expected_checkin: DateTime?
+    last_audit_at: DateTime?
+    next_audit_at: DateTime?
+    overdue: Bool = custody == checked_out && has(expected_checkin) && expected_checkin < now
+
+    invariant "purchase cost never negative" { !has(purchase_cost) || purchase_cost >= 0 }
+    invariant "checked out to someone" { custody != checked_out || has(holder) || has(holder_location) }
+
+    policy read { actor.is(InventoryManager) || actor.is(auth.Admin) || (actor.is(auth.Member) && (requestable || (has(holder) && holder.email == actor.email))) }
+    policy create, update { actor.is(InventoryManager) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum MovementKind {
+    checkout
+    checkin
+    audit
+  }
+
+  entity Movement supporting {
+    asset: Asset
+    kind: MovementKind
+    user: auth.User?
+    location: Location?
+    at: DateTime
+
+    policy read, create { actor.is(InventoryManager) || actor.is(auth.Admin) }
+    policy update, delete { false }
+  }
+
+  enum MaintenanceStatus {
+    underway
+    done
+  }
+
+  entity Maintenance supporting {
+    asset: Asset
+    title: String
+    started_at: DateTime
+    completed_at: DateTime?
+    cost: Money?
+    status: MaintenanceStatus state default underway
+
+    invariant "cost never negative" { !has(cost) || cost >= 0 }
+
+    policy read, create, update { actor.is(InventoryManager) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum RequestStatus {
+    waiting
+    fulfilled
+    cancelled
+  }
+
+  entity AssetRequest supporting {
+    asset: Asset
+    requested_by: auth.User
+    requested_at: DateTime
+    note: Text?
+    status: RequestStatus state default waiting
+
+    policy read, update { actor.is(InventoryManager) || actor.is(auth.Admin) || (actor.is(auth.Member) && requested_by.email == actor.email) }
+    policy create { actor.is(InventoryManager) || actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy delete { false }
+  }
+
+  // L2 Behavior
+  event AssetCheckedOut {
+    asset: Asset
+  }
+
+  event AssetCheckedIn {
+    asset: Asset
+  }
+
+  event AssetRequested {
+    request: AssetRequest
+  }
+
+  action RegisterAsset core {
+    input {
+      asset_tag: String
+      model: AssetModel
+      status: StatusLabel
+      location: Location?
+      requestable: Bool
+    }
+    effect {
+      create Asset { asset_tag = asset_tag, model = model, status = status, location = location, requestable = requestable }
+    }
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  action CheckOut on Asset core {
+    input {
+      to_user: auth.User?
+      to_location: Location?
+      expected_back: DateTime?
+    }
+    requires { status.kind == deployable } else NotDeployable
+    requires { has(to_user) || has(to_location) } else NoTarget
+    effect {
+      set holder = to_user
+      set holder_location = to_location
+      set checked_out_at = now
+      set expected_checkin = expected_back
+      create Movement { asset = this, kind = checkout, user = to_user, location = to_location, at = now }
+      emit AssetCheckedOut { asset = this }
+    }
+    errors NotDeployable, NoTarget
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  action CheckIn on Asset core {
+    input {
+      new_status: StatusLabel
+      back_to: Location?
+    }
+    effect {
+      set status = new_status
+      set location = back_to
+      set holder = null
+      set holder_location = null
+      set expected_checkin = null
+      create Movement { asset = this, kind = checkin, user = holder, location = back_to, at = now }
+      emit AssetCheckedIn { asset = this }
+    }
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  action Retire on Asset {
+    input {
+      new_status: StatusLabel
+    }
+    effect {
+      set status = new_status
+    }
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  action Restore on Asset {
+    input {
+      new_status: StatusLabel
+    }
+    effect {
+      set status = new_status
+    }
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  machine Custody on Asset.custody core {
+    transition available -> checked_out via CheckOut
+    transition checked_out -> available via CheckIn
+    transition available -> retired via Retire
+    transition retired -> available via Restore
+  }
+
+  action Audit on Asset core does "Confirms the asset was seen where it is and schedules the next audit" {
+    input {
+      next_audit: DateTime?
+    }
+    effect {
+      set last_audit_at = now
+      set next_audit_at = next_audit
+      create Movement { asset = this, kind = audit, location = location, at = now }
+    }
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  action LogMaintenance on Asset core {
+    input {
+      title: String
+    }
+    requires { custody != retired } else AssetRetired
+    effect {
+      create Maintenance { asset = this, title = title, started_at = now }
+    }
+    errors AssetRetired
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  action CompleteMaintenance on Maintenance core {
+    input {
+      final_cost: Money?
+    }
+    effect {
+      set completed_at = now
+      set cost = final_cost
+    }
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  machine MaintenanceFlow on Maintenance.status {
+    transition underway -> done via CompleteMaintenance
+  }
+
+  action RequestAsset core does "Refuses an asset that is not on offer for requests" {
+    input {
+      asset: Asset
+      requested_by: auth.User
+      note: Text?
+    }
+    requires { asset.requestable } else NotRequestable
+    effect {
+      create AssetRequest as request { asset = asset, requested_by = requested_by, requested_at = now, note = note }
+      emit AssetRequested { request = request }
+    }
+    errors NotRequestable
+    policy { actor.is(auth.Member) && requested_by.email == actor.email }
+  }
+
+  action FulfilRequest on AssetRequest core {
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) }
+  }
+
+  action CancelRequest on AssetRequest {
+    policy { actor.is(InventoryManager) || actor.is(auth.Admin) || (actor.is(auth.Member) && requested_by.email == actor.email) }
+  }
+
+  machine RequestFlow on AssetRequest.status core {
+    transition waiting -> fulfilled via FulfilRequest
+    transition waiting -> cancelled via CancelRequest
+  }
+
+  // L3 Application
+  query Assets from Asset {
+    where { custody != retired }
+    sort asset_tag asc
+    paginate 50
+  }
+
+  query MyAssets from Asset {
+    where { custody == checked_out && has(holder) && holder.email == actor.email }
+    sort checked_out_at desc
+  }
+
+  query Requestable from Asset {
+    where { requestable && custody == available }
+    sort asset_tag asc
+    paginate 50
+  }
+
+  query OpenMaintenance from Maintenance {
+    where { status == underway }
+    sort started_at asc
+    paginate 50
+  }
+
+  query PendingRequests from AssetRequest {
+    where { status == waiting }
+    sort requested_at asc
+    paginate 50
+  }
+
+  query MyRequests from AssetRequest {
+    where { requested_by.email == actor.email }
+    sort requested_at desc
+    paginate 50
+  }
+
+  query MovementsOf from Movement {
+    input {
+      of: Asset
+    }
+    where { asset == of }
+    sort at desc
+    paginate 50
+  }
+
+  projection AssetRow from Asset {
+    asset_tag
+    name
+    model_name = model.name
+    category_name = model.category.name
+    serial
+    status_name = status.name
+    custody
+    location_name = location.name
+    holder_name = holder.name
+    expected_checkin
+    next_audit_at
+    overdue
+  }
+
+  projection MovementRow from Movement {
+    kind
+    at
+    user_name = user.name
+    location_name = location.name
+  }
+
+  projection MaintenanceRow from Maintenance {
+    asset_tag = asset.asset_tag
+    title
+    started_at
+    cost
+    status
+  }
+
+  projection RequestRow from AssetRequest {
+    asset_tag = asset.asset_tag
+    asset_name = asset.model.name
+    requested_by_name = requested_by.name
+    requested_at
+    note
+    status
+  }
+
+  usecase Deploy (asset: Asset, to_user: auth.User?, to_location: Location?, expected_back: DateTime?) by InventoryManager {
+    step CheckOut(asset, to_user, to_location, expected_back)
+    step "the holder uses the asset until it is due back"
+  }
+
+  usecase Borrow (asset: Asset, requested_by: auth.User) by Requester {
+    step RequestAsset(asset, requested_by)
+    step "the keeper fulfils the request and checks the asset out"
+  }
+
+  // L5 Experience
+  page AssetList route "/inventory/assets" {
+    list Assets as AssetRow { asset_tag, name, model_name, status_name, custody, location_name, holder_name } actions CheckOut, Retire
+    form RegisterAsset
+    form CheckOut
+  }
+
+  page AssetDetail route "/inventory/assets/{of}" {
+    detail AssetRow actions CheckOut, CheckIn, Audit, Retire, Restore, LogMaintenance
+    list MovementsOf as MovementRow { kind, at, user_name, location_name }
+    form CheckOut
+    form CheckIn
+    form Audit
+    form LogMaintenance
+  }
+
+  page MaintenanceList route "/inventory/maintenance" {
+    list OpenMaintenance as MaintenanceRow { asset_tag, title, started_at } actions CompleteMaintenance
+    form CompleteMaintenance
+  }
+
+  page RequestList route "/inventory/requests" {
+    list PendingRequests as RequestRow { asset_tag, asset_name, requested_by_name, requested_at, note } actions FulfilRequest, CancelRequest
+  }
+
+  page MyEquipment route "/inventory/mine" {
+    list MyAssets as AssetRow { asset_tag, model_name, expected_checkin, overdue }
+    list MyRequests as RequestRow { asset_tag, asset_name, requested_at, status } actions CancelRequest
+  }
+
+  page Catalog route "/inventory/catalog" {
+    list Requestable as AssetRow { asset_tag, model_name, category_name, location_name } actions RequestAsset
+    form RequestAsset
+  }
+
+  navigation Equipment {
+    "Assets" icon "box" -> AssetList
+    "Maintenance" icon "wrench" -> MaintenanceList
+    "Requests" icon "inbox" -> RequestList
+    "My equipment" icon "user" -> MyEquipment {
+      "Catalog" -> Catalog
+    }
+  }
+
+  flow DeployFlow for Deploy { AssetList -> AssetDetail }
+
+  layout InventoryShell {
+    area top as banner
+    area menu as navigation {
+      navigation Equipment
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show AssetDetail in panel
+    place AssetList {
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place AssetDetail {
+      detail span 8
+      list span 12
+      form in dialog
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place MaintenanceList {
+      list span 12
+      form in dialog
+    }
+    place RequestList {
+      list span 12
+    }
+    place MyEquipment {
+      list span 12
+      list in side
+    }
+    place Catalog {
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario DeployAndRecover core describe "As an inventory keeper, I want to check an asset out to a colleague and take it back, so that I always know who holds what." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      hardware = create Category { name = "Laptops" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      broken = create StatusLabel { name = "Needs repair", kind = undeployable }
+      model = create AssetModel { name = "Notebook 14", category = hardware }
+      laptop = create Asset { asset_tag = "A-100", model = model, status = ready }
+    }
+    as Keeper { status = active }
+    when Deploy(laptop, ann, null, now + duration("720h"))
+    then {
+      laptop.custody == checked_out
+      laptop.holder.email == "ann@example.com"
+      emitted AssetCheckedOut
+    }
+    when CheckIn(laptop, broken, null)
+    then {
+      laptop.custody == available
+      laptop.status == broken
+      !has(laptop.holder)
+      emitted AssetCheckedIn
+    }
+  }
+
+  scenario BorrowAnAsset core describe "As a colleague, I want to request an asset that is offered, so that the keeper can hand it to me." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      hardware = create Category { name = "Cameras" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      model = create AssetModel { name = "Camera X", category = hardware }
+      camera = create Asset { asset_tag = "C-1", model = model, status = ready, requestable = true }
+    }
+    as Colleague { email = "ann@example.com", status = active }
+    when Borrow(camera, ann)
+    then {
+      emitted AssetRequested
+    }
+  }
+
+  scenario FulfilARequest core describe "As an inventory keeper, I want to hand out the asset a colleague asked for and close the request." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      hardware = create Category { name = "Cameras" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      model = create AssetModel { name = "Camera X", category = hardware }
+      camera = create Asset { asset_tag = "C-1", model = model, status = ready, requestable = true }
+      ask = create AssetRequest { asset = camera, requested_by = ann, requested_at = now }
+    }
+    as Keeper { status = active }
+    when CheckOut(camera, ann, null, null)
+    then {
+      camera.custody == checked_out
+    }
+    when FulfilRequest(ask)
+    then {
+      ask.status == fulfilled
+    }
+  }
+
+  scenario AuditSchedulesTheNextOne core describe "As an inventory keeper, I want to record that I saw an asset and when it is due again, so that audits do not slip." {
+    given {
+      hardware = create Category { name = "Laptops" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      model = create AssetModel { name = "Notebook 14", category = hardware }
+      laptop = create Asset { asset_tag = "A-100", model = model, status = ready, next_audit_at = now - duration("24h") }
+    }
+    as Keeper { status = active }
+    when Audit(laptop, now + duration("8760h"))
+    then {
+      has(laptop.last_audit_at)
+      laptop.next_audit_at > now
+    }
+  }
+
+  scenario ServiceAnAsset core describe "As an inventory keeper, I want to log a repair and close it with its cost, so that the history of the asset is complete." {
+    given {
+      hardware = create Category { name = "Laptops" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      model = create AssetModel { name = "Notebook 14", category = hardware }
+      laptop = create Asset { asset_tag = "A-100", model = model, status = ready }
+      service = create Maintenance { asset = laptop, title = "Replace screen", started_at = now - duration("48h") }
+    }
+    as Keeper { status = active }
+    when LogMaintenance(laptop, "Battery check")
+    then {
+      laptop.custody == available
+    }
+    when CompleteMaintenance(service, 120)
+    then {
+      service.status == done
+      service.cost == 120
+      has(service.completed_at)
+    }
+  }
+
+  scenario UndeployableAssetStaysPut {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      hardware = create Category { name = "Laptops" }
+      broken = create StatusLabel { name = "Needs repair", kind = undeployable }
+      model = create AssetModel { name = "Notebook 14", category = hardware }
+      laptop = create Asset { asset_tag = "A-100", model = model, status = broken }
+    }
+    as Keeper { status = active }
+    when CheckOut(laptop, ann, null, null)
+    then fails NotDeployable
+  }
+
+  scenario OnlyOfferedAssetsAreRequested {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      hardware = create Category { name = "Laptops" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      model = create AssetModel { name = "Notebook 14", category = hardware }
+      laptop = create Asset { asset_tag = "A-100", model = model, status = ready, requestable = true }
+      hidden = create Asset { asset_tag = "A-200", model = model, status = ready }
+    }
+    as Colleague { email = "ann@example.com", status = active }
+    when RequestAsset(hidden, ann, null)
+    then fails NotRequestable
+  }
+
+  scenario ColleaguesDoNotCheckOut {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      hardware = create Category { name = "Laptops" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      model = create AssetModel { name = "Notebook 14", category = hardware }
+      laptop = create Asset { asset_tag = "A-100", model = model, status = ready, requestable = true }
+    }
+    as Colleague { email = "ann@example.com", status = active }
+    when CheckOut(laptop, ann, null, null)
+    then refused
+  }
+
+  scenario NobodyRequestsForAnother {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      bob = create auth.User { email = "bob@example.com", name = "Bob" }
+      hardware = create Category { name = "Laptops" }
+      ready = create StatusLabel { name = "Ready to deploy", kind = deployable }
+      model = create AssetModel { name = "Notebook 14", category = hardware }
+      laptop = create Asset { asset_tag = "A-100", model = model, status = ready, requestable = true }
+    }
+    as Colleague { email = "bob@example.com", status = active }
+    when RequestAsset(laptop, ann, null)
+    then refused
+  }
+}

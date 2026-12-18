@@ -1,0 +1,666 @@
+// Time tracking: people book working time on the projects and activities of customers, by timer or after the fact; team leads and administrators price, export and lock that time for billing and payroll.
+module timetracking {
+  export Customer, Project, Activity, TimeEntry, Team, TeamLead
+  export MyEntries, AllEntries, Exportable, ProjectsOf, ActivitiesOf, EntryRow, ProjectRow
+  export Start, Record, Stop, MarkExported, LockUntil, TrackTime, ExportTimes, ClosePeriod
+  export EntryStarted, EntryStopped, EntryExported
+
+  role TeamLead { actor.enabled }
+
+  actor human TeamLeader is auth.User roles TeamLead, auth.Member
+
+  // L1 Domain
+  entity Customer core {
+    name: String
+    number: String?
+    company: String?
+    vat_number: String?
+    country: String describe "Two letter country code"
+    currency: String describe "Three letter currency code the customer is billed in"
+    timezone: String
+    active: Bool default true
+    billable: Bool default true
+
+    invariant "country code" { country.size() == 2 }
+    invariant "currency code" { currency.size() == 3 }
+
+    policy read { actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  entity Team supporting describe "People who share projects; its lead manages the time they book on them" {
+    name: String unique
+    lead: auth.User
+    members: auth.User[]
+
+    policy read { actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  entity Project core {
+    customer: Customer
+    name: String
+    number: String?
+    order_number: String?
+    order_date: Date?
+    starts_at: DateTime?
+    ends_at: DateTime?
+    comment: Text?
+    active: Bool default true
+    billable: Bool default true
+    global_activities: Bool default true describe "Whether activities without a project may be booked on it"
+    teams: Team[] describe "Without teams every member sees the project; with teams only their members do"
+    locked_until: DateTime? describe "Time that begins before this moment can no longer be booked, changed or removed, by anyone"
+    budget: Money?
+    time_budget: Duration?
+
+    invariant "ends after it starts" { !has(starts_at) || !has(ends_at) || ends_at > starts_at }
+    invariant "budget never negative" { !has(budget) || budget >= 0 }
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && (teams.size() == 0 || teams.exists(t, t.lead.email == actor.email || t.members.exists(m, m.email == actor.email)))) }
+    policy create, delete { actor.is(auth.Admin) }
+    policy update { actor.is(auth.Admin) || (actor.is(TeamLead) && teams.exists(t, t.lead.email == actor.email)) }
+  }
+
+  entity Activity core {
+    project: Project? describe "Empty for an activity every project may use"
+    name: String
+    number: String?
+    active: Bool default true
+    billable: Bool default true
+
+    policy read { actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  entity Rate supporting describe "An hourly or fixed price for the work on a customer, a project or an activity, for everyone or one person" {
+    customer: Customer?
+    project: Project?
+    activity: Activity?
+    user: auth.User?
+    amount: Money
+    internal_amount: Money? describe "What the work costs the company, for profit reports"
+    fixed: Bool default false
+
+    invariant "one target" { [has(customer), has(project), has(activity)].filter(x, x).size() == 1 }
+    invariant "amount never negative" { amount >= 0 }
+
+    policy read { actor.is(auth.Admin) || actor.is(TeamLead) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  enum EntryStatus {
+    running
+    stopped
+    exported
+  }
+
+  entity TimeEntry core {
+    user: auth.User
+    project: Project
+    activity: Activity
+    description: Text?
+    started_at: DateTime
+    ended_at: DateTime?
+    duration: Duration?
+    status: EntryStatus state default running
+    billable: Bool default true
+    hourly_rate: Money?
+    fixed_rate: Money?
+    rate: Money default 0 describe "The price of the entry: the fixed rate, or the hourly rate times the duration"
+    internal_rate: Money?
+
+    invariant "a running entry has no end" { status != running || !has(ended_at) }
+    invariant "a finished entry has an end" { status == running || has(ended_at) }
+    invariant "ends after it begins" { !has(ended_at) || ended_at >= started_at }
+    invariant "at most a year long" { !has(duration) || (duration >= duration("0h") && duration <= duration("8760h")) }
+    invariant "within the project's period" { (!has(project.starts_at) || started_at >= project.starts_at) && (!has(project.ends_at) || started_at <= project.ends_at) }
+    invariant "activity of the project" { !has(activity.project) || activity.project == project }
+    invariant "rate never negative" { rate >= 0 }
+
+    policy read { actor.is(auth.Admin) || (actor.is(TeamLead) && project.teams.exists(t, t.lead.email == actor.email)) || (actor.is(auth.Member) && user.email == actor.email) }
+    policy create { actor.is(auth.Admin) || actor.is(TeamLead) || actor.is(auth.Member) }
+    policy update, delete { actor.is(auth.Admin) || (actor.is(TeamLead) && status != exported && project.teams.exists(t, t.lead.email == actor.email)) || (actor.is(auth.Member) && status != exported && user.email == actor.email) }
+    policy read fields hourly_rate, fixed_rate, rate, internal_rate { actor.is(auth.Admin) || actor.is(TeamLead) }
+  }
+
+  // L2 Behavior
+  event EntryStarted {
+    entry: TimeEntry
+  }
+
+  event EntryStopped {
+    entry: TimeEntry
+  }
+
+  event EntryExported {
+    entry: TimeEntry
+  }
+
+  action Start core does "Stops the person's running entry first, so one timer runs per person" {
+    input {
+      user: auth.User
+      project: Project
+      activity: Activity
+      description: Text?
+    }
+    requires { project.active && project.customer.active && activity.active } else Archived
+    requires { has(activity.project) || project.global_activities } else ActivityNotAllowed
+    requires { !has(project.locked_until) || now > project.locked_until } else ProjectLocked
+    effect {
+      create TimeEntry as entry { user = user, project = project, activity = activity, description = description, started_at = now, status = running, billable = activity.billable && project.billable && project.customer.billable }
+      emit EntryStarted { entry = entry }
+    }
+    errors Archived, ActivityNotAllowed, ProjectLocked
+    policy { actor.is(auth.Admin) || (actor.is(TeamLead) && project.teams.exists(t, t.lead.email == actor.email)) || (actor.is(auth.Member) && user.email == actor.email) }
+  }
+
+  action Record core {
+    input {
+      user: auth.User
+      project: Project
+      activity: Activity
+      started_at: DateTime
+      ended_at: DateTime
+      description: Text?
+    }
+    requires { project.active && project.customer.active && activity.active } else Archived
+    requires { has(activity.project) || project.global_activities } else ActivityNotAllowed
+    requires { !has(project.locked_until) || started_at > project.locked_until } else ProjectLocked
+    effect {
+      create TimeEntry as entry { user = user, project = project, activity = activity, description = description, started_at = started_at, ended_at = ended_at, duration = ended_at - started_at, status = stopped, billable = activity.billable && project.billable && project.customer.billable }
+    }
+    errors Archived, ActivityNotAllowed, ProjectLocked
+    policy { actor.is(auth.Admin) || (actor.is(TeamLead) && project.teams.exists(t, t.lead.email == actor.email)) || (actor.is(auth.Member) && user.email == actor.email) }
+  }
+
+  action Stop on TimeEntry core does "Prices the entry with the most specific rate: activity, then project, then customer, a rate for the person before one for everyone" {
+    requires { !has(project.locked_until) || started_at > project.locked_until } else ProjectLocked
+    effect {
+      set ended_at = now
+      set duration = now - started_at
+    }
+    errors ProjectLocked
+    policy { actor.is(auth.Member) || actor.is(TeamLead) || actor.is(auth.Admin) }
+  }
+
+  action Correct on TimeEntry {
+    input {
+      from: DateTime
+      until: DateTime
+      note: Text?
+    }
+    requires { status != running } else StillRunning
+    requires { !has(project.locked_until) || (started_at > project.locked_until && from > project.locked_until) } else ProjectLocked
+    effect {
+      set started_at = from
+      set ended_at = until
+      set duration = until - from
+      set description = note
+    }
+    errors StillRunning, ProjectLocked
+    policy { actor.is(auth.Member) || actor.is(TeamLead) || actor.is(auth.Admin) }
+  }
+
+  action MarkExported on TimeEntry core {
+    policy { actor.is(TeamLead) || actor.is(auth.Admin) }
+  }
+
+  action Reopen on TimeEntry {
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine EntryFlow on TimeEntry.status core {
+    transition running -> stopped via Stop effect { emit EntryStopped { entry = this } }
+    transition stopped -> exported via MarkExported effect { emit EntryExported { entry = this } }
+    transition exported -> stopped via Reopen
+  }
+
+  action AddCustomer {
+    input {
+      name: String
+      country: String
+      currency: String
+      timezone: String
+    }
+    effect {
+      create Customer { name = name, country = country, currency = currency, timezone = timezone }
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  action AddProject on Customer {
+    input {
+      name: String
+      number: String?
+    }
+    effect {
+      create Project { customer = this, name = name, number = number }
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  action AddActivity {
+    input {
+      project: Project?
+      name: String
+      billable: Bool
+    }
+    effect {
+      create Activity { project = project, name = name, billable = billable }
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  action ArchiveProject on Project {
+    effect {
+      set active = false
+    }
+    policy { actor.is(auth.Admin) || actor.is(TeamLead) }
+  }
+
+  action SetBudget on Project {
+    input {
+      money: Money?
+      hours: Duration?
+    }
+    effect {
+      set budget = money
+      set time_budget = hours
+    }
+    policy { actor.is(auth.Admin) || actor.is(TeamLead) }
+  }
+
+  action LockUntil on Project core {
+    input {
+      until: DateTime
+    }
+    effect {
+      set locked_until = until
+    }
+    policy { actor.is(auth.Admin) || actor.is(TeamLead) }
+  }
+
+  action AddRate {
+    input {
+      customer: Customer?
+      project: Project?
+      activity: Activity?
+      user: auth.User?
+      amount: Money
+      internal_amount: Money?
+      fixed: Bool
+    }
+    effect {
+      create Rate { customer = customer, project = project, activity = activity, user = user, amount = amount, internal_amount = internal_amount, fixed = fixed }
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  action CreateTeam on Project {
+    input {
+      name: String
+      leader: auth.User
+      members: auth.User[]
+    }
+    effect {
+      create Team as team { name = name, lead = leader, members = members }
+      set teams = teams + [team]
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  // L3 Application
+  query MyEntries from TimeEntry {
+    where { user.email == actor.email }
+    sort started_at desc
+    paginate 50
+  }
+
+  query AllEntries from TimeEntry {
+    sort started_at desc
+    paginate 50
+  }
+
+  query Exportable from TimeEntry {
+    input {
+      of: Project?
+      since: DateTime?
+      before: DateTime?
+    }
+    where { status == stopped && (of == null || project == of) && (since == null || started_at >= since) && (before == null || started_at < before) }
+    sort started_at asc
+  }
+
+  query AllCustomers from Customer {
+    sort name asc
+    paginate 50
+  }
+
+  query AllProjects from Project {
+    sort name asc
+    paginate 50
+  }
+
+  query ProjectsOf from Project {
+    input {
+      of: Customer
+    }
+    where { customer == of }
+    sort name asc
+  }
+
+  query Budgets from Project handles "Sums the duration and price of each project's entries, this month for a monthly budget, against its budget" {
+    where { active && (has(budget) || has(time_budget)) }
+    sort name asc
+  }
+
+  query ActivitiesOf from Activity {
+    input {
+      of: Project
+    }
+    where { project == of || (!has(project) && of.global_activities) }
+    sort name asc
+  }
+
+  projection EntryRow from TimeEntry {
+    started_at
+    ended_at
+    duration
+    status
+    description
+    billable
+    rate
+    user_name = user.name
+    customer_name = project.customer.name
+    project_name = project.name
+    activity_name = activity.name
+  }
+
+  projection CustomerRow from Customer {
+    name
+    number
+    company
+    country
+    currency
+    active
+  }
+
+  projection ProjectRow from Project {
+    name
+    number
+    active
+    locked_until
+    budget
+    time_budget
+    customer_name = customer.name
+  }
+
+  projection ActivityRow from Activity {
+    name
+    number
+    active
+    billable
+    project_name = project.name
+  }
+
+  usecase TrackTime (user: auth.User, project: Project, activity: Activity, description: Text?) by auth.Member core {
+    step Start(user, project, activity, description)
+    step "work on the activity until it is done or the next one starts"
+    step "stop the timer; starting the next one stops it as well"
+  }
+
+  usecase ExportTimes (of: Project?, since: DateTime?, before: DateTime?) by TeamLead, auth.Admin core {
+    step Exportable(of, since, before)
+    step "write the entries into the chosen format, such as a spreadsheet or a payroll file"
+    step "mark every written entry as exported, so nobody changes billed time"
+  }
+
+  usecase ClosePeriod (project: Project, until: DateTime) by TeamLead, auth.Admin core {
+    step "check that the time before the date is complete and exported"
+    step LockUntil(project, until)
+  }
+
+  // L4 Interfaces
+  interface rest TimeApi {
+    auth bearer
+    GET "/api/timetracking/timesheets" -> MyEntries as EntryRow
+    POST "/api/timetracking/timesheets" -> Record
+    PATCH "/api/timetracking/timesheets/{id}/stop" -> Stop
+    PATCH "/api/timetracking/timesheets/{id}/export" -> MarkExported
+    GET "/api/timetracking/customers" -> AllCustomers as CustomerRow
+    GET "/api/timetracking/projects" -> AllProjects as ProjectRow
+    GET "/api/timetracking/projects/{of}/activities" -> ActivitiesOf as ActivityRow
+  }
+
+  // L5 Experience
+  page Timesheet route "/timetracking/timesheet" {
+    list MyEntries as EntryRow { started_at, ended_at, duration, customer_name, project_name, activity_name, description } actions Stop
+    form Start
+    form Record
+  }
+
+  page EntryDetail route "/timetracking/timesheet/{id}" {
+    detail EntryRow actions Stop
+    form Correct
+  }
+
+  page TeamTimesheet route "/timetracking/team/timesheet" {
+    list AllEntries as EntryRow { started_at, duration, user_name, project_name, activity_name, rate, status } actions MarkExported, Reopen
+    form Record
+  }
+
+  page Exports route "/timetracking/export" {
+    list Exportable as EntryRow { started_at, duration, user_name, customer_name, project_name, rate, billable } actions MarkExported
+    form ExportTimes
+  }
+
+  page Reports route "/timetracking/reporting" {
+    list Budgets as ProjectRow { name, customer_name, budget, time_budget }
+  }
+
+  page Customers route "/timetracking/customers" {
+    list AllCustomers as CustomerRow { name, number, company, country, active }
+    form AddCustomer
+    form AddProject
+    form AddRate
+  }
+
+  page Projects route "/timetracking/projects" {
+    list AllProjects as ProjectRow { name, customer_name, time_budget, active } actions ArchiveProject
+  }
+
+  page ProjectDetail route "/timetracking/projects/{of}" {
+    detail ProjectRow actions ArchiveProject
+    list ActivitiesOf as ActivityRow { name, billable, active }
+    form AddActivity
+    form SetBudget
+    form ClosePeriod
+    form CreateTeam
+  }
+
+  navigation TimeTracking {
+    "Time tracking" icon "clock" -> Timesheet {
+      "My times" icon "timer" -> Timesheet
+      "All times" icon "users" -> TeamTimesheet
+      "Export" icon "download" -> Exports
+    }
+    "Reporting" icon "chart-bar" -> Reports
+    "Customers" icon "building" -> Customers
+    "Projects" icon "folder" -> Projects
+  }
+
+  flow TrackFlow for TrackTime { Timesheet -> EntryDetail }
+
+  flow ExportFlow for ExportTimes { TeamTimesheet -> Exports }
+
+  flow CloseFlow for ClosePeriod { Projects -> ProjectDetail }
+
+  layout TimetrackingShell {
+    area top as banner
+    area menu as navigation {
+      navigation TimeTracking
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show EntryDetail, ProjectDetail in panel
+    place Timesheet {
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place EntryDetail {
+      detail span 12
+      form in dialog
+    }
+    place TeamTimesheet {
+      list span 12
+      form in dialog
+    }
+    place Exports {
+      list span 12
+      form in side
+    }
+    place Reports {
+      list span 12
+    }
+    place Customers {
+      list span 12
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place Projects {
+      list span 12
+    }
+    place ProjectDetail {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario TrackAWorkday core describe "As an employee, I want to start a timer on my project and stop it when I am done, so that my working time is booked without typing it." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      acme = create Customer { name = "Acme", country = "DE", currency = "EUR", timezone = "Europe/Berlin" }
+      app = create Project { customer = acme, name = "Web shop" }
+      dev = create Activity { project = app, name = "Development" }
+      morning = create TimeEntry { user = ann, project = app, activity = dev, started_at = now - duration("2h") }
+    }
+    as auth.Person { email = "ann@example.com", status = active }
+    when TrackTime(ann, app, dev, "Design review")
+    then {
+      emitted EntryStarted
+    }
+    when Stop(morning)
+    then {
+      morning.status == stopped
+      morning.duration == duration("2h")
+      emitted EntryStopped { entry = morning }
+    }
+  }
+
+  scenario ExportTheMonth core describe "As an administrator, I want to export the finished time of a project and mark it exported, so that billed time stays as it was billed." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      acme = create Customer { name = "Acme", country = "DE", currency = "EUR", timezone = "Europe/Berlin" }
+      app = create Project { customer = acme, name = "Web shop" }
+      dev = create Activity { project = app, name = "Development" }
+      work = create TimeEntry { user = ann, project = app, activity = dev, started_at = now - duration("5h"), ended_at = now - duration("1h"), duration = duration("4h"), status = stopped }
+    }
+    as auth.Admin
+    when ExportTimes(app)
+    then {
+      work.status == stopped
+    }
+    when MarkExported(work)
+    then {
+      work.status == exported
+      emitted EntryExported { entry = work }
+    }
+    as auth.Person { email = "ann@example.com", status = active }
+    when Correct(work, now - duration("6h"), now - duration("1h"))
+    then refused
+    as TeamLeader { status = active }
+    when Reopen(work)
+    then refused
+    as auth.Admin
+    when Reopen(work)
+    then {
+      work.status == stopped
+    }
+  }
+
+  scenario CloseTheMonth core describe "As an administrator, I want to lock a project up to a date, so that nobody books or changes time before it." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      acme = create Customer { name = "Acme", country = "DE", currency = "EUR", timezone = "Europe/Berlin" }
+      app = create Project { customer = acme, name = "Web shop" }
+      dev = create Activity { project = app, name = "Development" }
+    }
+    as auth.Person { status = active }
+    when LockUntil(app, now)
+    then refused
+    as auth.Admin
+    when ClosePeriod(app, now - duration("24h"))
+    then {
+      app.locked_until == now - duration("24h")
+    }
+    when Record(ann, app, dev, now - duration("48h"), now - duration("47h"))
+    then fails ProjectLocked
+  }
+
+  scenario BookOnlyWhereAllowed {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      acme = create Customer { name = "Acme", country = "DE", currency = "EUR", timezone = "Europe/Berlin" }
+      old = create Project { customer = acme, name = "Old site", active = false }
+      app = create Project { customer = acme, name = "Web shop", global_activities = false }
+      dev = create Activity { project = old, name = "Development" }
+      meeting = create Activity { name = "Meeting" }
+    }
+    when Start(ann, old, dev)
+    then fails Archived
+    when Start(ann, app, meeting)
+    then fails ActivityNotAllowed
+  }
+
+  scenario EmployeeCannotStopSomeoneElsesTimer {
+    given {
+      bob = create auth.User { email = "bob@example.com", name = "Bob", status = active, created_at = now }
+      acme = create Customer { name = "Acme", country = "DE", currency = "EUR", timezone = "Europe/Berlin" }
+      app = create Project { customer = acme, name = "Web shop" }
+      dev = create Activity { project = app, name = "Development" }
+      open = create TimeEntry { user = bob, project = app, activity = dev, started_at = now - duration("1h") }
+    }
+    as auth.Person { email = "ann@example.com", status = active }
+    when Stop(open)
+    then refused
+  }
+}

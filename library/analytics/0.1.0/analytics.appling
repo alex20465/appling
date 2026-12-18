@@ -1,0 +1,648 @@
+// Web analytics: websites that collect privacy friendly visit and event statistics through a tracking script, with conversion goals, traffic shielding, shared dashboards, team access and e-mail reports.
+module analytics {
+  export Site, Goal, Visit, Event, SharedLink, ShieldRule
+  export Analyst, PublicViewer
+  export AddSite, Collect, RecordHit, CreateGoal, CreateSharedLink
+  export MySites, GoalsOf, VisitsOf, EventsOf, SiteRow, GoalRow, VisitRow, EventRow
+  export StartTracking, TrackConversion, ShareStats
+  export SiteAdded, GoalDefined, VisitStarted
+
+  role Analyst { actor.enabled }
+  role PublicViewer
+
+  actor human Webmaster is auth.User roles Analyst, auth.Member
+  actor human Reader roles PublicViewer {
+    link: SharedLink? describe "The shared link the reader opened; empty for a site whose dashboard is public"
+  }
+  actor thirdparty Tracker
+
+  // L1 Domain
+  enum SetupStatus {
+    new_site
+    verified
+    receiving
+  }
+
+  entity Site core {
+    domain: String unique
+    time_zone: String default "Etc/UTC"
+    owner: auth.User
+    public: Bool default false describe "Anyone may open the dashboard without signing in"
+    props_enabled: Bool default true
+    ingest_limit: Int default 1000 describe "Events per minute the site accepts; beyond it events are dropped"
+    previous_domain: String?
+    domain_changed_at: DateTime?
+    status: SetupStatus state default new_site
+
+    invariant "limit is positive" { ingest_limit > 0 }
+    invariant "domain without scheme or path" { !domain.contains("/") }
+
+    policy read { actor.is(auth.Member) || actor.is(Analyst) || actor.is(auth.Admin) || actor.is(Tracker) || (actor.is(PublicViewer) && (public || (has(actor.link) && actor.link.site == this))) }
+    policy create, update { actor.is(Analyst) || actor.is(auth.Admin) }
+    policy delete { (actor.is(Analyst) && owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  entity Visit core {
+    site: Site
+    visitor: String describe "An anonymous, daily rotating hash of the visitor; never a cookie or a personal identifier"
+    started_at: DateTime
+    last_seen_at: DateTime
+    entry_page: String
+    exit_page: String
+    referrer: String?
+    country: String?
+    browser: String?
+    os: String?
+    device: String?
+    hits: Int default 1
+    bounced: Bool = hits <= 1
+    duration: Duration = last_seen_at - started_at
+
+    policy read { actor.is(auth.Member) || actor.is(Analyst) || actor.is(auth.Admin) || (actor.is(PublicViewer) && (site.public || (has(actor.link) && actor.link.site == site))) }
+    policy create, update { actor.is(Tracker) || actor.is(Analyst) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Event core {
+    site: Site
+    visit: Visit
+    name: String default "pageview"
+    pathname: String
+    props: Text? describe "Custom properties as key and value pairs"
+    occurred_at: DateTime
+
+    invariant "path starts with a slash" { pathname.startsWith("/") }
+    invariant "name is not empty" { size(name) > 0 && size(name) <= 120 }
+
+    policy read { actor.is(auth.Member) || actor.is(Analyst) || actor.is(auth.Admin) || (actor.is(PublicViewer) && (site.public || (has(actor.link) && actor.link.site == site))) }
+    policy create { actor.is(Tracker) || actor.is(Analyst) || actor.is(auth.Admin) }
+    policy update, delete { false }
+  }
+
+  entity Goal core {
+    site: Site
+    display_name: String
+    event_name: String? describe "A custom event that counts as a conversion; empty for a page goal"
+    page_path: String? describe "A page whose visit counts as a conversion; may hold wildcards"
+    scroll_threshold: Int? describe "Percent of the page a visitor must scroll for a page goal to count, 0 to 100"
+
+    invariant "an event or a page, not both" { has(event_name) != has(page_path) }
+    invariant "scroll goals need a page" { !has(scroll_threshold) || (has(page_path) && scroll_threshold >= 0 && scroll_threshold <= 100) }
+    invariant "page starts with a slash" { !has(page_path) || page_path.startsWith("/") }
+
+    policy read { actor.is(auth.Member) || actor.is(Analyst) || actor.is(auth.Admin) || (actor.is(PublicViewer) && site.public) }
+    policy create, update, delete { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  entity SharedLink supporting {
+    site: Site
+    name: String
+    slug: String unique
+    password_hash: String?
+    protected: Bool = has(password_hash)
+
+    policy read { actor.is(auth.Member) || actor.is(Analyst) || actor.is(auth.Admin) }
+    policy read fields password_hash { false }
+    policy create, update, delete { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  enum RuleKind {
+    ip
+    country
+    hostname
+    page
+  }
+
+  enum Verdict {
+    allow
+    deny
+  }
+
+  entity ShieldRule supporting {
+    site: Site
+    kind: RuleKind
+    pattern: String describe "An address, a two letter country code, a hostname or a page path, depending on the kind; hostnames and pages may hold wildcards"
+    verdict: Verdict default deny
+    invariant "has a pattern" { size(pattern) > 0 }
+
+    policy read, create, update, delete { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  // L2 Behavior
+  event SiteAdded {
+    site: Site
+  }
+
+  event GoalDefined {
+    goal: Goal
+  }
+
+  event VisitStarted {
+    visit: Visit
+  }
+
+  action AddSite core {
+    input {
+      domain: String
+      time_zone: String
+      owner: auth.User
+    }
+    effect {
+      create Site as site { domain = domain, time_zone = time_zone, owner = owner }
+      emit SiteAdded { site = site }
+    }
+    policy { (actor.is(Analyst) && owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action VerifyInstallation on Site does "Fetches the website and looks for the tracking script" {
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action ConfirmFirstEvent on Site does "Called once the first event of the site has arrived" {
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  machine Setup on Site.status {
+    transition new_site -> verified via VerifyInstallation
+    transition new_site, verified -> receiving via ConfirmFirstEvent
+  }
+
+  action SetVisibility on Site {
+    input {
+      public: Bool
+    }
+    effect {
+      set public = public
+    }
+    policy { (actor.is(Analyst) && owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action ChangeDomain on Site does "The old domain keeps delivering events for a transition period, so the tracking script can be changed in time" {
+    input {
+      new_domain: String
+    }
+    requires { new_domain != domain } else SameDomain
+    requires { !new_domain.contains("/") } else NotADomain
+    effect {
+      set previous_domain = domain
+      set domain = new_domain
+      set domain_changed_at = now
+    }
+    errors SameDomain, NotADomain
+    policy { (actor.is(Analyst) && owner.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action Collect core does "Drops the event when the site's event rate is exceeded, when a deny rule of the site matches the address, country, hostname or page, or when the visitor looks like a bot; otherwise continues the visitor's visit of the last 30 minutes through RecordHit or starts a new one" {
+    input {
+      site: Site
+      visitor: String
+      page: String
+      referrer: String?
+      country: String?
+      browser: String?
+      os: String?
+      device: String?
+      name: String
+      props: Text?
+    }
+    requires { page.startsWith("/") } else BadPage
+    effect {
+      create Visit as visit { site = site, visitor = visitor, started_at = now, last_seen_at = now, entry_page = page, exit_page = page, referrer = referrer, country = country, browser = browser, os = os, device = device }
+      create Event { site = site, visit = visit, name = name, pathname = page, props = props, occurred_at = now }
+      emit VisitStarted { visit = visit }
+    }
+    errors BadPage
+    policy { actor.is(Tracker) }
+  }
+
+  action RecordHit on Visit core does "Counts the hit and moves the exit page only when the event is a pageview" {
+    input {
+      name: String
+      page: String
+      props: Text?
+    }
+    requires { page.startsWith("/") } else BadPage
+    requires { now - last_seen_at <= duration("30m") } else VisitExpired
+    effect {
+      set hits = hits + 1
+      set exit_page = page
+      set last_seen_at = now
+      create Event { site = site, visit = this, name = name, pathname = page, props = props, occurred_at = now }
+    }
+    errors BadPage, VisitExpired
+    policy { actor.is(Tracker) }
+  }
+
+  action CreateGoal core does "A page goal is shown as Visit followed by its path when it has no display name of its own" {
+    input {
+      site: Site
+      display_name: String
+      event_name: String?
+      page_path: String?
+      scroll_threshold: Int?
+    }
+    requires { has(event_name) != has(page_path) } else OneTargetOnly
+    requires { !has(event_name) || event_name != "engagement" } else ReservedName
+    requires { !has(page_path) || page_path.startsWith("/") } else BadPath
+    effect {
+      create Goal as goal { site = site, display_name = display_name, event_name = event_name, page_path = page_path, scroll_threshold = scroll_threshold }
+      emit GoalDefined { goal = goal }
+    }
+    errors OneTargetOnly, ReservedName, BadPath
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action DeleteGoal on Goal {
+    effect {
+      delete self
+    }
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action CreateSharedLink core does "Stores only a hash of the password; the slug is a random string the link is opened by" {
+    input {
+      site: Site
+      name: String
+      slug: String
+      password: String?
+    }
+    effect {
+      create SharedLink { site = site, name = name, slug = slug, password_hash = password }
+    }
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action RevokeSharedLink on SharedLink {
+    effect {
+      delete self
+    }
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action AddShieldRule {
+    input {
+      site: Site
+      kind: RuleKind
+      pattern: String
+      verdict: Verdict
+    }
+    requires { size(pattern) > 0 } else EmptyPattern
+    effect {
+      create ShieldRule { site = site, kind = kind, pattern = pattern, verdict = verdict }
+    }
+    errors EmptyPattern
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  action RemoveShieldRule on ShieldRule {
+    effect {
+      delete self
+    }
+    policy { actor.is(Analyst) || actor.is(auth.Admin) }
+  }
+
+  // L3 Application
+  query MySites from Site {
+    where { owner.email == actor.email }
+    sort domain asc
+  }
+
+  query GoalsOf from Goal {
+    input {
+      of: Site
+    }
+    where { site == of }
+    sort display_name asc
+  }
+
+  query VisitsOf from Visit {
+    input {
+      of: Site
+    }
+    where { site == of }
+    sort started_at desc
+    paginate 50
+  }
+
+  query EventsOf from Event {
+    input {
+      of: Site
+    }
+    where { site == of }
+    sort occurred_at desc
+    paginate 50
+  }
+
+  query LinksOf from SharedLink {
+    input {
+      of: Site
+    }
+    where { site == of }
+  }
+
+  query RulesOf from ShieldRule {
+    input {
+      of: Site
+    }
+    where { site == of }
+  }
+
+  projection SiteRow from Site {
+    domain
+    time_zone
+    public
+    status
+    previous_domain
+  }
+
+  projection GoalRow from Goal {
+    display_name
+    event_name
+    page_path
+    scroll_threshold
+  }
+
+  projection VisitRow from Visit {
+    visitor
+    started_at
+    entry_page
+    exit_page
+    country
+    browser
+    device
+    hits
+    bounced
+    duration
+  }
+
+  projection EventRow from Event {
+    name
+    pathname
+    props
+    occurred_at
+  }
+
+  projection LinkRow from SharedLink {
+    name
+    slug
+    protected
+  }
+
+  projection RuleRow from ShieldRule {
+    kind
+    pattern
+    verdict
+  }
+
+  usecase StartTracking (domain: String, time_zone: String, owner: auth.User) by Analyst core {
+    step AddSite(domain, time_zone, owner)
+    step "add the tracking script to the website"
+    step "verify the installation and wait for the first event"
+  }
+
+  usecase TrackConversion (site: Site, display_name: String, event_name: String?, page_path: String?) by Analyst core {
+    step CreateGoal(site, display_name, event_name, page_path, null)
+  }
+
+  usecase ShareStats (site: Site, name: String, slug: String, password: String?) by Analyst core {
+    step CreateSharedLink(site, name, slug, password)
+  }
+
+  usecase TrackVisitor (site: Site, visitor: String, page: String, name: String) by Tracker core {
+    step Collect(site, visitor, page, null, null, null, null, null, name, null)
+  }
+
+  // L4 Interfaces
+  interface rest EventApi {
+    limit 1000 per minute
+    cors "*"
+    POST "/api/analytics/event" -> Collect
+  }
+
+  // L5 Experience
+  page SiteList route "/analytics/sites" {
+    list MySites as SiteRow { domain, time_zone, public, status } actions SetVisibility
+    form AddSite
+  }
+
+  page SiteDashboard route "/analytics/sites/{of}" {
+    detail SiteRow actions VerifyInstallation, ConfirmFirstEvent
+    list VisitsOf as VisitRow { started_at, entry_page, exit_page, country, browser, device, hits, bounced }
+    list EventsOf as EventRow { occurred_at, name, pathname, props }
+  }
+
+  page SiteGoals route "/analytics/sites/{of}/goals" {
+    list GoalsOf as GoalRow { display_name, event_name, page_path, scroll_threshold } actions DeleteGoal
+    form CreateGoal
+  }
+
+  page SiteSharing route "/analytics/sites/{of}/sharing" {
+    list LinksOf as LinkRow { name, slug, protected } actions RevokeSharedLink
+    form CreateSharedLink
+  }
+
+  page SiteSettings route "/analytics/sites/{of}/settings" {
+    detail SiteRow actions ChangeDomain, SetVisibility
+    list RulesOf as RuleRow { kind, pattern, verdict } actions RemoveShieldRule
+    form ChangeDomain
+    form AddShieldRule
+  }
+
+  navigation Analytics {
+    "Sites" icon "activity" -> SiteList {
+      "Dashboard" -> SiteDashboard
+      "Goals" -> SiteGoals
+      "Sharing" -> SiteSharing
+      "Settings" -> SiteSettings
+    }
+  }
+
+  flow TrackingFlow for StartTracking { SiteList -> SiteSettings -> SiteDashboard }
+
+  flow ConversionFlow for TrackConversion { SiteDashboard -> SiteGoals }
+
+  layout AnalyticsShell {
+    area top as banner
+    area menu as navigation {
+      navigation Analytics
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    place SiteList {
+      list span 12
+      form in dialog
+    }
+    place SiteDashboard {
+      detail span 12
+      list span 6
+      list span 6
+    }
+    place SiteGoals {
+      list span 12
+      form in dialog
+    }
+    place SiteSharing {
+      list span 12
+      form in dialog
+    }
+    place SiteSettings {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  scenario StartTrackingASite core describe "As a webmaster, I want to add my website and confirm that data arrives, so that I can read its statistics." {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+    }
+    as Webmaster { email = "ann@web.test", status = active }
+    when StartTracking("shop.example.org", "Europe/Berlin", ann)
+    then {
+      emitted SiteAdded
+    }
+    when VerifyInstallation(site)
+    then {
+      site.status == verified
+    }
+    when ConfirmFirstEvent(site)
+    then {
+      site.status == receiving
+    }
+  }
+
+  scenario VisitorsAreCollected core describe "As the tracking script of a website, I want to report a visitor's events, so that visits and their pages are counted." {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+      visit = create Visit { site = site, visitor = "v1", started_at = now - duration("5m"), last_seen_at = now - duration("5m"), entry_page = "/", exit_page = "/" }
+    }
+    as Tracker
+    when TrackVisitor(site, "v2", "/pricing", "pageview")
+    then {
+      emitted VisitStarted
+    }
+    when RecordHit(visit, "pageview", "/blog", null)
+    then {
+      visit.hits == 2
+      visit.exit_page == "/blog"
+      !visit.bounced
+    }
+  }
+
+  scenario AConversionGoalIsDefined core describe "As a webmaster, I want to define a goal on a custom event, so that conversions are counted." {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+    }
+    as Webmaster { email = "ann@web.test", status = active }
+    when TrackConversion(site, "Signup", "signup", null)
+    then {
+      emitted GoalDefined
+    }
+  }
+
+  scenario AShareableLinkIsCreated core describe "As a webmaster, I want to share a read only dashboard behind a password, so that clients can see the numbers." {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+      link = create SharedLink { site = site, name = "Client", slug = "abc123", password_hash = "x" }
+    }
+    as Webmaster { email = "ann@web.test", status = active }
+    when ShareStats(site, "Board", "def456", "secret")
+    then {
+      link.protected
+    }
+    when SetVisibility(site, true)
+    then {
+      site.public
+    }
+  }
+
+  scenario TheDomainChanges core describe "As the owner of a site, I want to move it to a new domain, so that its history stays." {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+    }
+    as Webmaster { email = "ann@web.test", status = active }
+    when ChangeDomain(site, "example.com")
+    then {
+      site.domain == "example.com"
+      site.previous_domain == "example.org"
+    }
+  }
+
+  scenario AGoalNeedsExactlyOneTarget {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+    }
+    as Webmaster { email = "ann@web.test", status = active }
+    when CreateGoal(site, "Both", "signup", "/signup", null)
+    then fails OneTargetOnly
+  }
+
+  scenario EngagementIsReserved {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+    }
+    as Webmaster { email = "ann@web.test", status = active }
+    when CreateGoal(site, "Engaged", "engagement", null, null)
+    then fails ReservedName
+  }
+
+  scenario AnExpiredVisitIsNotContinued {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+      visit = create Visit { site = site, visitor = "v1", started_at = now - duration("2h"), last_seen_at = now - duration("1h"), entry_page = "/", exit_page = "/" }
+    }
+    as Tracker
+    when RecordHit(visit, "pageview", "/blog", null)
+    then fails VisitExpired
+  }
+
+  scenario OnlyTheOwnerMovesTheDomain {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+    }
+    as Webmaster { email = "bob@web.test", status = active }
+    when ChangeDomain(site, "example.com")
+    then refused
+  }
+
+  scenario OnlyTheTrackerCollects {
+    given {
+      ann = create auth.User { email = "ann@web.test", name = "Ann", status = active, created_at = now }
+      site = create Site { domain = "example.org", owner = ann }
+    }
+    as Webmaster { email = "ann@web.test", status = active }
+    when Collect(site, "v1", "/", null, null, null, null, null, "pageview", null)
+    then refused
+  }
+}

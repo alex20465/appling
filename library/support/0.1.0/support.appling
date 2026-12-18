@@ -1,0 +1,650 @@
+// Customer support: conversations that customers start through an inbox, answered by agents who assign, label, snooze and resolve them, with internal notes, canned replies, satisfaction ratings and a help center.
+module support {
+  export Customer, Inbox, Team, Label, Conversation, Message, CannedResponse, SatisfactionRating
+  export SupportAgent, Requester
+  export OpenConversations, ConversationsOf, ConversationRow, MessageRow, CustomerRow
+  export StartConversation, ReceiveMessage, Reply, AddNote, AssignAgent, Resolve, Reopen, Snooze, RateConversation
+  export ConversationStarted, ConversationResolved
+
+  role SupportAgent { actor.enabled }
+  role Requester
+
+  actor human Agent is auth.User roles SupportAgent
+  actor human Visitor roles Requester {
+    contact: Customer? describe "The customer a chat widget or a signed link identifies"
+  }
+
+  // L1 Domain
+  entity Customer core {
+    name: String
+    email: String? unique
+    phone: String?
+    identifier: String? unique describe "The id the customer has in the application the support is embedded in"
+    location: String?
+    blocked: Bool default false
+    created_at: DateTime
+
+    policy read { actor.is(SupportAgent) || actor.is(auth.Admin) || (actor.is(Requester) && this == actor.contact) }
+    policy create { actor.is(SupportAgent) || actor.is(auth.Admin) || actor.is(Requester) }
+    policy update, delete { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  entity CustomerNote peripheral {
+    customer: Customer
+    content: Text
+    author: auth.User
+    created_at: DateTime
+
+    policy read, create { actor.is(SupportAgent) || actor.is(auth.Admin) }
+    policy update fields content { actor.is(SupportAgent) && author.email == actor.email }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum ChannelKind {
+    web_widget
+    email
+    messaging
+    sms
+    social
+    api
+  }
+
+  entity Inbox supporting {
+    name: String unique
+    channel: ChannelKind
+    greeting_message: Text?
+    out_of_office_message: Text?
+    working_hours_enabled: Bool default false
+    csat_enabled: Bool default false
+    enabled: Bool default true
+
+    policy read { actor.is(SupportAgent) || actor.is(auth.Admin) || actor.is(Requester) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  entity Team supporting {
+    name: String unique
+    description: Text?
+    allow_auto_assign: Bool default true
+    members: auth.User[]
+
+    policy read { actor.is(SupportAgent) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  entity Label supporting {
+    title: String unique
+    description: Text?
+    color: String?
+    show_on_sidebar: Bool default true
+
+    policy read { actor.is(SupportAgent) || actor.is(auth.Admin) }
+    policy create, update, delete { actor.is(auth.Admin) }
+  }
+
+  enum Visibility {
+    shared
+    personal
+  }
+
+  entity CannedResponse supporting {
+    short_code: String unique
+    content: Text
+    visibility: Visibility default shared
+    created_by: auth.User
+
+    policy read { actor.is(auth.Admin) || (actor.is(SupportAgent) && (visibility == shared || created_by.email == actor.email)) }
+    policy create { actor.is(SupportAgent) || actor.is(auth.Admin) }
+    policy update, delete { actor.is(auth.Admin) || (actor.is(SupportAgent) && created_by.email == actor.email) }
+  }
+
+  enum ConversationStatus {
+    open
+    pending
+    snoozed
+    resolved
+  }
+
+  enum Priority {
+    low
+    medium
+    high
+    urgent
+  }
+
+  entity Conversation core {
+    subject: String?
+    customer: Customer
+    inbox: Inbox
+    status: ConversationStatus state default open
+    priority: Priority?
+    assignee: auth.User?
+    team: Team?
+    labels: Label[]
+    snoozed_until: DateTime?
+    created_at: DateTime
+    last_activity_at: DateTime
+    waiting_since: DateTime? describe "Since when the latest customer message waits for an answer"
+    resolved_at: DateTime?
+    unanswered: Bool = has(waiting_since)
+    unassigned: Bool = !has(assignee)
+
+    invariant "snooze needs a time" { status != snoozed || has(snoozed_until) }
+
+    policy read { actor.is(SupportAgent) || actor.is(auth.Admin) || (actor.is(Requester) && customer == actor.contact) }
+    policy create { actor.is(SupportAgent) || actor.is(auth.Admin) || actor.is(Requester) }
+    policy update { actor.is(SupportAgent) || actor.is(auth.Admin) || (actor.is(Requester) && customer == actor.contact) }
+    policy update fields subject, priority, assignee, team, labels, snoozed_until, resolved_at { actor.is(SupportAgent) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum MessageKind {
+    incoming
+    outgoing
+    note
+  }
+
+  entity Message core {
+    conversation: Conversation
+    kind: MessageKind
+    content: Text
+    sender: auth.User? describe "The agent who wrote an outgoing message or a note; empty for the customer"
+    created_at: DateTime
+    internal: Bool = kind == note
+
+    policy read { actor.is(SupportAgent) || actor.is(auth.Admin) || (actor.is(Requester) && kind != note && conversation.customer == actor.contact) }
+    policy create { actor.is(SupportAgent) || actor.is(auth.Admin) || actor.is(Requester) }
+    policy update, delete { false }
+  }
+
+  entity SatisfactionRating supporting {
+    conversation: Conversation unique
+    rating: Int
+    feedback: Text?
+    created_at: DateTime
+
+    invariant "one to five" { rating >= 1 && rating <= 5 }
+
+    policy read { actor.is(SupportAgent) || actor.is(auth.Admin) || (actor.is(Requester) && conversation.customer == actor.contact) }
+    policy create { actor.is(SupportAgent) || actor.is(auth.Admin) || actor.is(Requester) }
+    policy update, delete { false }
+  }
+
+  // L2 Behavior
+  event ConversationStarted {
+    conversation: Conversation
+  }
+
+  event ConversationResolved {
+    conversation: Conversation
+  }
+
+  action AddCustomer core {
+    input {
+      name: String
+      email: String?
+      phone: String?
+      identifier: String?
+    }
+    effect {
+      create Customer { name = name, email = email, phone = phone, identifier = identifier, created_at = now }
+    }
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  action Block on Customer does "Blocks the customer so that no new conversation can be started" {
+    effect {
+      set blocked = true
+    }
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  action Unblock on Customer {
+    effect {
+      set blocked = false
+    }
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  action StartConversation core {
+    input {
+      customer: Customer
+      inbox: Inbox
+      subject: String?
+      content: Text
+    }
+    requires { !customer.blocked } else CustomerBlocked
+    requires { inbox.enabled } else InboxDisabled
+    effect {
+      create Conversation as conversation { subject = subject, customer = customer, inbox = inbox, status = open, created_at = now, last_activity_at = now, waiting_since = now }
+      create Message { conversation = conversation, kind = incoming, content = content, created_at = now }
+      emit ConversationStarted { conversation = conversation }
+    }
+    errors CustomerBlocked, InboxDisabled
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) || (actor.is(Requester) && customer == actor.contact) }
+  }
+
+  action ReceiveMessage on Conversation core does "Records a message the customer sends into the conversation; the customer waits for an answer from then on" {
+    input {
+      content: Text
+    }
+    requires { status != resolved } else AlreadyResolved
+    requires { !customer.blocked } else CustomerBlocked
+    effect {
+      create Message { conversation = this, kind = incoming, content = content, created_at = now }
+      set last_activity_at = now
+      set waiting_since = now
+    }
+    errors AlreadyResolved, CustomerBlocked
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) || (actor.is(Requester) && customer == actor.contact) }
+  }
+
+  action Reply on Conversation core does "Sends an answer to the customer through the channel of the inbox and ends the wait" {
+    input {
+      content: Text
+      sender: auth.User
+    }
+    requires { status != resolved } else AlreadyResolved
+    effect {
+      create Message { conversation = this, kind = outgoing, content = content, sender = sender, created_at = now }
+      set last_activity_at = now
+      set waiting_since = null
+    }
+    errors AlreadyResolved
+    policy { (actor.is(SupportAgent) && sender.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action AddNote on Conversation core does "Writes a private note that only agents see" {
+    input {
+      content: Text
+      sender: auth.User
+    }
+    effect {
+      create Message { conversation = this, kind = note, content = content, sender = sender, created_at = now }
+    }
+    policy { (actor.is(SupportAgent) && sender.email == actor.email) || actor.is(auth.Admin) }
+  }
+
+  action AssignAgent on Conversation core {
+    input {
+      agent: auth.User?
+    }
+    effect {
+      set assignee = agent
+    }
+    policy { actor.is(auth.Admin) || (actor.is(SupportAgent) && (!has(agent) || agent.email == actor.email)) }
+  }
+
+  action MarkPending on Conversation does "Parks the conversation while the customer or a bot has to act" {
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  action Snooze on Conversation core {
+    input {
+      until: DateTime
+    }
+    requires { until > now } else InThePast
+    effect {
+      set snoozed_until = until
+    }
+    errors InThePast
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  action Resolve on Conversation core {
+    effect {
+      set resolved_at = now
+      set snoozed_until = null
+      set waiting_since = null
+      emit ConversationResolved { conversation = this }
+    }
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  action Reopen on Conversation core {
+    effect {
+      set resolved_at = null
+      set snoozed_until = null
+      set last_activity_at = now
+    }
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  action Unsnooze on Conversation internal {
+    effect {
+      set snoozed_until = null
+      set last_activity_at = now
+    }
+    policy { actor.is(SupportAgent) || actor.is(auth.Admin) }
+  }
+
+  machine ConversationFlow on Conversation.status core {
+    transition open -> pending via MarkPending
+    transition open, pending -> snoozed via Snooze
+    transition open, pending, snoozed -> resolved via Resolve
+    transition pending, snoozed, resolved -> open via Reopen
+    transition snoozed -> open via Unsnooze
+  }
+
+  job WakeSnoozed every "*/5 * * * *" run Unsnooze where { status == snoozed && snoozed_until < now }
+
+  action RateConversation core {
+    input {
+      conversation: Conversation
+      rating: Int
+      feedback: Text?
+    }
+    requires { conversation.status == resolved } else NotResolved
+    requires { conversation.inbox.csat_enabled } else RatingsOff
+    effect {
+      create SatisfactionRating { conversation = conversation, rating = rating, feedback = feedback, created_at = now }
+    }
+    errors NotResolved, RatingsOff
+    policy { actor.is(auth.Admin) || (actor.is(Requester) && conversation.customer == actor.contact) }
+  }
+
+  // L3 Application
+  query OpenConversations from Conversation {
+    where { status == open }
+    sort last_activity_at desc
+    paginate 50
+  }
+
+  query Unassigned from Conversation {
+    where { status == open && unassigned }
+    sort created_at asc
+    paginate 50
+  }
+
+  query MyConversations from Conversation {
+    where { status == open && assignee.email == actor.email }
+    sort last_activity_at desc
+    paginate 50
+  }
+
+  query ConversationsOf from Conversation {
+    input {
+      of: Customer
+    }
+    where { customer == of }
+    sort created_at desc
+  }
+
+  query MessagesOf from Message {
+    input {
+      of: Conversation
+    }
+    where { conversation == of }
+    sort created_at asc
+  }
+
+  query Customers from Customer {
+    sort name asc
+    paginate 50
+  }
+
+  projection ConversationRow from Conversation {
+    subject
+    customer_name = customer.name
+    inbox_name = inbox.name
+    status
+    priority
+    assignee_name = assignee.name
+    team_name = team.name
+    unanswered
+    last_activity_at
+  }
+
+  projection MessageRow from Message {
+    kind
+    content
+    sender_name = sender.name
+    created_at
+  }
+
+  projection CustomerRow from Customer {
+    name
+    email
+    phone
+    blocked
+  }
+
+  usecase AnswerCustomer (conversation: Conversation, content: Text, sender: auth.User) by SupportAgent core {
+    step AssignAgent(conversation, sender)
+    step Reply(conversation, content, sender)
+    step Resolve(conversation)
+  }
+
+  usecase GetHelp (customer: Customer, inbox: Inbox, content: Text) by Requester core {
+    step StartConversation(customer, inbox, content)
+    step "an agent answers the conversation"
+    step "rate the conversation once it is resolved"
+  }
+
+  // L4 Interfaces
+  interface rest SupportApi {
+    auth bearer
+    GET "/api/support/conversations" -> OpenConversations as ConversationRow
+    POST "/api/support/conversations" -> StartConversation
+    POST "/api/support/conversations/{id}/messages" -> ReceiveMessage
+  }
+
+  // L5 Experience
+  page Inboxes route "/support/conversations" {
+    list OpenConversations as ConversationRow { customer_name, subject, inbox_name, priority, assignee_name, unanswered, last_activity_at } actions Resolve, Snooze
+    list Unassigned as ConversationRow { customer_name, subject, inbox_name, last_activity_at } actions AssignAgent
+    form StartConversation
+  }
+
+  page ConversationDetail route "/support/conversations/{of}" {
+    detail ConversationRow actions Resolve, Reopen, Snooze, MarkPending, AssignAgent
+    list MessagesOf as MessageRow { kind, sender_name, content, created_at } actions Reply, AddNote
+    form Reply
+    form AddNote
+    form Snooze
+  }
+
+  page CustomerList route "/support/customers" {
+    list Customers as CustomerRow { name, email, phone, blocked } actions Block, Unblock
+    form AddCustomer
+  }
+
+  page CustomerDetail route "/support/customers/{of}" {
+    detail CustomerRow actions Block, Unblock
+    list ConversationsOf as ConversationRow { subject, status, assignee_name, last_activity_at }
+  }
+
+  navigation Support {
+    "Conversations" icon "message-circle" -> Inboxes {
+      "Mine" -> Inboxes
+    }
+    "Customers" icon "users" -> CustomerList
+  }
+
+  flow AnswerFlow for AnswerCustomer { Inboxes -> ConversationDetail }
+
+  flow GetHelpFlow for GetHelp { Inboxes }
+
+  layout SupportShell {
+    area top as banner
+    area menu as navigation {
+      navigation Support
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show ConversationDetail in panel
+    place Inboxes {
+      list span 8
+      list in side
+      form in dialog
+    }
+    place ConversationDetail {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+      form in dialog
+    }
+    place CustomerList {
+      list span 12
+      form in dialog
+    }
+    place CustomerDetail {
+      detail span 4
+      list span 8
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario CustomerAsksAndAgentResolves core describe "As a customer, I want to ask a question through the chat and get an answer, so that my problem is solved without leaving the page." {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget }
+    }
+    as Visitor { contact = ann }
+    when GetHelp(ann, chat, "How do I reset my password?")
+    then {
+      emitted ConversationStarted
+    }
+  }
+
+  scenario AgentAnswersAConversation core describe "As a support agent, I want to take a waiting conversation, answer it and resolve it, so that the customer is helped and the queue shrinks." {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget }
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now, waiting_since = now }
+    }
+    as Agent { email = "mia@example.com", status = active }
+    when AnswerCustomer(talk, "Use the reset link on the login page.", mia)
+    then {
+      talk.assignee.email == "mia@example.com"
+      !talk.unanswered
+      talk.status == resolved
+      has(talk.resolved_at)
+      emitted ConversationResolved { conversation = talk }
+    }
+  }
+
+  scenario CustomerWritesAgainAndWaits core describe "As a customer, I want my follow up message to put the conversation back into the agents' queue of unanswered ones." {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now }
+    }
+    as Visitor { contact = ann }
+    when ReceiveMessage(talk, "Still not working")
+    then {
+      talk.unanswered
+    }
+  }
+
+  scenario SnoozeAndWakeUp core describe "As a support agent, I want to snooze a conversation until the customer is back, so that it returns to the open ones by itself." {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now }
+    }
+    as Agent { email = "mia@example.com", status = active }
+    when Snooze(talk, now + duration("48h"))
+    then {
+      talk.status == snoozed
+    }
+    when Unsnooze(talk)
+    then {
+      talk.status == open
+      !has(talk.snoozed_until)
+    }
+  }
+
+  scenario ResolvedConversationIsRated core describe "As a customer, I want to rate how I was helped, so that the team learns how it does." {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget, csat_enabled = true }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now, status = resolved }
+    }
+    as Visitor { contact = ann }
+    when RateConversation(talk, 5, "Quick and friendly")
+    then {
+      talk.status == resolved
+    }
+  }
+
+  scenario BlockedCustomerCannotStart {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now, blocked = true }
+      chat = create Inbox { name = "Website", channel = web_widget }
+    }
+    as Agent { email = "mia@example.com", status = active }
+    when StartConversation(ann, chat, null, "Hello")
+    then fails CustomerBlocked
+  }
+
+  scenario ResolvedConversationTakesNoReply {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget }
+      mia = create auth.User { email = "mia@example.com", name = "Mia", created_at = now }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now, status = resolved }
+    }
+    as Agent { email = "mia@example.com", status = active }
+    when Reply(talk, "Anything else?", mia)
+    then fails AlreadyResolved
+  }
+
+  scenario RatingNeedsAResolvedConversation {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget, csat_enabled = true }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now }
+    }
+    as Visitor { contact = ann }
+    when RateConversation(talk, 4, null)
+    then fails NotResolved
+  }
+
+  scenario CustomerCannotRateAnothersConversation {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      bob = create Customer { name = "Bob Holm", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget, csat_enabled = true }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now, status = resolved }
+    }
+    as Visitor { contact = bob }
+    when RateConversation(talk, 1, null)
+    then refused
+  }
+
+  scenario AgentCannotAssignAColleague {
+    given {
+      ann = create Customer { name = "Ann Berg", created_at = now }
+      chat = create Inbox { name = "Website", channel = web_widget }
+      leo = create auth.User { email = "leo@example.com", name = "Leo", created_at = now }
+      talk = create Conversation { customer = ann, inbox = chat, created_at = now, last_activity_at = now }
+    }
+    as Agent { email = "mia@example.com", status = active }
+    when AssignAgent(talk, leo)
+    then refused
+  }
+}

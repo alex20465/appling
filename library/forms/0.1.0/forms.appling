@@ -1,0 +1,651 @@
+// Forms and surveys: forms built from typed questions with choices and endings, published to respondents behind an optional access code, and the submissions they send in.
+module forms {
+  export Form, Question, Choice, Ending, Submission, Answer
+  export FormManager, Analyst, Respondent
+  export AllForms, OpenForms, QuestionsOf, SubmissionsOf, AnswersOf, FormRow, QuestionRow, SubmissionRow, AnswerRow
+  export CreateForm, AddQuestion, Publish, Close, StartSubmission, RecordAnswer, FinishSubmission
+  export BuildForm, TakeForm
+  export FormPublished, SubmissionStarted, SubmissionFinished
+
+  role FormManager { actor.enabled }
+  role Analyst { actor.enabled }
+  role Respondent
+
+  actor human Builder is auth.User roles FormManager
+  actor human Reviewer is auth.User roles Analyst, auth.Member
+  actor human Visitor roles Respondent {
+    submission: Submission? describe "The submission this visitor is filling in, once it is started"
+  }
+
+  // L1 Domain
+  enum FormStatus {
+    draft
+    open
+    paused
+    closed
+  }
+
+  enum QuestionKind {
+    open_text
+    single_choice
+    multi_choice
+    rating
+    nps
+    consent
+    date
+    ranking
+    matrix
+    file_upload
+    cta
+  }
+
+  enum EndingKind {
+    card
+    redirect
+  }
+
+  enum SubmissionStatus {
+    partial
+    finished
+  }
+
+  entity Form core {
+    name: String
+    owner: auth.User
+    status: FormStatus state default draft
+    created_at: DateTime
+    published_at: DateTime?
+    slug: String? unique describe "The readable part of the public link"
+    pin: String? describe "Code a respondent types before the form opens"
+    restricted: Bool default false describe "Visible to its owner and the managers only, not to every analyst"
+    anonymize: Bool default false describe "Neither country nor browser of a respondent is kept"
+    publish_on: DateTime?
+    close_on: DateTime?
+    auto_complete: Int? describe "Closes the form once this many submissions are finished"
+    question_count: Int default 0
+    response_count: Int default 0
+    finished_count: Int default 0
+    mine: Bool = owner.email == actor.email
+    at_limit: Bool = has(auto_complete) && finished_count >= auto_complete
+
+    invariant "has a name" { name.size() > 0 }
+    invariant "closes after it opens" { !has(publish_on) || !has(close_on) || close_on >= publish_on }
+    invariant "limit is positive" { !has(auto_complete) || auto_complete > 0 }
+    invariant "never more finished than started" { finished_count <= response_count }
+
+    policy read { actor.is(FormManager) || actor.is(auth.Admin) || (actor.is(Analyst) && (!restricted || mine)) || (actor.is(Respondent) && status == open) }
+    policy create { actor.is(FormManager) || actor.is(auth.Admin) }
+    policy update { actor.is(FormManager) || actor.is(auth.Admin) || actor.is(Respondent) }
+    policy update fields name, slug, pin, restricted, anonymize, publish_on, close_on, auto_complete { actor.is(FormManager) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) || (actor.is(FormManager) && status == draft) }
+  }
+
+  entity Question core {
+    form: Form
+    position: Int
+    page: Int default 1 describe "Questions of one page are shown together"
+    kind: QuestionKind
+    headline: String
+    subheader: Text?
+    required: Bool default true
+    range: Int? describe "Number of steps of a rating"
+    choice_count: Int default 0
+
+    invariant "positions start at one" { position >= 1 && page >= 1 }
+    invariant "a rating has a range of 3 to 10" { kind != rating || (has(range) && range >= 3 && range <= 10) }
+    invariant "has a headline" { headline.size() > 0 }
+
+    policy read { actor.is(FormManager) || actor.is(auth.Admin) || (actor.is(Analyst) && (!form.restricted || form.mine)) || (actor.is(Respondent) && form.status == open) }
+    policy create, update, delete { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  entity Choice supporting {
+    question: Question
+    label: String
+    position: Int
+    other: Bool default false describe "The respondent types their own answer"
+
+    invariant "belongs to a choice question" { question.kind in [single_choice, multi_choice, ranking] }
+
+    policy read { actor.is(FormManager) || actor.is(auth.Admin) || actor.is(Analyst) || actor.is(Respondent) }
+    policy create, update, delete { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  entity Ending supporting {
+    form: Form
+    kind: EndingKind default card
+    headline: String?
+    redirect_url: String?
+
+    invariant "a redirect has an address" { kind != redirect || has(redirect_url) }
+
+    policy read { actor.is(FormManager) || actor.is(auth.Admin) || actor.is(Analyst) || actor.is(Respondent) }
+    policy create, update, delete { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  entity Submission core {
+    form: Form
+    status: SubmissionStatus state default partial
+    started_at: DateTime
+    finished_at: DateTime?
+    ending: Ending?
+    language: String?
+    country: String?
+    user_agent: String?
+    tags: String? describe "Labels analysts gave, separated by commas"
+    low_quality: Bool default false
+    answer_count: Int default 0
+
+    invariant "finished after started" { !has(finished_at) || finished_at >= started_at }
+    invariant "kept anonymous" { !form.anonymize || (!has(country) && !has(user_agent)) }
+
+    policy read { actor.is(FormManager) || actor.is(auth.Admin) || (actor.is(Analyst) && (!form.restricted || form.mine)) || (actor.is(Respondent) && this == actor.submission) }
+    policy create { actor.is(FormManager) || actor.is(auth.Admin) || actor.is(Respondent) }
+    policy update { actor.is(FormManager) || actor.is(auth.Admin) || actor.is(Analyst) || actor.is(Respondent) }
+    policy update fields form, started_at { false }
+    policy delete { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  entity Answer core {
+    submission: Submission
+    question: Question
+    value: Text
+    answered_at: DateTime
+
+    invariant "answers a question of its form" { question.form == submission.form }
+
+    policy read { actor.is(FormManager) || actor.is(auth.Admin) || (actor.is(Analyst) && (!submission.form.restricted || submission.form.mine)) || (actor.is(Respondent) && submission == actor.submission) }
+    policy create { actor.is(FormManager) || actor.is(auth.Admin) || actor.is(Respondent) }
+    policy update, delete { actor.is(auth.Admin) }
+  }
+
+  // L2 Behavior
+  event FormPublished {
+    form: Form
+  }
+  event SubmissionStarted {
+    submission: Submission
+  }
+  event SubmissionFinished {
+    submission: Submission
+  }
+
+  action CreateForm core {
+    input {
+      owner: auth.User
+      name: String
+    }
+    effect {
+      create Form { name = name, owner = owner, status = draft, created_at = now }
+    }
+    policy { actor.is(FormManager) && owner.email == actor.email }
+  }
+
+  action AddQuestion on Form core {
+    input {
+      kind: QuestionKind
+      headline: String
+      required: Bool
+      page: Int
+    }
+    effect {
+      set question_count = question_count + 1
+      create Question { form = this, position = question_count, page = page, kind = kind, headline = headline, required = required }
+    }
+    policy { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  action AddChoice on Question {
+    input {
+      label: String
+      other: Bool
+    }
+    effect {
+      set choice_count = choice_count + 1
+      create Choice { question = this, label = label, position = choice_count, other = other }
+    }
+    policy { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  action AddEnding on Form {
+    input {
+      kind: EndingKind
+      headline: String?
+      redirect_url: String?
+    }
+    effect {
+      create Ending { form = this, kind = kind, headline = headline, redirect_url = redirect_url }
+    }
+    policy { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  action Publish on Form core {
+    requires { question_count > 0 } else NoQuestions
+    effect {
+      set published_at = now
+      emit FormPublished { form = this }
+    }
+    errors NoQuestions
+    policy { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  action Pause on Form {
+    policy { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  action Resume on Form {
+    policy { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  action Close on Form core {
+    policy { actor.is(FormManager) || actor.is(auth.Admin) }
+  }
+
+  machine FormLifecycle on Form.status core {
+    transition draft -> open via Publish
+    transition open -> paused via Pause
+    transition paused -> open via Resume
+    transition open, paused -> closed via Close
+  }
+
+  job PublishDue every "* * * * *" run Publish where { status == draft && has(publish_on) && publish_on <= now }
+  job CloseDue every "* * * * *" run Close where { status == open && ((has(close_on) && close_on <= now) || at_limit) }
+
+  action StartSubmission on Form core does "Keeps country and browser of the respondent only when the form is not anonymous" {
+    input {
+      code: String?
+      language: String?
+    }
+    requires { status == open } else NotOpen
+    requires { !has(pin) || (has(code) && code == pin) } else WrongPin
+    requires { !at_limit } else LimitReached
+    effect {
+      set response_count = response_count + 1
+      create Submission as submission { form = this, started_at = now, language = language }
+      emit SubmissionStarted { submission = submission }
+    }
+    errors NotOpen, WrongPin, LimitReached
+    policy { actor.is(Respondent) }
+  }
+
+  action RecordAnswer on Submission core {
+    input {
+      question: Question
+      value: Text
+    }
+    requires { !question.required || value.size() > 0 } else Required
+    effect {
+      set answer_count = answer_count + 1
+      create Answer { submission = this, question = question, value = value, answered_at = now }
+    }
+    errors Required
+    policy { actor.is(Respondent) && this == actor.submission }
+  }
+
+  action FinishSubmission on Submission core does "Refuses to finish while a required question of the form has no answer, and ends on the ending the form's logic leads to" {
+    effect {
+      set finished_at = now
+      update form {
+        set finished_count = finished_count + 1
+      }
+      emit SubmissionFinished { submission = this }
+    }
+    policy { actor.is(Respondent) && this == actor.submission }
+  }
+
+  machine SubmissionFlow on Submission.status core {
+    transition partial -> partial via RecordAnswer
+    transition partial -> finished via FinishSubmission
+  }
+
+  action TagSubmission on Submission {
+    input {
+      tags: String
+      low_quality: Bool
+    }
+    effect {
+      set tags = tags
+      set low_quality = low_quality
+    }
+    policy { actor.is(FormManager) || actor.is(auth.Admin) || actor.is(Analyst) }
+  }
+
+  // L3 Application
+  query AllForms from Form {
+    sort created_at desc
+    paginate 50
+  }
+
+  query OpenForms from Form {
+    where { status == open }
+    sort name asc
+  }
+
+  query QuestionsOf from Question {
+    input {
+      of: Form
+    }
+    where { form == of }
+    sort position asc
+  }
+
+  query SubmissionsOf from Submission {
+    input {
+      of: Form
+    }
+    where { form == of }
+    sort started_at desc
+    paginate 50
+  }
+
+  query AnswersOf from Answer {
+    input {
+      of: Submission
+    }
+    where { submission == of }
+    sort answered_at asc
+  }
+
+  projection FormRow from Form {
+    name
+    status
+    owner_email = owner.email
+    question_count
+    response_count
+    finished_count
+    published_at
+  }
+
+  projection QuestionRow from Question {
+    position
+    page
+    kind
+    headline
+    subheader
+    required
+    range
+  }
+
+  projection SubmissionRow from Submission {
+    started_at
+    status
+    language
+    country
+    answer_count
+    tags
+    low_quality
+  }
+
+  projection AnswerRow from Answer {
+    question_headline = question.headline
+    value
+    answered_at
+  }
+
+  usecase BuildForm (owner: auth.User, name: String) by FormManager core {
+    step CreateForm(owner, name)
+    step "add questions, endings and logic"
+    step "publish the form, or schedule it with a publish and a close date"
+  }
+
+  usecase TakeForm (submission: Submission, question: Question, value: Text) by Respondent core {
+    step RecordAnswer(submission, question, value)
+    step FinishSubmission(submission)
+  }
+
+  // L4 Interfaces
+  interface rest ClientApi {
+    limit 120 per minute
+    GET "/api/forms/client/forms" -> OpenForms as FormRow { name }
+    GET "/api/forms/client/forms/{of}/questions" -> QuestionsOf as QuestionRow
+    POST "/api/forms/client/forms/{id}/submissions" -> StartSubmission
+    POST "/api/forms/client/submissions/{id}/answers" -> RecordAnswer
+    POST "/api/forms/client/submissions/{id}/finish" -> FinishSubmission
+  }
+
+  // L5 Experience
+  page FormList route "/forms/forms" {
+    list AllForms as FormRow { name, status, owner_email, response_count, finished_count } actions Publish, Close
+    form CreateForm
+  }
+
+  page FormDetail route "/forms/forms/{of}" {
+    detail FormRow actions Publish, Pause, Resume, Close
+    list QuestionsOf as QuestionRow { position, page, kind, headline, required } actions AddChoice
+    form AddQuestion
+    form AddEnding
+  }
+
+  page Results route "/forms/forms/{of}/results" {
+    list SubmissionsOf as SubmissionRow { started_at, status, language, country, answer_count, tags } actions TagSubmission
+  }
+
+  page FillForm route "/forms/f/{of}" {
+    list QuestionsOf as QuestionRow { headline, subheader, kind, required, range }
+    form StartSubmission
+    form RecordAnswer
+    form FinishSubmission
+  }
+
+  navigation Surveys {
+    "Forms" icon "clipboard-list" -> FormList
+  }
+
+  flow BuildFlow for BuildForm { FormList -> FormDetail }
+  flow TakeFlow for TakeForm { FillForm }
+
+  layout FormsShell {
+    area top as banner
+    area menu as navigation {
+      navigation Surveys
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    place FormList {
+      list span 12
+      form in dialog
+    }
+    place FormDetail {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place Results {
+      list span 12
+    }
+    place FillForm {
+      list span 12
+      form span 12
+      form span 12
+      form span 12
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  scenario BuildAForm core describe "As a form manager, I want to start a form and add a question with its choices, so that I can publish it to respondents." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, question_count = 1 }
+      pick = create Question { form = form, position = 1, kind = single_choice, headline = "Pick one" }
+    }
+    as Builder { email = "ann@example.com", status = active }
+    when BuildForm(ann, "Onboarding")
+    then {
+      form.status == draft
+    }
+    when AddQuestion(form, open_text, "How was it?", true, 1)
+    then {
+      form.question_count == 2
+    }
+    when AddChoice(pick, "Yes", false)
+    then {
+      pick.choice_count == 1
+    }
+  }
+
+  scenario PublishAndCloseAForm core describe "As a form manager, I want to publish a form, pause it and close it, so that respondents answer it only while it runs." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, question_count = 1 }
+    }
+    as Builder { email = "ann@example.com", status = active }
+    when Publish(form)
+    then {
+      form.status == open
+      has(form.published_at)
+      emitted FormPublished
+    }
+    when Pause(form)
+    then {
+      form.status == paused
+    }
+    when Resume(form)
+    then {
+      form.status == open
+    }
+    when Close(form)
+    then {
+      form.status == closed
+    }
+  }
+
+  scenario RespondentStartsASubmission core describe "As a respondent, I want to open a published form and start answering, so that my submission is counted." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, status = open, question_count = 1 }
+    }
+    as Visitor { submission = null }
+    when StartSubmission(form, null, "en")
+    then {
+      form.response_count == 1
+      emitted SubmissionStarted
+    }
+  }
+
+  scenario RespondentAnswersAndFinishes core describe "As a respondent, I want to answer the questions and send the form in, so that my feedback is recorded." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, status = open, question_count = 1, response_count = 1 }
+      q = create Question { form = form, position = 1, kind = open_text, headline = "How was it?" }
+      sub = create Submission { form = form, started_at = now }
+    }
+    as Visitor { submission = sub }
+    when TakeForm(sub, q, "Great")
+    then {
+      sub.answer_count == 1
+      sub.status == finished
+      sub.form.finished_count == 1
+      emitted SubmissionFinished
+    }
+  }
+
+  scenario AnalystTagsASubmission core describe "As an analyst, I want to label a submission and mark it as low quality, so that I can sort the results." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, status = open }
+      sub = create Submission { form = form, started_at = now }
+    }
+    as Reviewer { email = "rae@example.com", status = active }
+    when TagSubmission(sub, "praise", true)
+    then {
+      sub.tags == "praise"
+      sub.low_quality == true
+    }
+  }
+
+  scenario FormWithoutQuestionsCannotBePublished {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Empty", owner = ann, created_at = now }
+    }
+    as Builder { email = "ann@example.com", status = active }
+    when Publish(form)
+    then fails NoQuestions
+  }
+
+  scenario DraftFormTakesNoSubmissions {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now }
+    }
+    as Visitor { submission = null }
+    when StartSubmission(form, null, "en")
+    then fails NotOpen
+  }
+
+  scenario WrongCodeKeepsTheFormClosed {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, status = open, pin = "1234" }
+    }
+    as Visitor { submission = null }
+    when StartSubmission(form, "0000", "en")
+    then fails WrongPin
+  }
+
+  scenario ResponseLimitStopsNewSubmissions {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, status = open, auto_complete = 1, response_count = 1, finished_count = 1 }
+    }
+    as Visitor { submission = null }
+    when StartSubmission(form, null, "en")
+    then fails LimitReached
+  }
+
+  scenario RequiredQuestionNeedsAnAnswer {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, status = open }
+      q = create Question { form = form, position = 1, kind = open_text, headline = "How was it?" }
+      sub = create Submission { form = form, started_at = now }
+    }
+    as Visitor { submission = sub }
+    when RecordAnswer(sub, q, "")
+    then fails Required
+  }
+
+  scenario RespondentCannotPublish {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, question_count = 1 }
+    }
+    as Visitor { submission = null }
+    when Publish(form)
+    then refused
+  }
+
+  scenario NobodyAnswersForAnotherRespondent {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann" }
+      form = create Form { name = "Feedback", owner = ann, created_at = now, status = open }
+      q = create Question { form = form, position = 1, kind = open_text, headline = "How was it?" }
+      mine = create Submission { form = form, started_at = now }
+      theirs = create Submission { form = form, started_at = now }
+    }
+    as Visitor { submission = mine }
+    when RecordAnswer(theirs, q, "Hello")
+    then refused
+  }
+}
