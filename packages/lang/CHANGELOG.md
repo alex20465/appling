@@ -1,5 +1,15 @@
 # @appling/lang
 
+## 0.5.4
+
+### Patch Changes
+
+- auth is a valid name, so a module named auth and references such as auth.User parse
+
+- Scenarios take further steps, each with its own as, when and then (journeys); a scenario without when is a story the model does not cover yet; file("name") gives a File value.
+
+- Add the field modifier `sensitive`: a stored String or Text field of an entity that generators store encrypted, needs a `policy read fields` of its own and is read by no expression or sort.
+
 ## 0.5.3
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @appling/codegen-django
 
+## 0.1.12
+
+### Patch Changes
+
+- The generated AGENTS.md describes the UI stack of the target
+
+- A scenario of several steps becomes one test that runs its steps in order and switches the actor where a step names one; a story writes no test; file("name") becomes the file name.
+
+- A `sensitive` field becomes an `EncryptedTextField` of django-fernet-encrypted-fields, keyed by `SECRET_KEY` and the secret `SALT_KEY` from the environment, with a test that it is stored as ciphertext.
+
+- Updated dependencies:
+  - @appling/codegen@0.3.0
+  - @appling/model@0.2.0
+
 ## 0.1.11
 
 ### Patch Changes

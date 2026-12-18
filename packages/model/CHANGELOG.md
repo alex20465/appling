@@ -1,5 +1,18 @@
 # @appling/model
 
+## 0.2.0
+
+### Minor Changes
+
+- Removes IMPLEMENTATION_STATES and the runScenarios export; checkScenarios runs every scenario
+
+### Patch Changes
+
+- The simulator runs every step of a journey on the same rows and names the failing step; scenarioSteps(node) lists the steps; a story passes; coveredByScenarios counts every step's call.
+
+- Updated dependencies:
+  - @appling/lang@0.5.4
+
 ## 0.1.11
 
 ### Patch Changes

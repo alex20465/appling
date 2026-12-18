@@ -1,5 +1,21 @@
 # @appling/codegen-rust
 
+## 0.2.0
+
+### Minor Changes
+
+- Rust generation now creates a Loco 1.4 app: domain modules move to src/models, entities get SeaORM storage and migrations, queries get finders, projections become structs, REST interfaces become controllers and pages become Tera views with forms and sign in
+
+### Patch Changes
+
+- A scenario of several steps becomes one Rust test that runs its steps in order and switches the actor where a step names one; a story writes no test; file("name") becomes the file name.
+
+- A `sensitive` field is stored as AES 256 GCM ciphertext, keyed by the environment variable `FIELD_ENCRYPTION_KEY`, without which the app stops at boot.
+
+- Updated dependencies:
+  - @appling/codegen@0.3.0
+  - @appling/model@0.2.0
+
 ## 0.1.11
 
 ### Patch Changes

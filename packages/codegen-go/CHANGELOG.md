@@ -1,5 +1,21 @@
 # @appling/codegen-go
 
+## 0.2.0
+
+### Minor Changes
+
+- A scenario of several steps becomes one Go test that runs its steps in order and switches the actor where a step names one; a story writes no test; file("name") becomes the file name. An override of tests/scenario.go.njk now reads the actor, when and then of each entry of steps.
+
+### Patch Changes
+
+- The generated AGENTS.md describes the UI stack of the target
+
+- A `sensitive` field adds a registry task left to the code: the store the project adds encrypts it.
+
+- Updated dependencies:
+  - @appling/codegen@0.3.0
+  - @appling/model@0.2.0
+
 ## 0.1.11
 
 ### Patch Changes

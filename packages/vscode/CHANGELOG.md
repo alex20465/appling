@@ -1,5 +1,43 @@
 # appling-vscode
 
+## 0.3.0
+
+### Minor Changes
+
+- Removes the @appling/ai/agents subpath (agent presets, gateway and status from the removed desktop app), the session store and app host over IPC (serveSessionStore, RemoteSessionStore, ipcChannel, AppHost, serveAppHost, remoteAppHost) and the ide_act action focus
+
+- Removes generateElements and its types (appling generate covers generation), the scope parameter of mergeGeneration, and the exports formatChange, COVERAGE_MARKER and iconSvg
+
+- startInspect and startInspectProcess no longer take a shared session store or an app host, the inspector server drops --shared-sessions, and @appling/inspect/host-requests drops openMessage
+
+- Removes IMPLEMENTATION_STATES and the runScenarios export; checkScenarios runs every scenario
+
+- Removes viewFor, the offered and factOf exports and the onSession prop of ModelCanvas, whose claim rings are no longer clickable
+
+### Patch Changes
+
+- The appling skill names Loco's Tera views as the Rust UI stack
+
+- Every generated project gets an AGENTS.md section with the model's layouts, shared UI rules and the target's stack; extensions can render core templates, and no code marker goes above a template's extends
+
+- The MCP tools library_search, library_read and library_add find and add modules of the Appling library, and the instructions propose one before modeling an area from scratch
+
+- The appling skill splits navigations and layouts by module: the modules in the main navigation of one shell, each module's own navigation beside the page
+
+- appling add and appling init --with copy modules of the Appling library into the project and check it; init without --with asks which modules to start with
+
+- appling init from a checkout of the Appling repository links its @appling/cli, @appling/ai and stack extension instead of installing them from the registry
+
+- searchLibrary, readLibraryModule and writeLibraryModule fetch modules of the Appling library and copy them into a project
+
+- auth is a valid name, so a module named auth and references such as auth.User parse
+
+- Scenarios take further steps, each with its own as, when and then (journeys); a scenario without when is a story the model does not cover yet; file("name") gives a File value.
+
+- Add the field modifier `sensitive`: a stored String or Text field of an entity that generators store encrypted, needs a `policy read fields` of its own and is read by no expression or sort.
+
+- The simulator runs every step of a journey on the same rows and names the failing step; scenarioSteps(node) lists the steps; a story passes; coveredByScenarios counts every step's call.
+
 ## 0.2.3
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @appling/viz
 
+## 0.6.0
+
+### Minor Changes
+
+- Removes viewFor, the offered and factOf exports and the onSession prop of ModelCanvas, whose claim rings are no longer clickable
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/model@0.2.0
+
 ## 0.5.3
 
 ### Patch Changes

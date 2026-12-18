@@ -1,5 +1,21 @@
 # @appling/codegen
 
+## 0.3.0
+
+### Minor Changes
+
+- Removes generateElements and its types (appling generate covers generation), the scope parameter of mergeGeneration, and the exports formatChange, COVERAGE_MARKER and iconSvg
+
+### Patch Changes
+
+- Every generated project gets an AGENTS.md section with the model's layouts, shared UI rules and the target's stack; extensions can render core templates, and no code marker goes above a template's extends
+
+- searchLibrary, readLibraryModule and writeLibraryModule fetch modules of the Appling library and copy them into a project
+
+- Updated dependencies:
+  - @appling/lang@0.5.4
+  - @appling/model@0.2.0
+
 ## 0.2.7
 
 ### Patch Changes

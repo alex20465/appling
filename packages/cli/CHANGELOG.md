@@ -1,5 +1,19 @@
 # @appling/cli
 
+## 0.3.9
+
+### Patch Changes
+
+- appling add and appling init --with copy modules of the Appling library into the project and check it; init without --with asks which modules to start with
+
+- appling init from a checkout of the Appling repository links its @appling/cli, @appling/ai and stack extension instead of installing them from the registry
+
+- Updated dependencies:
+  - @appling/codegen@0.3.0
+  - @appling/inspect@0.3.0
+  - @appling/lang@0.5.4
+  - @appling/model@0.2.0
+
 ## 0.3.8
 
 ### Patch Changes

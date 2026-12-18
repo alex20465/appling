@@ -1,5 +1,20 @@
 # @appling/ide
 
+## 0.3.0
+
+### Minor Changes
+
+- startInspect and startInspectProcess no longer take a shared session store or an app host, the inspector server drops --shared-sessions, and @appling/inspect/host-requests drops openMessage
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/ai@0.3.0
+  - @appling/codegen@0.3.0
+  - @appling/lang@0.5.4
+  - @appling/model@0.2.0
+  - @appling/viz@0.6.0
+
 ## 0.2.3
 
 ### Patch Changes

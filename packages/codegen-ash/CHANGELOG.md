@@ -1,5 +1,19 @@
 # @appling/codegen-ash
 
+## 0.1.12
+
+### Patch Changes
+
+- The generated AGENTS.md describes the UI stack of the target
+
+- A scenario of several steps becomes one ExUnit test that runs its steps in order and switches the actor where a step names one; a story writes no test; file("name") becomes the file name.
+
+- A `sensitive` field becomes an attribute of Ash's builtin `:encrypted` type, keyed by the environment variable `FIELD_ENCRYPTION_KEY`.
+
+- Updated dependencies:
+  - @appling/codegen@0.3.0
+  - @appling/model@0.2.0
+
 ## 0.1.11
 
 ### Patch Changes

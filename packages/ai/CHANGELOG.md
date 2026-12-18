@@ -1,5 +1,25 @@
 # @appling/ai
 
+## 0.3.0
+
+### Minor Changes
+
+- Removes the @appling/ai/agents subpath (agent presets, gateway and status from the removed desktop app), the session store and app host over IPC (serveSessionStore, RemoteSessionStore, ipcChannel, AppHost, serveAppHost, remoteAppHost) and the ide_act action focus
+
+### Patch Changes
+
+- The appling skill names Loco's Tera views as the Rust UI stack
+
+- The MCP tools library_search, library_read and library_add find and add modules of the Appling library, and the instructions propose one before modeling an area from scratch
+
+- The appling skill splits navigations and layouts by module: the modules in the main navigation of one shell, each module's own navigation beside the page
+
+- Updated dependencies:
+  - @appling/codegen@0.3.0
+  - @appling/lang@0.5.4
+  - @appling/model@0.2.0
+  - @appling/viz@0.6.0
+
 ## 0.2.8
 
 ### Patch Changes
