@@ -52,7 +52,7 @@ Show the user one table per package: published version, bump, and the changelog 
 
 ## 4. Record and apply
 
-One intent per user visible change, its summary one sentence for npm users, not the commit subject:
+One intent per user visible change, its summary one sentence for npm users, not the commit subject. `pnpm change` names the file with random words; rename it right away to `.changeset/<YYYY-MM-DD>-<package>-<what-changed>.md` (pnpm reads any name, and the ledger records it):
 
 ```sh
 corepack pnpm change --bump <patch|minor|major> --summary "<sentence>" <name> [<name>...]
