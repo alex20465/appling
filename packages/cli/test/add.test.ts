@@ -28,7 +28,7 @@ describe('appling add', () => {
         const dir = mkdtempSync(join(tmpdir(), 'appling-add-'));
         const crm = await appling(dir, 'add', 'crm');
         expect(crm.code).toBe(1);
-        expect(crm.output).toContain(`Added crm@0.1.0 as ${join('models', 'crm.appling')}`);
+        expect(crm.output).toContain(`Added crm@0.2.0 as ${join('models', 'crm.appling')}`);
         expect(crm.output).toMatch(/Could not resolve reference to \w+ named 'auth\.User'/);
         const auth = await appling(dir, 'add', 'auth@0.1');
         expect(auth.code).toBe(0);

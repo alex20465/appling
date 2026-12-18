@@ -127,13 +127,13 @@ class ApplingValidator {
     }
 
     checkSort(sort: Sort, accept: ValidationAcceptor): void {
-        if (isSensitive(sort.field.ref)) accept('error', unreadable(sort.field.ref), { node: sort, property: 'field' });
+        if (isSensitive(sort.field?.ref)) accept('error', unreadable(sort.field.ref), { node: sort, property: 'field' });
     }
 
     checkSensitive(field: Field, accept: ValidationAcceptor): void {
         if (!isSensitive(field)) return;
         const entity = field.$container;
-        const text = (field.type.primitive === 'String' || field.type.primitive === 'Text') && !field.type.many;
+        const text = (field.type?.primitive === 'String' || field.type?.primitive === 'Text') && !field.type.many;
         if (!isEntity(entity) || !text || field.derived || field.modifiers.includes('unique') || field.modifiers.includes('state')) {
             accept('error', '"sensitive" marks a stored String or Text field of an entity, without "unique" or "state".', { node: field, property: 'modifiers' });
         } else if (!entity.policies.some(p => p.fields.some(f => f.ref === field) && (p.operations.length === 0 || p.operations.includes('read')))) {

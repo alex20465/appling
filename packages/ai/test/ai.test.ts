@@ -54,7 +54,7 @@ test('library tools search, read and add modules, which the project then owns', 
     try {
         const root = mkdtempSync(join(tmpdir(), 'appling-ai-'));
         const context = diskContext(new Project(root));
-        expect(await LIBRARY_TOOLS.library_search.run(context, { query: 'cr' })).toMatchObject({ modules: [{ name: 'crm', latest: '0.1.0' }] });
+        expect(await LIBRARY_TOOLS.library_search.run(context, { query: 'cr' })).toMatchObject({ modules: [{ name: 'crm', latest: '0.2.0' }] });
         expect(await LIBRARY_TOOLS.library_read.run(context, { name: 'todo', version: '0.1' })).toMatchObject({ version: '0.1.0', files: [{ path: 'todo.appling' }] });
         const todo = await LIBRARY_TOOLS.library_add.run(context, { name: 'todo' }) as { changed: string[], errors: string[] };
         expect(todo.changed).toEqual([join('models', 'todo.appling')]);
