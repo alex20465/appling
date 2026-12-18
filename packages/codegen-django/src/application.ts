@@ -42,7 +42,7 @@ const INPUT_FIELDS: Record<string, [string, ...string[]]> = {
 };
 
 /** The name of the serializer that reads a query's inputs from URL parameters. */
-export function inputSerializerName(query: GraphNode): string {
+function inputSerializerName(query: GraphNode): string {
     return `${lastOf(query.qn)}Input`;
 }
 
@@ -51,7 +51,7 @@ export function inputSerializerName(query: GraphNode): string {
  * entities by primary key, enums by value, lists from repeated parameters. Undefined when an input has a type a
  * URL cannot carry, a value type or a File.
  */
-export function inputSerializer(query: GraphNode, context: MapContext, imports: Set<string>): string | undefined {
+function inputSerializer(query: GraphNode, context: MapContext, imports: Set<string>): string | undefined {
     const fields: { name: string, field: string }[] = [];
     for (const input of children(query, context, 'Param')) {
         const type = input.data.type as TypeData;

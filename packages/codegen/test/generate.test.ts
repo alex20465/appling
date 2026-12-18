@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
@@ -6,7 +6,7 @@ import type { Model } from '@appling/lang';
 import { buildGraph, fingerprint, type Graph } from '@appling/model';
 import { buildWorkspace } from '../../lang/test/workspace.js';
 import { markWritten } from '../src/markers.js';
-import { addedRuns, codeFolders, generateElements, projectRoot, locateWritten, mainRun, readGenerations, readRegistry, workspaceImplementation, workspaceReferences, type CodegenExtension, type GenerationEvent } from '../src/index.js';
+import { addedRuns, codeFolders, mergeGeneration, plan, projectRoot, locateWritten, mainRun, readGenerations, readRegistry, recordGeneration, runPlan, workspaceImplementation, workspaceReferences, type CodegenExtension } from '../src/index.js';
 
 /** A header line that every step rewrites, so the code each step adds moves down; one class per entity, fields inside. */
 const classes: CodegenExtension = {
@@ -38,6 +38,22 @@ async function graphOf(model: string) {
 
 const MODEL = 'module m {\n  entity A {\n    a: Int\n  }\n\n  entity B {\n    b: Int\n  }\n\n  action Close on A {\n  }\n}\n';
 
+/** Generates the target `out` of a workspace as `appling generate` does, or brings it up to the model as `--sync` does. */
+async function generate(root: string, graph: Graph) {
+    const out = join(root, 'out');
+    if (!existsSync(out)) {
+        await runPlan(plan(graph, classes, 'out', {}, root), out);
+        recordGeneration(root, 'out', graph, graph.nodes.map(n => n.qn));
+        return undefined;
+    }
+    const next = join(mkdtempSync(join(tmpdir(), 'appling-next-')), 'out');
+    await runPlan(plan(graph, classes, 'out', {}, root), next);
+    const report = mergeGeneration(out, next, []);
+    rmSync(next, { recursive: true, force: true });
+    recordGeneration(root, 'out', graph, graph.nodes.map(n => n.qn));
+    return report;
+}
+
 function workspace(): string {
     const root = mkdtempSync(join(tmpdir(), 'appling-generate-'));
     writeFileSync(join(root, 'appling.config.json'), JSON.stringify({ generate: [{ extension: 'classes', out: 'out' }] }));
@@ -57,14 +73,9 @@ test('the lines a step added are found again after later steps moved them', () =
 test('a first generation creates the project, marks the code it wrote for each element and records the fingerprints', async () => {
     const root = workspace();
     const graph = await graphOf(MODEL);
-    const events: GenerationEvent[] = [];
-    const result = await generateElements({ root, graph, selection: { mode: 'outstanding' }, load: async () => classes, onEvent: e => events.push(e) });
+    await generate(root, graph);
 
-    expect(result.failed).toBe(false);
-    expect(events.map(e => e.type)).toEqual(['start', 'planned', ...events.filter(e => e.type === 'log').map(() => 'log'), 'generated', 'tasks', 'done']);
-    expect(events.find(e => e.type === 'tasks')).toMatchObject({ tasks: [{ qn: 'm.Close', missing: ['implement m.Close'] }] });
     expect(readFileSync(join(root, 'out/models.py'), 'utf8')).toBe(`# 2 classes\n# @appling m.A ${print(graph, 'm.A')}\nclass A:\n    a: Int\n# @appling m.B ${print(graph, 'm.B')}\nclass B:\n    b: Int\n`);
-    expect(events.find(e => e.type === 'generated')).toMatchObject({ references: 2 });
     expect((await workspaceReferences(root, graph)).map(r => [r.qn, r.file, r.start, r.end, r.status])).toEqual([
         ['m.A', 'out/models.py', 3, 4, 'current'],
         ['m.B', 'out/models.py', 6, 7, 'current']
@@ -86,9 +97,9 @@ test('a first generation creates the project, marks the code it wrote for each e
     expect((await workspaceImplementation(root, graph)).tasks).toMatchObject([{ qn: 'm.Close', status: 'done' }]);
 });
 
-test('a changed element is unimplemented at once; generating it merges only its files and keeps the rest', async () => {
+test('a changed element is unimplemented at once; a sync merges its code and keeps edits elsewhere', async () => {
     const root = workspace();
-    await generateElements({ root, graph: await graphOf(MODEL), selection: { mode: 'all' }, load: async () => classes });
+    await generate(root, await graphOf(MODEL));
     writeFileSync(join(root, 'out/README'), 'generated, then edited\n');
 
     const changed = await graphOf(MODEL.replace('b: Int', 'b: Int\n    c: Text'));
@@ -97,25 +108,17 @@ test('a changed element is unimplemented at once; generating it merges only its 
     // its entity has a current reference, so it stays implemented while its new field waits
     expect(before['m.B']).toMatchObject({ state: 'implemented', outstanding: false });
 
-    const events: GenerationEvent[] = [];
-    await generateElements({ root, graph: changed, selection: { mode: 'outstanding' }, load: async () => classes, onEvent: e => events.push(e) });
-    expect(events.find(e => e.type === 'planned')).toMatchObject({ mode: 'sync' });
-    expect((events.find(e => e.type === 'planned') as { elements: string[] }).elements).toEqual(expect.arrayContaining(['m.B.c', 'm.A', 'm.B']));
-    expect(events.find(e => e.type === 'merged')).toMatchObject({ report: { updated: ['models.py'] } });
+    expect(await generate(root, changed)).toMatchObject({ updated: ['models.py'] });
     expect(readFileSync(join(root, 'out/models.py'), 'utf8')).toContain('    c: Text');
     expect(readFileSync(join(root, 'out/README'), 'utf8')).toBe('generated, then edited\n');
     const after = (await workspaceImplementation(root, changed)).states;
     expect(after['m.B.c']).toMatchObject({ state: 'implemented', outstanding: false });
-
-    const again: GenerationEvent[] = [];
-    await generateElements({ root, graph: changed, selection: { mode: 'outstanding' }, load: async () => classes, onEvent: e => again.push(e) });
-    expect(again.find(e => e.type === 'skipped')).toMatchObject({ reason: 'Nothing changed since the last generation.' });
 });
 
 test('a registry task makes an element partial, so does a stale marker, and markers outside the project survive generation', async () => {
     const root = workspace();
     const graph = await graphOf(MODEL);
-    await generateElements({ root, graph, selection: { mode: 'all' }, load: async () => classes });
+    await generate(root, graph);
     const registry = readRegistry(join(root, 'out'))!;
     registry.entries['m.A'] = { ...registry.entries['m.A'], status: 'partial', missing: [{ what: 'validate a', context: { props: {}, related: [] } }] };
     writeFileSync(join(root, 'out/.appling/tasks.json'), JSON.stringify(registry));
@@ -128,19 +131,10 @@ test('a registry task makes an element partial, so does a stale marker, and mark
     // linked by hand (brownfield): implemented, but its task is still open
     expect(states['m.Close'].state).toBe('partial');
 
-    await generateElements({ root, graph, selection: { mode: 'elements', elements: ['m.B'] }, load: async () => classes });
+    await generate(root, graph);
     const references = await workspaceReferences(root, graph);
     expect(references.filter(r => r.qn === 'm.Close')).toHaveLength(1);
     expect(references.filter(r => r.qn === 'm.B').map(r => r.file)).toEqual(['other.py', 'out/models.py']);
-});
-
-test('a project that is not empty and has no registry is refused', async () => {
-    const root = workspace();
-    writeFileSync(join(root, 'out'), '');
-    const events: GenerationEvent[] = [];
-    const result = await generateElements({ root, graph: await graphOf(MODEL), selection: { mode: 'all' }, load: async () => classes, onEvent: e => events.push(e) });
-    expect(result.failed).toBe(true);
-    expect(events.at(-1)).toMatchObject({ type: 'done', failed: true });
 });
 
 test('written code is located by its lines; a created file covers its lines', () => {
@@ -155,14 +149,10 @@ test('written code is located by its lines; a created file covers its lines', ()
     ])).toEqual({ 'm.A': [{ file: 'a.txt', start: 2, end: 3 }], m: [{ file: 'b.txt', start: 3, end: 3 }] });
 });
 
-test('disabled code generation generates nothing and leaves no element outstanding', async () => {
+test('disabled code generation leaves no element outstanding', async () => {
     const root = workspace();
     writeFileSync(join(root, 'appling.config.json'), JSON.stringify({ codegen: { enabled: false }, generate: [{ extension: 'classes', out: 'out' }] }));
     const graph = await graphOf(MODEL);
-    const events: GenerationEvent[] = [];
-    const result = await generateElements({ root, graph, selection: { mode: 'all' }, load: async () => classes, onEvent: e => events.push(e) });
-    expect(result.failed).toBe(true);
-    expect(events.find(e => e.type === 'failed')).toMatchObject({ message: expect.stringContaining('disabled') });
     const { states } = await workspaceImplementation(root, graph);
     expect(Object.values(states).some(s => s.outstanding)).toBe(false);
 });

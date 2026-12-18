@@ -20,7 +20,6 @@ flowchart BT
   cli["@appling/cli<br/>the appling command"]
   viz["@appling/viz<br/>views and canvases"]
   inspect["@appling/inspect<br/>the read only inspector"]
-  pty["@appling/pty-host<br/>terminals that outlive the app"]
   vscode["appling-vscode<br/>the VS Code extension"]
   model --> lang
   codegen --> model
@@ -43,7 +42,6 @@ flowchart BT
   vscode --> inspect
   vscode --> ai
   vscode --> cli
-  vscode --> pty
 ```
 
 | Package | Role |
@@ -56,7 +54,6 @@ flowchart BT
 | `@appling/cli` | `init`, `inspect`, `check`, `fmt`, `graph`, `release`, `generate`, `simulate`, `refs` |
 | `@appling/viz` | The pure view logic (tree, search, flowcharts, cards) and the SVG canvases |
 | `@appling/inspect` | The read only inspector next to an AI coding tool: a server per repo (snapshot, live changes, review, sessions, `/mcp`) and a React client with the canvases of `@appling/viz`, the inspector sidebar and the task board; run by the VS Code extension and `appling inspect`, also built as the browser demo of the landing site |
-| `@appling/pty-host` | Private. A per user process that owns an app's terminals, so they keep running when the app closes and come back with their scrollback; the VS Code extension uses only its status tracking (`@appling/pty-host/status`) |
 | `appling-vscode` | Private. The VS Code extension: the language server, one inspector server per project in a tab, the inspector's Changes panel as a native tree and implementation marks |
 
 Extensions read only `GraphNode.data`, never the Langium AST. That keeps third party extensions independent of the grammar's internals.

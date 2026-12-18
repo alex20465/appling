@@ -246,6 +246,6 @@ export function scope(context: MapContext, imports: Set<string>): PythonScope {
     return { node: context.node, imports };
 }
 
-export function modelLabel(entity: GraphNode): string {
+function modelLabel(entity: GraphNode): string {
     return `${appOf(entity.module)}.${lastOf(entity.qn)}`;
 }

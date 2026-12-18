@@ -147,6 +147,6 @@ simulator.scenario('shop.CloseOwnCart'); // { passed, failures, outcome, errors,
 
 `matches(query, record, actor, inputs)` says whether a record is among the results of a query for the given [inputs](../language/application.md#queries): `true`, `false`, or `UNKNOWN` when the filter needs data that is not given. An optional input left out is null. It applies the filter only; what the actor may read is the question of `access`.
 
-`runScenarios(graph)` runs every scenario of a graph, `checkScenarios(models, services)` returns the failures as problems located at the scenario names (what `appling check` prints), `scenarioCall(node)` gives a scenario's call, and `coveredByScenarios(graph)` lists the actions, use cases and transitions the scenarios cover, which the code generators use to replace their guessed tests.
+`checkScenarios(models, services)` runs every scenario and returns the failures as problems located at the scenario names (what `appling check` prints), `scenarioCall(node)` gives a scenario's call, and `coveredByScenarios(graph)` lists the actions, use cases and transitions the scenarios cover, which the code generators use to replace their guessed tests.
 
 `@appling/model/simulator` exports the same class without the language dependencies, for the browser. The inspector and its browser demo use it this way.

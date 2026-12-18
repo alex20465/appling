@@ -163,11 +163,11 @@ export function canName(entity: GraphNode, operation: Operation): string {
     return `can_${operation}_${snake(lastOf(entity.qn))}`;
 }
 
-export function canReadField(field: GraphNode): string {
+function canReadField(field: GraphNode): string {
     return `can_read_${snake(lastOf(parentOf(field.qn)))}_${lastOf(field.qn)}`;
 }
 
-export function readableName(entity: GraphNode): string {
+function readableName(entity: GraphNode): string {
     return `readable_${snake(lastOf(entity.qn))}_rows`;
 }
 
@@ -294,7 +294,7 @@ export function fieldGuards(entity: GraphNode, context: MapContext): Map<string,
  * as `actor.is(Clerk)`, are evaluated once and become a Q that matches every row or none; comparisons of a row path
  * (`customer`, `buyer.company`) with such a value become lookups.
  */
-export function policyQ(expr: ExprData, entity: GraphNode, context: MapContext, imports: Set<string>): string | undefined {
+function policyQ(expr: ExprData, entity: GraphNode, context: MapContext, imports: Set<string>): string | undefined {
     const pyScope: PythonScope = { ...scope(context, imports), actor: 'actor' };
     const stored = storedFields(entity, context);
     const value = (e: ExprData) => python(e, pyScope);

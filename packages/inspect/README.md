@@ -4,12 +4,12 @@ The read only inspector of an Appling model, the companion you keep open next to
 
 ```sh
 appling inspect [folder]
-node packages/inspect/out/server/main.js [folder] [--port 4410] [--shared-sessions]
+node packages/inspect/out/server/main.js [folder] [--port 4410]
 ```
 
-An app starts it with an IPC channel and `--port 0` (`startInspectProcess` of `@appling/inspect/process`): the server reports `{ type: 'ready', url }`, the model errors and the implementation marks over IPC, and ends when the channel closes. With `--shared-sessions` it takes the agent sessions and the app host of the workspace over the same channel. It serves the folder's model on `127.0.0.1` and only answers pages it served itself.
+An app starts it with an IPC channel and `--port 0` (`startInspectProcess` of `@appling/inspect/process`): the server reports `{ type: 'ready', url }`, the model errors and the implementation marks over IPC, and ends when the channel closes. It serves the folder's model on `127.0.0.1` and only answers pages it served itself.
 
-The [VS Code extension](../vscode) shows the client in a tab: a webview iframe opened with `?host=frame`, where `src/client/host/frame-host.ts` offers the host hooks (`host/hooks.ts`) over `postMessage`. Where a host offers `openSource`, the inspector shows **Open source**. The server lets only itself and VS Code's webviews embed its page (`frame-ancestors`), and `{ type: 'trust', origin }` over IPC trusts one more origin. The colours and fonts are `--appling-*` CSS variables a host replaces with a `theme` message (`themeEvent`, `applyTheme`), and `data-theme="light"` picks the light palette. Where the host draws side panels of its own (the `panels` hook, `@appling/inspect/panels`), the client sends their state and takes their read only actions (`select`, `textDiff`, `review`). `@appling/inspect/host-requests` (`diffMessage`, `openMessage`) checks the client's requests to open a file against the repo.
+The [VS Code extension](../vscode) shows the client in a tab: a webview iframe opened with `?host=frame`, where `src/client/host/frame-host.ts` offers the host hooks (`host/hooks.ts`) over `postMessage`. Where a host offers `openSource`, the inspector shows **Open source**. The server lets only itself and VS Code's webviews embed its page (`frame-ancestors`), and `{ type: 'trust', origin }` over IPC trusts one more origin. The colours and fonts are `--appling-*` CSS variables a host replaces with a `theme` message (`themeEvent`, `applyTheme`), and `data-theme="light"` picks the light palette. Where the host draws side panels of its own (the `panels` hook, `@appling/inspect/panels`), the client sends their state and takes their read only actions (`select`, `textDiff`, `review`). `@appling/inspect/host-requests` (`diffMessage`) checks the client's requests to open a diff against the repo.
 
 `vite.demo.config.ts` builds the same client as the browser demo of the landing site (https://appling.tools/inspect/) into `dist/demo`: `src/demo/api.ts` answers every server call in the page from the sample model.
 

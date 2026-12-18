@@ -257,7 +257,7 @@ When you say "this" or "the selected one" in the terminal, the agent reads your 
 
 ## Agent sessions
 
-Several coding agents can work on one repo, or on the repos of one workspace, at the same time. Each one runs in an agent session: a terminal with an identity that its MCP connection carries. Through the session tools an agent labels its session with what it is about, keeps its status current, claims the elements and files it works on, sees the other sessions with their claims and messages them. An edit that touches another session's claim still goes through but comes back with a warning.
+Several coding agents can work on one repo at the same time. Each one runs in an agent session: an identity that its MCP connection carries. Through the session tools an agent labels its session with what it is about, keeps its status current, claims the elements and files it works on, sees the other sessions with their claims and messages them. An edit that touches another session's claim still goes through but comes back with a warning.
 
 ### Connect an agent
 
@@ -284,8 +284,8 @@ The server instructions tell the agent to set the label after reading the first 
 | `sessions_list` | none | `{ self, others }`: the sessions of the workspace with label, status, note, repo, claims and last tool call |
 | `session_message` | `to`: a session id or label; `text` | `{ sent: true, to }`, or `{ error }` for an unknown or ambiguous session |
 | `session_inbox` | none | `{ messages }`: the unread messages of other sessions and of the person (`fromLabel` User: questions typed in the session's view), each with `from`, `fromLabel`, `text` and `at`; reading marks them read |
-| `ide_context` | none | What the inspector shows: the session's `tab`, the `repo`, the `activeRepo` and `workspace`, the open `tabs`, the canvas `view`, the `selection` and the agent view it shows (`watching`) |
-| `ide_act` | `action`: `focus`, `open`, `highlight` or `reveal`; `elements?`; `file?`, `line?` | `{ ok: true }`, or `{ ok: false, reason }`. `focus` shows the session's terminal (VS Code only), `open` and `reveal` select a node on the canvas (or open a file in the host's editor), `highlight` marks elements on the canvas in the session's colour (an empty list clears them) |
+| `ide_context` | none | What the inspector shows: the session's `tab`, the `repo` and `workspace`, the canvas `view`, the `selection` and the agent view it shows (`watching`) |
+| `ide_act` | `action`: `open`, `highlight` or `reveal`; `elements?`; `file?`, `line?` | `{ ok: true }`, or `{ ok: false, reason }`. `open` and `reveal` select a node on the canvas (or open a file in the host's editor), `highlight` marks elements on the canvas in the session's colour (an empty list clears them) |
 
 A claim of an element covers its members, and a claim of a member touches its element: `sales.Order` and `sales.Order.status` overlap, `sales.Order` and `sales.OrderFlow` do not. Element claims count within one repo, file claims across the workspace.
 
@@ -299,7 +299,7 @@ Every file a session's tool call writes is attributed to the session in the insp
 
 ### Where sessions live
 
-The sessions sit in a session store that the inspector servers of a workspace share. An app that starts the servers (`startInspectProcess` with `sessions`) holds one store and serves it to every project's inspector server child over the child's IPC channel (`--shared-sessions`), so sessions of different projects see each other and keep their claims while a server restarts. A session belongs to a workspace and works in one repo; it sees the sessions of its workspace, or of its repo when it has none. An inspector server started on its own, as by the VS Code extension, keeps a store of its own.
+Each inspector server keeps the sessions of its repo in a session store of its own, in memory, so they end when the server stops. A session belongs to a workspace and works in one repo; it sees the sessions of its workspace, or of its repo when it has none.
 
-The inspector server pushes every change of the sessions over its `/events` websocket as `{ type: "sessions", sessions }`, and every `ide_act` except `focus` as `{ type: "act", session, color, action, ... }`. The inspector client reports what it shows (`{ type: "context", selection, view, watching }`) on the same socket, which `ide_context` returns, and draws the claimed and highlighted elements of its repo's sessions with a ring in the session's colour.
+The inspector server pushes every change of the sessions over its `/events` websocket as `{ type: "sessions", sessions }`, and every `ide_act` as `{ type: "act", session, color, action, ... }`. The inspector client reports what it shows (`{ type: "context", selection, view, watching }`) on the same socket, which `ide_context` returns, and draws the claimed and highlighted elements of its repo's sessions with a ring in the session's colour.
 

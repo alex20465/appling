@@ -60,7 +60,7 @@ export function actorAttributeSpecs(entity: GraphNode, context: MapContext): str
     return [...home.actors.flatMap(a => attributeSpecs(fieldsOf(a, context), context)), 'roles:atom:array'];
 }
 
-export function attributeSpecs(fields: GraphNode[], context: MapContext): string[] {
+function attributeSpecs(fields: GraphNode[], context: MapContext): string[] {
     return fields.filter(f => !f.data.derived && !relationTarget(f, context)).map(f => {
         const type = f.data.type as TypeData;
         return [lastOf(f.qn), attributeType(type, context), ...(type.many ? ['array'] : []), ...(type.optional ? [] : ['required']), 'public'].join(':');

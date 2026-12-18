@@ -15,7 +15,7 @@ const GROUPS = [
 type Group = typeof GROUPS[number]['key'];
 
 /** Where a task stands: done, claimed by a session, or waiting. */
-export function taskGroup(task: TargetTask, sessions: AgentSession[]): Group {
+function taskGroup(task: TargetTask, sessions: AgentSession[]): Group {
     if (task.status === 'done') return 'done';
     return claimOf(sessions, task.qn) ? 'progress' : 'pending';
 }

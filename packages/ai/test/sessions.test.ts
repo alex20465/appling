@@ -5,27 +5,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { expect, test } from 'vitest';
 import {
-    createMcpServer, findConflicts, MemorySessionStore, overlaps, remoteAppHost, RemoteSessionStore, serveAppHost, serveSessionStore,
-    type AgentSession, type Channel, type IdeHost
+    createMcpServer, findConflicts, MemorySessionStore, overlaps,
+    type AgentSession, type IdeHost
 } from '../src/index.js';
 
 function workspace(): string {
     const root = mkdtempSync(join(tmpdir(), 'appling-sessions-'));
     cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
     return root;
-}
-
-/** Two linked channels, delivering asynchronously like IPC. */
-function channels(): [Channel, Channel] {
-    const listeners: [Set<(m: unknown) => void>, Set<(m: unknown) => void>] = [new Set(), new Set()];
-    const end = (own: number): Channel => ({
-        send: message => setTimeout(() => listeners[1 - own].forEach(l => l(structuredClone(message)))),
-        onMessage: listener => {
-            listeners[own].add(listener);
-            return () => listeners[own].delete(listener);
-        }
-    });
-    return [end(0), end(1)];
 }
 
 async function connect(root: string, store: MemorySessionStore, id: string, host?: IdeHost) {
@@ -77,27 +64,6 @@ test('a session claims, sets label and status, messages and ends with its claims
     expect(changes.at(-1)!.map(s => s.id)).toEqual([b.id, other.id]);
 });
 
-test('a store in another process is reached over a channel, with its changes', async () => {
-    const store = new MemorySessionStore();
-    const [parent, child] = channels();
-    serveSessionStore(store, parent);
-    const remote = new RemoteSessionStore(child);
-    const changed = new Promise<AgentSession[]>(done => remote.onChange(done));
-    const { session, token } = await remote.open({ name: 'Claude Code', repo: '/work/shop' });
-    expect((await changed).map(s => s.id)).toEqual([session.id]);
-    expect(await remote.authenticate(token)).toBe(session.id);
-    await remote.claim(session.id, { elements: ['sales.Order'] });
-    expect((await store.get(session.id))!.claims.elements).toEqual(['sales.Order']);
-    await expect(remote.update('gone', { label: 'x' })).rejects.toThrow(/No session gone/);
-
-    const [appSide, ideSide] = channels();
-    serveAppHost({ context: async s => ({ activeRepo: s.repo }), act: async (_, a) => a.action === 'focus' }, appSide);
-    const host = remoteAppHost(ideSide);
-    expect(await host.context!(session)).toEqual({ activeRepo: '/work/shop' });
-    expect(await host.act!(session, { action: 'focus' })).toBe(true);
-    expect(await remoteAppHost(channels()[0], 50).context!(session)).toEqual({});
-});
-
 test('MCP tool calls are attributed to the session and edits on claimed elements come with a warning', async () => {
     const root = workspace();
     const store = new MemorySessionStore();
@@ -133,7 +99,7 @@ test('MCP tool calls are attributed to the session and edits on claimed elements
     expect(await first.call('ide_context')).toEqual({ repo: root, selection: 'sales.Order' });
     expect(await first.call('ide_act', { action: 'highlight', elements: ['sales.Order'] })).toEqual({ ok: true });
     expect(acts).toEqual([{ action: 'highlight', elements: ['sales.Order'] }]);
-    expect(await second.call('ide_act', { action: 'focus' })).toMatchObject({ ok: false });
+    expect(await second.call('ide_act', { action: 'highlight', elements: [] })).toMatchObject({ ok: false });
 
     expect(await first.call('session_set_status', { status: 'done', note: 'Totals added' })).toMatchObject({ status: 'done', note: 'Totals added' });
     expect((await first.call('session_release')).claims).toEqual({ elements: [], files: [] });

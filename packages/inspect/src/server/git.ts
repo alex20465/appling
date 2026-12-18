@@ -35,7 +35,7 @@ export async function filesAt(root: string, commit: string): Promise<{ path: str
  * The files that differ between a commit and the working tree, inside the folder: `git diff --name-status` against
  * the commit (staged and unstaged changes alike) plus the untracked files of `git status --porcelain`.
  */
-export async function changedFiles(root: string, commit: string): Promise<ChangedFile[]> {
+async function changedFiles(root: string, commit: string): Promise<ChangedFile[]> {
     const files = new Map<string, ChangedFile>();
     const diff = (await git(root, ['diff', '--name-status', '-z', '--relative', '-M', commit, '--', '.'])).split('\0');
     for (let i = 0; i < diff.length - 1;) {

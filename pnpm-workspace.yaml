@@ -3,7 +3,6 @@ packages:
 allowBuilds:
   '@vscode/vsce-sign': true
   esbuild: true
-  node-pty: true
   # grammar packages: only their prebuilt .wasm is used, never the native binding
   tree-sitter: false
   tree-sitter-elixir: false

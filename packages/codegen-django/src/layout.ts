@@ -4,7 +4,7 @@ import { template } from './files.js';
 import { appOf, lastOf, snake } from './python.js';
 
 /** The Django template of a layout, which its pages extend. */
-export function layoutTemplate(layout: GraphNode): string {
+function layoutTemplate(layout: GraphNode): string {
     return `${appOf(layout.module)}/layouts/${snake(lastOf(layout.qn))}.html`;
 }
 

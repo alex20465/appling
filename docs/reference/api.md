@@ -127,7 +127,7 @@ console.log(result.ok ? result.edits : result.errors);
 | `anchorStates(graph, references, states)` | The state of every [sub-anchor](graph.md#sub-anchors) (`graph.anchors`): its own from its code references, else its element's (a handler's, its step's) |
 | `subAnchors(qns)`, `isAnchorAddress(name)`, `anchorOwner(name)` | The sub-anchors of the elements of `qualifiedNames(models)` with their AST nodes; whether a name is an address; the element an address belongs to (`@appling/model/anchors`, browser safe) |
 | `rollupState(states)`, `lineMarks(locations, texts, states)` | One state for several, and the mark of each model line that declares an element, by file URI (`LineMark`) |
-| `ImplementationState`, `IMPLEMENTATION_STATES`, `TaskEntry`, `GenerationRecord` | The implementation types |
+| `ImplementationState`, `TaskEntry`, `GenerationRecord` | The implementation types |
 | `relevance(graph)` | The [relevance](../language/relevance.md) of every module and top level declaration, from 0 to 1, by qualified name |
 | `relevanceLevel(score)`, `RELEVANCE_LEVELS`, `RelevanceLevel` | The level a score falls in, and the score range of each level |
 | `diffGraphs(before, after)` | The model diff of two graphs as a `GraphDiff`: every `ElementChange` (`added`, `changed` or `removed`, by qualified name, with the properties and outgoing edges that differ), the lists of added, changed and removed names and `renamed`. Elements match by qualified name; the migration steps only the graph after has map old names to new ones, so a recorded rename is one change |
@@ -135,7 +135,7 @@ console.log(result.ok ? result.edits : result.errors);
 | `migrationRenames(before, after)` | The function that maps a qualified name of the graph before to its name after through the new migration steps; undefined for a removed one |
 | `GraphDiff`, `ElementChange`, `ChangeStatus` | The diff types |
 | `Simulator`, `UNKNOWN` | The [simulator](../tools/simulator.md): `reach`, `actors`, `access`, `risks`, `run`, `matches(query, record, actor, inputs?)` (whether a record belongs to a query's results: `true`, `false` or `UNKNOWN`), `evaluate`, and `scenario(qn)`, which runs one [scenario](../language/scenarios.md) and returns a `ScenarioResult` (`passed`, `failures`, `outcome`, `errors`, `reasons`, `events`, `rows`) |
-| `runScenarios(graph)`, `checkScenarios(models, services)` | Every scenario's result, and the failures as `ScenarioProblem`s (`scenario`, `uri`, `range` of its name, `message`), as `appling check` reports them |
+| `checkScenarios(models, services)` | The failures of every scenario as `ScenarioProblem`s (`scenario`, `uri`, `range` of its name, `message`), as `appling check` reports them |
 | `scenarioCall(node)`, `coveredByScenarios(graph)` | What a scenario's `when` runs (`target`, `args`), and the actions, use cases and transitions the scenarios cover |
 | `findApplingFiles(path)` | The `.appling` files at a path, searching folders recursively and skipping hidden folders and `node_modules` |
 
@@ -186,10 +186,8 @@ Planning and running:
 | `coverageTable(coverage)` | That coverage as the Markdown table `--plan` prints, the total with the generated share |
 | `coverageReport(plans)` | The coverage of several extensions over several inputs (`PlannedInput[]`): per extension the total per input, the rows per kind, the total and its completion, plus an overall total (`CoverageReport`) |
 | `completion(row)` | The completion of a row between 0 and 1: `(generated + partial / 2) / (generated + partial + todo)`, 1 without elements |
-| `coverageMarkdown(report, base?, options?)` | The report as Markdown, as `generate --coverage` prints it; with a `base` report every figure shows its change and the changed kinds are listed. Options: `title`, `note`, `marker` (the first line `COVERAGE_MARKER`, default true) |
-| `formatChange(now, before, options?)` | The change of one figure: `▲ +1.5 pp` for a gain, `▼ -2` for a drop, empty without change, `new` without a value before; `share` prints percentage points, `lowerIsBetter` makes a drop the gain (tasks) |
+| `coverageMarkdown(report, base?, options?)` | The report as Markdown, as `generate --coverage` prints it; with a `base` report every figure shows its change and the changed kinds are listed. Options: `title`, `note`, `marker` (the first line `<!-- appling-codegen-coverage -->`, which marks the sticky coverage comment of a pull request, default true) |
 | `coverageBadge(report)` | A shields.io endpoint badge with the overall completion |
-| `COVERAGE_MARKER` | The HTML comment that marks the sticky coverage comment of a pull request |
 | `extensionLabel(name)` | The short name of an extension package: `@appling/codegen-django` gives `django` |
 | `mapContext(graph, name, options, render)` | The `MapContext` passed to extensions, with `render` from `templateRenderer` |
 | `checkPrerequisites(prerequisites, graph?)` | One message per missing tool; with a graph, only for the tools that model needs |
@@ -222,18 +220,16 @@ Generation with code references and the implementation state, as `appling genera
 
 | Export | Purpose |
 |---|---|
-| `generateElements({ root, graph, selection, targets?, load?, onEvent? })` | Generates the selection (`{ mode: 'outstanding' }`, `{ mode: 'all' }` or `{ mode: 'elements', elements }`) into every target: creates a target without a registry, merges the selected elements' files into an existing one, marks the code and records fingerprints, and calls back with every `GenerationEvent` |
 | `workspaceReferences(root, graph?)` | The code references of a workspace: the markers in its git work tree and every configured target |
 | `readGenerations(root)`, `recordGeneration(root, out, graph, elements)`, `GENERATIONS` | `<root>/.appling/generation.json`: the fingerprints of each target's last generation |
 | `workspaceImplementation(root, graph, references?)` | The implementation state (async) of a workspace as `WorkspaceImplementation`: `states` of every element, `anchors` (the states of the sub-anchors), its `targets` (`TargetState`) and the tasks of their registries, open and done (`TargetTask`) |
-| `GenerationSelection`, `GenerationEvent`, `GenerationOptions` | The generation types |
 
 Sync, as `appling generate --sync` does it:
 
 | Export | Purpose |
 |---|---|
 | `BASELINE`, `saveBaseline(out, exclude)` | `.appling/baseline`, and storing what generation produced there (its files, without the excluded paths, and its registry) as the base of the next sync |
-| `mergeGeneration(out, next, exclude, scope?)` | Merges a fresh generation in `next` into the project three ways (baseline, project, new generation) and makes it the new baseline; with a `MergeScope` (`files`, `entries`) only those files and registry entries. Returns a `SyncReport`: `updated`, `added`, `removed`, `merged`, `conflicts` (files left with conflict markers) and `kept` (files the model no longer produces that you changed) |
+| `mergeGeneration(out, next, exclude)` | Merges a fresh generation in `next` into the project three ways (baseline, project, new generation) and makes it the new baseline. Returns a `SyncReport`: `updated`, `added`, `removed`, `merged`, `conflicts` (files left with conflict markers) and `kept` (files the model no longer produces that you changed) |
 | `projectFiles(root, exclude)` | The files of a project relative to its root, without `.appling`, `.git`, `node_modules` and the excluded paths |
 
 How to write an extension is described in [Writing extensions](../codegen/extensions.md).
@@ -274,25 +270,13 @@ Tools and MCP:
 | `createMcpServer(root, { visualizer?, onToolCall? })`, `McpServerOptions` | An MCP server with all tools, the `implement_next_task` and `derive_model` prompts and `MCP_INSTRUCTIONS`; with a visualizer also the visual tools; `onToolCall(tool, input, result)` sees every call, such as to attribute the files it wrote |
 | `visualTools(host)`, `VisualHost`, `VISUAL_INSTRUCTIONS` | The visual tools over a host, what they need from it (the inspector server's canvas host of an agent session), and their server instructions |
 | `createMcpServer(root, { session })`, `SessionScope`, `sessionTools(scope)`, `SESSION_INSTRUCTIONS` | With a session (`{ id, store, host? }`): the session tools, every call attributed to the session, conflict warnings on edits, and the instructions for coordinating with other sessions |
-| `SessionStore`, `MemorySessionStore`, `AgentSession`, `SessionMessage`, `ClaimConflict`, `SESSION_STATUSES`, `SESSION_COLORS` | The [agent sessions](../tools/ai.md#agent-sessions): open (with its bearer token), authenticate, end, update label and status, claim, release, touch, send, post (a message from the user or the app), inbox, onChange |
-| `serveSessionStore(store, channel)`, `RemoteSessionStore`, `ipcChannel(process)`, `Channel` | A store served to another process, such as an inspector server child of the VS Code extension, and reached from there |
-| `IdeHost`, `IdeContext`, `IdeAction`, `IDE_ACTIONS`, `AppHost`, `serveAppHost`, `remoteAppHost` | What `ide_context` and `ide_act` go through (the actions `focus`, `open`, `highlight` and `reveal`), and the part the app around the inspector server adds, also over IPC |
+| `SessionStore`, `MemorySessionStore`, `AgentSession`, `SessionMessage`, `ClaimConflict`, `SESSION_STATUSES`, `SESSION_COLORS` | The [agent sessions](../tools/ai.md#agent-sessions): open (with its bearer token), authenticate, end, update label and status, claim, release, touch, send, post (a message from the user), inbox, onChange |
+| `IdeHost`, `IdeContext`, `IdeAction`, `IDE_ACTIONS` | What `ide_context` and `ide_act` go through (the actions `open`, `highlight` and `reveal`) |
 | `findConflicts(sessions, self, touched)`, `overlaps(a, b)`, `peers(sessions, self)`, `sessionTitle(session)` | The claim rules and a session's display name |
 | `touchedBy(tool, input, result)`, `conflictWarning(conflicts)` | The elements and files a tool call touches, for the claim check, and the warning an edit that touches other sessions' claims comes back with |
 | `handleMcpRequest(server, request, response, hosts?)` | Answers one Streamable HTTP request with a fresh server, as `serveHttp` and the inspector server do |
 | `serveHttp(root, port)` | The MCP server over Streamable HTTP on `127.0.0.1`; returns `{ url, close() }` |
 | `REGISTRY_PROMPT`, `REVERSE_PROMPT`, `MCP_INSTRUCTIONS` | The registry skill text (the `implement_next_task` prompt), the reverse engineering skill text (the `derive_model` prompt) and the MCP server instructions that make the model the source of truth for business logic |
-
-Agent sessions in an app's terminals, `@appling/ai/agents` (what the VS Code extension starts):
-
-| Export | Purpose |
-|---|---|
-| `BUILTIN_PRESETS`, `agentPresets(settings)`, `PRESETS_KEY`, `AgentPreset`, `Wiring`, `WIRINGS`, `AnswerKeys` | The agents a session can run: the built in ones plus the custom ones of `agents.presets`, with the problems found in them |
-| `attach(preset, context)` | The agent's own commands that add the session's MCP server to the local configuration of an agent the app did not start, and remove it again; undefined for an agent without such a command (only Claude Code has one) |
-| `launch(preset, context)`, `LaunchContext`, `Launch`, `SERVER`, `CLAUDE_HOOKS`, `GEMINI_HOOKS`, `OPENCODE_EVENTS`, `OPENCODE_PLUGIN`, `geminiSystemSettingsFile()` | The command, arguments, environment and files that start a preset's agent wired to its session's MCP server and hooks |
-| `Gateway`, `GatewayOptions` | The one local endpoint the agents reach: `/mcp` forwarded to the session's inspector server, `/hooks/<event>`, both with the session's bearer token |
-| `reduce(state, signal)`, `hookSignal(wiring, event, body)`, `notificationSignal(wiring, notification)`, `answers(state, data)`, `waiting(status)`, `AgentStatus`, `StatusState`, `Signal`, `AgentPrompt`, `TerminalNotification`, `STATUS_COLORS`, `STATUS_LABELS` | A session's status from its hooks, its terminal notifications and its exit |
-| `answerKeys(keys, answer)`, `isAnswer(value)`, `Answer` | The keys that answer a waiting agent in its terminal |
 
 The tools are described in [AI tools](../tools/ai.md).
 
@@ -313,7 +297,7 @@ The root export (also `@appling/viz/protocol`) has the types the [visual tools](
 | `growTree(index, settings, unfolded, name?, trail?)` | The pyramid from the entry level `settings.lens` as a `TreeNode`: the seed holds the modules, a module its declarations of the entry level, a declaration the declarations of higher levels that rest on it (`side: 'up'`) and those of lower levels it rests on (`side: 'down'`), each with its `level`; the seed and a module unfold with their id in `unfolded`, a side of a declaration with its `sideId`; away from the entry level a branch keeps its side; a declaration is drawn once, and a node whose unfolded side also leads to one drawn before lists it in `links` (`open` lists the unfolded sides); a node id in `trail` shows only its children in `unfolded` or `trail` |
 | `sideId(id, side)`, `Side` | The id in `unfolded` that opens one side of a declaration: `<id>^up` or `<id>^down` |
 | `linked(index, qn, side)`, `peers(index, qn)`, `levelOf(kind)` | The declarations one step up or down from a declaration, a role, actor or tenant leading through the pages and interfaces that expose what its policies name; the declarations of its own level it belongs together with; the level of a kind, 1 to 5, none for scenarios and migrations |
-| `reach(index, qn, side)`, `offered(index, actor)`, `levelId(id, side, level)`, `LevelChoice` | Everything a side leads to, also what a page or interface of a role, actor or tenant exposes and the actions the pages of an actor offer it (those the simulator does not refuse it); the id in `unfolded` (`<id>^down@2`) that, next to the `sideId`, makes a side show that level, several at once with several ids; a `sideId` alone shows all of `linked`. `TreeNode.choices` lists the levels of each side, with `open` on those shown, for the level buttons of the canvas |
+| `reach(index, qn, side)`, `levelId(id, side, level)`, `LevelChoice` | Everything a side leads to, also what a page or interface of a role, actor or tenant exposes and the actions the pages of an actor offer it (those the simulator does not refuse it); the id in `unfolded` (`<id>^down@2`) that, next to the `sideId`, makes a side show that level, several at once with several ids; a `sideId` alone shows all of `linked`. `TreeNode.choices` lists the levels of each side, with `open` on those shown, for the level buttons of the canvas |
 | `trailOf(index, settings, focus, folded?)`, `lensOf(kind)` | The `unfolded` and `trail` sets that draw the focused elements one after another, each unfolded in place (with `folded`, each stays folded in its module), with the node id of each; the level whose band holds a kind |
 | `modelPulse(before, after, qns)` | Which of these elements a new model added (`added`) or changed in itself or in something it holds (`changed`) |
 | `changeMarks(index, changes, modules?)`, `MarkedChanges`, `ChangeMark` | The declarations that added, changed and removed elements belong to, each `added` or `removed` when the declaration itself is new or gone, else `changed`; removed elements count only when the index has them (see `withRemoved`); with `modules`, the modules that hold a marked declaration are `changed` too |
@@ -322,7 +306,6 @@ The root export (also `@appling/viz/protocol`) has the types the [visual tools](
 | `revealPath(index, settings, qn)` | The node ids to unfold so that an element's declaration shows in its module |
 | `revealSettings(index, settings, qn)` | The view settings under which the pyramid draws an element's declaration: the level of its kind as the entry level, down to its relevance |
 | `search(index, text, limit?)` | The elements whose name or qualified name contains the text, the best match first |
-| `factOf(index, node)` | The short fact a tree node shows under its name, such as `on Order · draft, placed → cancelled` |
 | `LENSES`, `Lens` | The levels L1 to L5 (`domain`, `behavior`, `application`, `interfaces`, `access`) with their label, their question and their kinds |
 | `cardView(index, view, focus)` | The `action` or `event` view of the focused elements as `Card`s: a title, a tag and sections of rows, each row selecting an element |
 | `flowView(index, view, focus)` | The `machine` or `usecase` view as a `Flow`: nodes for the states or steps, edges for the transitions or the step order |
@@ -333,7 +316,7 @@ The root export (also `@appling/viz/protocol`) has the types the [visual tools](
 | `layoutViews(index)`, `regionsOf(layout, size?)`, `LayoutView`, `LayoutRegion`, `LayoutPage`, `ScreenSize` | Every layout: the regions of its classic frame (its first `banner`, `navigation` and `contentinfo` area and its `main`) as declared and per screen size it changes, and its pages with the columns each component spans. `ScreenFlow.layouts` holds them, `Screen.layout` names the layout of a page and `ScreenPart.span` its columns. `LayoutCanvas` (`layouts`, `selected`, `onSelect`) draws them as wireframes |
 | `layoutStates(flow)` | A machine's `Flow` placed as a UML state diagram, top down from the initial state to the states nothing leaves: one curve per pair of states, a trigger from many states or into many states as a bundle beside its target (`bundle`), transitions that lead back marked `back`, and the initial pseudostate (`PlacedFlow.initial`) |
 | `byRelevance(index, kind)` | The declarations of a kind, the most relevant first |
-| `viewFor(kind)`, `VIEW_KINDS`, `ViewKind`, `anchorOf(index, qn, drawn)` | The view that draws an element kind; the innermost of an element and its ancestors that a view draws |
+| `VIEW_KINDS`, `ViewKind`, `anchorOf(index, qn, drawn)` | The element kinds each view draws; the innermost of an element and its ancestors that a view draws |
 | `relations`, `entityActions`, `actionSummary`, `memberText`, `kindLabel`, `elementAt` | The relations and summaries the inspector shows |
 | `abilities(index, access)`, `policyText(index, qn)` | What an actor may do (from `Simulator.access`), grouped as actions, pages with the actions they offer, use cases, queries and entity data; a policy as one line, such as `Order policy[read]: actor.is(crm.Clerk)` |
 | `plural(kind)`, `LAYERS`, `LAYER_LABELS` | A kind in the plural (`Entities`, `Use cases`); the six layers and their names |
@@ -351,6 +334,6 @@ The package has no root export. An app such as the VS Code extension uses three 
 
 | Export | Purpose |
 |---|---|
-| `startInspectProcess(root, options?)` (`@appling/inspect/process`) | Starts the inspector server of a folder as a child process with an IPC channel on a free port and resolves with `{ url, mcp, child, close() }` once it reports its address. Options: `node`, `env`, `main` (the server's entry), `timeout`, `onExit(code, stderr)`, `onStatus(status)` (the model errors), `onImplementation(marks)` (the implementation marks and the code links), `sessions` (a shared `SessionStore`) and `host` (an `AppHost`) |
+| `startInspectProcess(root, options?)` (`@appling/inspect/process`) | Starts the inspector server of a folder as a child process with an IPC channel on a free port and resolves with `{ url, mcp, child, close() }` once it reports its address. Options: `node`, `env`, `main` (the server's entry), `timeout`, `onExit(code, stderr)`, `onStatus(status)` (the model errors) and `onImplementation(marks)` (the implementation marks and the code links) |
 | `PANELS`, `PanelState`, `PanelAction` (`@appling/inspect/panels`) | The side panels a host draws itself (`inspector`, `changes`, `review`, `code`, `tasks`), the state the client sends for them, and the read only actions it takes: `select`, `textDiff` and `review` |
-| `diffMessage(repo, request)`, `openMessage(repo, request)` (`@appling/inspect/host-requests`) | Check a client's request for a text diff or to open a file against the repo: undefined unless the paths stay inside the repo (a file to open may also lie next to it, such as a generated project) and the revision or lines are plain |
+| `diffMessage(repo, request)` (`@appling/inspect/host-requests`) | Check a client's request for a text diff against the repo: undefined unless both paths stay inside the repo and the revision is plain |

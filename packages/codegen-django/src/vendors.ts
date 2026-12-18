@@ -35,7 +35,7 @@ export function externalKeySteps(key: GraphNode, context: MapContext): Step[] {
     ];
 }
 
-export function envExample(key: GraphNode, name: string, context: MapContext): Step {
+function envExample(key: GraphNode, name: string, context: MapContext): Step {
     return template('.env.example', existing => {
         if (existing?.split('\n').includes(`${name}=`)) return existing;
         const head = existing ?? context.render('vendors/env-example.njk', {});

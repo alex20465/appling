@@ -41,7 +41,7 @@ export function registerValidationChecks(services: ApplingServices): void {
     services.validation.ValidationRegistry.register(checks, validator);
 }
 
-export class ApplingValidator {
+class ApplingValidator {
 
     /** The machines of the workspace by the field they govern, rebuilt when a document changes. */
     private readonly machines: WorkspaceCache<string, Map<AstNode, Machine[]>>;

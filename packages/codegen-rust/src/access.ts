@@ -20,7 +20,7 @@ export function durationAttribute(type: TypeData): string | undefined {
 }
 
 /** Adds a block to `src/lib.rs` of the Loco app once. */
-export function libStep(block: string): Step {
+function libStep(block: string): Step {
     return declareStep('src/lib.rs', block);
 }
 

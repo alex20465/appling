@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { resolve } from 'node:path';
-import { ipcChannel, remoteAppHost, RemoteSessionStore } from '@appling/ai';
 import { startInspect, type Implementation } from './server.js';
 import { snapshot } from './workspace.js';
 
@@ -11,12 +10,9 @@ const root = resolve(args.find((a, i) => !a.startsWith('--') && args[i - 1] !== 
 
 // Started by an app with an IPC channel (the VS Code extension): it shows the number of model errors.
 const status = (errors: string[]) => process.send?.({ type: 'status', errors: errors.length });
-// With --shared-sessions, the app holds the agent sessions of the workspace and serves them over IPC.
-const shared = process.send && args.includes('--shared-sessions')
-    ? { sessions: new RemoteSessionStore(ipcChannel(process)), host: remoteAppHost(ipcChannel(process)) } : {};
 // the implementation marks and code links for the code view
 const implementation = (state: Implementation) => process.send?.({ type: 'implementation', ...state });
-const inspect = await startInspect(root, port, process.send ? { onSnapshot: s => status(s.errors), onImplementation: implementation, ...shared } : {});
+const inspect = await startInspect(root, port, process.send ? { onSnapshot: s => status(s.errors), onImplementation: implementation } : {});
 console.log(`Appling Inspect for ${root} at ${inspect.url}`);
 
 // Started with an IPC channel (the VS Code extension): report the URL and end with the app.

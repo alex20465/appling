@@ -1,17 +1,16 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ipcChannel, serveAppHost, serveSessionStore, type AppHost, type SessionStore } from '@appling/ai';
 
 export interface InspectProcess {
     url: string;
-    /** The repo's MCP server for agent sessions (bearer token of a session of the shared store). */
+    /** The repo's MCP server for agent sessions (bearer token of a session). */
     mcp: string;
     child: ChildProcess;
     close(): void;
 }
 
 export interface InspectProcessOptions {
-    /** The Node binary; inside Electron its own executable with `ELECTRON_RUN_AS_NODE`. */
+    /** The Node binary; inside VS Code its own executable with `ELECTRON_RUN_AS_NODE`. */
     node?: string;
     env?: NodeJS.ProcessEnv;
     /** The server's entry: `main.js` next to this module by default (a bundling app passes where it put it). */
@@ -24,10 +23,6 @@ export interface InspectProcessOptions {
     onStatus?(status: InspectStatus): void;
     /** Called with the implementation marks of the model files and the code links back to elements after every model or reference change, for the code view. */
     onImplementation?(implementation: CodeMarks): void;
-    /** The agent sessions shared by every repo server, served to this one over its IPC channel. */
-    sessions?: SessionStore;
-    /** What the app adds to a session's ide_context and does with its actions. */
-    host?: AppHost;
 }
 
 /** What a repo's server reports after every model change. */
@@ -48,16 +43,11 @@ export interface CodeMarks {
  * The server reports its URL over the IPC channel and ends when that channel closes, also when the app is killed.
  */
 export function startInspectProcess(root: string, options: InspectProcessOptions = {}): Promise<InspectProcess> {
-    const args = [root, '--port', '0', ...(options.sessions ? ['--shared-sessions'] : [])];
+    const args = [root, '--port', '0'];
     const child = spawn(options.node ?? process.execPath, [options.main ?? fileURLToPath(new URL('./main.js', import.meta.url)), ...args], {
         stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
         env: options.env ?? process.env
     });
-    const stops = [
-        options.sessions && serveSessionStore(options.sessions, ipcChannel(child)),
-        options.host && serveAppHost(options.host, ipcChannel(child))
-    ];
-    child.once('exit', () => stops.forEach(stop => stop?.()));
     let stderr = '';
     child.stderr!.on('data', chunk => stderr = (stderr + chunk).slice(-4000));
     let ready = false;

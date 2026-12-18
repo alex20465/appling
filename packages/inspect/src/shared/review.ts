@@ -64,36 +64,3 @@ export function elementTextDiff(change: ElementChange, review: Extract<Review, {
     };
     return { before: old ? slice(fileText(before.files, old.uri), old) : '', after: current ? slice(fileText(now.files, current.uri), current) : '', request };
 }
-
-export interface DiffLine {
-    op: ' ' | '+' | '-';
-    text: string;
-}
-
-/** A line diff by longest common subsequence after the common start and end, enough for elements and model files. */
-export function lineDiff(before: string, after: string): DiffLine[] {
-    const [a, b] = [before ? before.split('\n') : [], after ? after.split('\n') : []];
-    let start = 0;
-    while (start < a.length && start < b.length && a[start] === b[start]) start++;
-    let end = 0;
-    while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
-    const [x, y] = [a.slice(start, a.length - end), b.slice(start, b.length - end)];
-    const width = y.length + 1;
-    const lcs = new Uint32Array((x.length + 1) * width);
-    for (let i = x.length - 1; i >= 0; i--) {
-        for (let j = y.length - 1; j >= 0; j--) {
-            lcs[i * width + j] = x[i] === y[j] ? lcs[(i + 1) * width + j + 1] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
-        }
-    }
-    const middle: DiffLine[] = [];
-    let [i, j] = [0, 0];
-    while (i < x.length || j < y.length) {
-        if (i < x.length && j < y.length && x[i] === y[j]) {
-            middle.push({ op: ' ', text: x[i++] });
-            j++;
-        } else if (j < y.length && (i === x.length || lcs[i * width + j + 1] >= lcs[(i + 1) * width + j])) middle.push({ op: '+', text: y[j++] });
-        else middle.push({ op: '-', text: x[i++] });
-    }
-    const same = (text: string): DiffLine => ({ op: ' ', text });
-    return [...a.slice(0, start).map(same), ...middle, ...a.slice(a.length - end).map(same)];
-}

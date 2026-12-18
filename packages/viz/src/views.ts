@@ -159,7 +159,7 @@ export function linked(index: GraphIndex, qn: string, side: Side): GraphNode[] {
 const offers = new WeakMap<GraphIndex, Map<string, GraphNode[]>>();
 
 /** What an actor can do through what it sees: the actions its pages offer, without those it is refused. */
-export function offered(index: GraphIndex, actor: string): GraphNode[] {
+function offered(index: GraphIndex, actor: string): GraphNode[] {
     const known = offers.get(index) ?? new Map<string, GraphNode[]>();
     offers.set(index, known);
     if (known.has(actor)) return known.get(actor)!;
@@ -406,7 +406,7 @@ export function plural(kind: string): string {
 }
 
 /** The one short fact that places a declaration, after its name and kind, such as `on Order`; none for most kinds, so the chips stay simple. */
-export function factOf(index: GraphIndex, node: GraphNode): string {
+function factOf(index: GraphIndex, node: GraphNode): string {
     const named = (word: string, qn: unknown) => typeof qn === 'string' ? `${word} ${shortName(qn, index)}` : '';
     switch (node.kind) {
         case 'Action': case 'Tenant': return named('on', node.data.entity);
@@ -612,11 +612,6 @@ export const VIEW_KINDS: Record<ViewKind, string[]> = {
 /** The innermost of an element and its ancestors that a view draws: where a bubble on the element points. */
 export function anchorOf(index: GraphIndex, qn: string, drawn: Set<string>): string | undefined {
     return index.lineage(qn).find(q => drawn.has(q));
-}
-
-/** The view that draws an element of this kind, if any. */
-export function viewFor(kind: string): ViewKind | undefined {
-    return (Object.keys(VIEW_KINDS) as ViewKind[]).find(view => VIEW_KINDS[view].includes(kind));
 }
 
 export interface CardRow {

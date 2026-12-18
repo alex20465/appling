@@ -28,12 +28,12 @@ export interface ImplementationState {
     links: Record<string, CodeLink[]>;
 }
 
-export const MARK_LABELS: Record<MarkState, string> = {
+const MARK_LABELS: Record<MarkState, string> = {
     implemented: 'implemented', partial: 'partly implemented: open registry tasks or code written against an older version', unimplemented: 'not implemented'
 };
 
 /** The colour of each state's gutter mark, as in the inspector. */
-export const MARK_COLORS: Record<MarkState, string> = {
+const MARK_COLORS: Record<MarkState, string> = {
     implemented: '#5cbf63', partial: '#d98a1c', unimplemented: '#aaa092'
 };
 

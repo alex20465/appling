@@ -13,7 +13,7 @@ let root: string;
 beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'appling-inspect-sessions-'));
     cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
-    inspect = await startInspect(root, 0, { host: { context: async () => ({ workspace: '/work/shop.code-workspace' }), act: async (_, a) => a.action === 'focus' } });
+    inspect = await startInspect(root, 0);
 });
 
 afterAll(() => inspect.close());
@@ -91,15 +91,14 @@ test('two agent sessions label, claim, warn on conflicts and message each other 
     watch.socket.close();
 });
 
-test('ide_context reads what the client shows and ide_act reaches the client and the app', async () => {
+test('ide_context reads what the client shows and ide_act reaches the client', async () => {
     const watch = await events();
     watch.socket.send(JSON.stringify({ type: 'context', selection: 'sales.Order', view: { lens: 'domain' } }));
-    const { session, token } = await inspect.sessions.open({ name: 'Claude Code', repo: root });
+    const { session, token } = await inspect.sessions.open({ name: 'Claude Code', repo: root, workspace: '/work/shop.code-workspace' });
     const a = await agent(token);
     expect(await a.call('ide_context')).toMatchObject({ repo: root, workspace: '/work/shop.code-workspace', selection: 'sales.Order', view: { lens: 'domain' }, tab: { id: session.id, title: 'Claude Code' } });
     expect(await a.call('ide_act', { action: 'highlight', elements: ['sales.Order'] })).toEqual({ ok: true });
     expect(await watch.next(m => m.type === 'act')).toEqual({ type: 'act', session: session.id, color: session.color, action: 'highlight', elements: ['sales.Order'] });
-    expect(await a.call('ide_act', { action: 'focus' })).toEqual({ ok: true });
     expect((await a.call('ide_act', { action: 'reveal' })).ok).toBe(false);
     await inspect.sessions.end(session.id);
     watch.socket.close();

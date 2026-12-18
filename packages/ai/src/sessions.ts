@@ -2,11 +2,9 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 
 /**
- * Agent sessions: the terminals in which coding agents work on a repo. Each one has an identity that its MCP
- * connection carries (a bearer token), a label and a status it keeps current, and the elements and files it claims.
- * The store is shared by the inspect servers of a workspace's repos: the VS Code extension holds one `MemorySessionStore`
- * and serves it to every inspect server child over IPC (`serveSessionStore`, `RemoteSessionStore`); a lone inspect server keeps
- * its own.
+ * Agent sessions: the coding agents that work on a repo. Each one has an identity that its MCP connection carries
+ * (a bearer token), a label and a status it keeps current, and the elements and files it claims. Each inspect server
+ * keeps its own store.
  */
 
 export const SESSION_STATUSES = ['working', 'blocked', 'needs-input', 'done', 'failed'] as const;
@@ -259,103 +257,5 @@ export class MemorySessionStore implements SessionStore {
         if (!this.listeners.size) return;
         const sessions = structuredClone([...this.sessions.values()]);
         this.listeners.forEach(listener => listener(sessions));
-    }
-}
-
-/** A message channel between two processes, such as a child process's IPC channel. */
-export interface Channel {
-    send(message: unknown): void;
-    onMessage(listener: (message: unknown) => void): () => void;
-}
-
-/** The IPC channel of a child process (from the parent) or of this process (from the child). */
-export function ipcChannel(target: { connected?: boolean, send?(message: unknown): unknown, on(event: 'message', listener: (message: unknown) => void): unknown, off(event: 'message', listener: (message: unknown) => void): unknown }): Channel {
-    return {
-        send: message => {
-            if (target.connected !== false) target.send?.(message);
-        },
-        onMessage: listener => {
-            target.on('message', listener);
-            return () => target.off('message', listener);
-        }
-    };
-}
-
-type StoreMethod = Exclude<keyof SessionStore, 'onChange'>;
-const METHODS: StoreMethod[] = ['open', 'authenticate', 'end', 'get', 'list', 'update', 'claim', 'release', 'touch', 'send', 'post', 'inbox'];
-
-interface Call { type: 'sessions:call', call: number, method: StoreMethod, args: unknown[] }
-interface Result { type: 'sessions:result', call: number, result?: unknown, error?: string }
-interface Change { type: 'sessions:change', sessions: AgentSession[] }
-
-/** Serves a store to another process over a channel: its calls and every change. Returns the function that stops. */
-export function serveSessionStore(store: SessionStore, channel: Channel): () => void {
-    const stopChanges = store.onChange(sessions => channel.send({ type: 'sessions:change', sessions } satisfies Change));
-    const stopCalls = channel.onMessage(async message => {
-        const call = message as Call;
-        if (call?.type !== 'sessions:call' || !METHODS.includes(call.method)) return;
-        try {
-            const result = await (store[call.method] as (...args: unknown[]) => Promise<unknown>)(...call.args);
-            channel.send({ type: 'sessions:result', call: call.call, result } satisfies Result);
-        } catch (error) {
-            channel.send({ type: 'sessions:result', call: call.call, error: (error as Error).message } satisfies Result);
-        }
-    });
-    return () => {
-        stopChanges();
-        stopCalls();
-    };
-}
-
-/** A store that lives in another process, reached over a channel that `serveSessionStore` serves. */
-export class RemoteSessionStore implements SessionStore {
-
-    private calls = new Map<number, { done(value: unknown): void, fail(error: Error): void }>();
-    private listeners = new Set<(sessions: AgentSession[]) => void>();
-    private next = 0;
-
-    constructor(private readonly channel: Channel, private readonly timeout = 10000) {
-        channel.onMessage(message => {
-            const reply = message as Result | Change;
-            if (reply?.type === 'sessions:change') this.listeners.forEach(listener => listener(reply.sessions));
-            if (reply?.type !== 'sessions:result') return;
-            const pending = this.calls.get(reply.call);
-            this.calls.delete(reply.call);
-            if (reply.error !== undefined) pending?.fail(new Error(reply.error));
-            else pending?.done(reply.result);
-        });
-    }
-
-    open(input: OpenSession) { return this.call<{ session: AgentSession, token: string }>('open', input); }
-    authenticate(token: string) { return this.call<string | undefined>('authenticate', token); }
-    end(id: string) { return this.call<void>('end', id); }
-    get(id: string) { return this.call<AgentSession | undefined>('get', id); }
-    list() { return this.call<AgentSession[]>('list'); }
-    update(id: string, change: { label?: string, status?: SessionStatus, note?: string }) { return this.call<AgentSession>('update', id, change); }
-    claim(id: string, claims: Partial<Claims>) { return this.call<AgentSession>('claim', id, claims); }
-    release(id: string, claims?: Partial<Claims>) { return this.call<AgentSession>('release', id, claims); }
-    touch(id: string, tool: string) { return this.call<void>('touch', id, tool); }
-    send(from: string, to: string, text: string) { return this.call<string>('send', from, to, text); }
-    post(to: string, message: { fromLabel: string, text: string }) { return this.call<void>('post', to, message); }
-    inbox(id: string) { return this.call<SessionMessage[]>('inbox', id); }
-
-    onChange(listener: (sessions: AgentSession[]) => void): () => void {
-        this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
-    }
-
-    private call<T>(method: StoreMethod, ...args: unknown[]): Promise<T> {
-        const call = this.next++;
-        return new Promise<T>((done, fail) => {
-            const timer = setTimeout(() => {
-                this.calls.delete(call);
-                fail(new Error(`The session store did not answer ${method} within ${this.timeout}ms.`));
-            }, this.timeout);
-            this.calls.set(call, {
-                done: value => { clearTimeout(timer); done(value as T); },
-                fail: error => { clearTimeout(timer); fail(error); }
-            });
-            this.channel.send({ type: 'sessions:call', call, method, args } satisfies Call);
-        });
     }
 }

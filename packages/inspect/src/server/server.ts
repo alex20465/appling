@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { createMcpServer, handleMcpRequest, MemorySessionStore, touchedBy, type AppHost, type SessionStore } from '@appling/ai';
+import { createMcpServer, handleMcpRequest, MemorySessionStore, touchedBy, type SessionStore } from '@appling/ai';
 import { latestRelease, MARKER_LANGUAGES, markersOf, readReleases, type LineMark } from '@appling/model';
 import { CONFIG, GENERATIONS, readConfig, REGISTRY } from '@appling/codegen';
 import type { Snapshot } from '../shared/snapshot.js';
@@ -34,10 +34,6 @@ export interface Inspect {
 export interface InspectOptions {
     /** Called with every snapshot the server pushes after a model file changed. */
     onSnapshot?(snapshot: Snapshot): void;
-    /** The agent sessions, shared by the repos of a workspace; default: a store of this server's own. */
-    sessions?: SessionStore;
-    /** What the app around the inspector adds to a session's context and does with its actions, such as VS Code. */
-    host?: AppHost;
     /** Called with the implementation marks of the model files and the code references by file, after every snapshot (the VS Code extension shows them). */
     onImplementation?(implementation: Implementation): void;
 }
@@ -52,13 +48,13 @@ export interface Implementation {
 export async function startInspect(root: string, port = 0, options: InspectOptions = {}): Promise<Inspect> {
     const events = new Set<WebSocket>();
     let origins: string[] = [];
-    const sessions = options.sessions ?? new MemorySessionStore();
+    const sessions = new MemorySessionStore();
     const client: ClientContext = {};
     const broadcast = (message: unknown) => {
         const text = JSON.stringify(message);
         events.forEach(ws => ws.send(text));
     };
-    const host = ideHost(root, client, () => events.size, broadcast, options.host);
+    const host = ideHost(root, client, () => events.size, broadcast);
     const views = new AgentViews(broadcast, client, () => events.size);
     const live = new LiveTracker(root, state => broadcast({ type: 'live', live: state }));
     const stopSessions = sessions.onChange(list => {

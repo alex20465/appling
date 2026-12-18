@@ -6,7 +6,7 @@ import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, factOf, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, offered, peers, policyText, processView, regionsOf, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram, viewFor,
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, regionsOf, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
     type Card, type Flow, type TreeNode
 } from '../src/views.js';
 
@@ -122,10 +122,9 @@ test('a side that leads to several levels unfolds one of them when asked to, an 
     const declaration = (settings: typeof DOMAIN | typeof ACCESS, qn: string, open: string[] = []) => growTree(index, settings, new Set(['~', '~/crm', '~/sales', ...open])).children!.flatMap(m => m.children!).find(n => n.qn === qn)!;
     const actor = (open: string[] = []) => declaration(ACCESS, 'crm.Employee', open);
     const id = actor().id;
-    // the actions of its pages, without those the actor is refused
-    expect(offered(index, 'crm.Employee').map(n => n.qn).sort()).toEqual(OFFERED);
     expect(actor().choices).toEqual({ down: [{ level: 4, label: 'Interfaces', count: 6 }, { level: 2, label: 'Actions', count: OFFERED.length }] });
     expect(actor([sideId(id, 'down')]).children!.every(n => n.level === 4)).toBe(true);
+    // the actions of its pages, without those the actor is refused
     expect(actor([sideId(id, 'down'), levelId(id, 'down', 2)]).children!.map(n => n.qn).sort()).toEqual(OFFERED);
     // any declaration: an entity leads up to three levels
     const order = declaration(DOMAIN, 'sales.Order');
@@ -176,7 +175,11 @@ test('a folded trail draws each element in its module without what unfolds from 
 
 test('facts say what a declaration is about, and a selection reveals its declaration in the lens that has it', async () => {
     const index = await indexOf(examples());
-    const fact = (qn: string) => factOf(index, index.nodes.get(qn)!);
+    const fact = (qn: string) => {
+        const node = index.nodes.get(qn)!;
+        const modules = growTree(index, { lens: lensOf(node.kind)! }, new Set(['~', `~/${node.module}`])).children!;
+        return modules.flatMap(m => m.children ?? []).find(n => n.qn === qn)!.fact;
+    };
     expect(fact('sales.Order')).toBe('');
     expect(fact('sales.Cancel')).toBe('on Order');
     expect(fact('sales.OrderFlow')).toBe('on Order.status');
@@ -396,7 +399,6 @@ test('a use case is a flowchart of its steps with its error handlers and timeout
         { title: 'OrderPlaced (event)', sections: ['Fields: order: Order', 'Emitted by: PlaceOrder'] },
         { title: 'PaymentReceived (event)', sections: ['Fields: order: Order', 'Triggers: OrderFlow: placed → paid', 'Resumes: Checkout'] }
     ]);
-    expect([viewFor('Machine'), viewFor('Module'), viewFor('Entity'), viewFor('Field')]).toEqual(['machine', 'node', 'node', undefined]);
     expect(anchorOf(index, 'sales.Order.status', new Set(['sales', 'sales.Order']))).toBe('sales.Order');
 });
 

@@ -32,8 +32,6 @@ interface CanvasProps {
     changes?: MarkedChanges;
     /** Elements agent sessions claimed or highlighted: their declarations get a ring in the session's colour. */
     sessions?: SessionMark[];
-    /** A click on a claim ring: jump to that session (its terminal). Without it the ring is not clickable. */
-    onSession?(session: string): void;
     /** How far each element is implemented (`@appling/model/implementation`): declarations and modules get a dot and a tag in the colour of their rolled up state. */
     implementation?: Record<string, { state: ImplementationState }>;
     /** The place of the shown bubble among all, for its back and next buttons. */
@@ -169,7 +167,7 @@ const CHANGE_LETTERS: Record<string, string> = { added: 'A', changed: 'M', remov
  * The model as a pyramid of five bands, one per level: the modules frame the declarations of the entry level, and
  * every declaration unfolds upwards to what rests on it and downwards to what it rests on. Only what you unfold is drawn.
  */
-export function ModelCanvas({ index, name, focus, folded, selected, settings, bubbles = [], changes, sessions, onSession, implementation, buttons = [], onSelect, onSettings, onOpenFile, step }: CanvasProps) {
+export function ModelCanvas({ index, name, focus, folded, selected, settings, bubbles = [], changes, sessions, implementation, buttons = [], onSelect, onSettings, onOpenFile, step }: CanvasProps) {
     const box = useRef<HTMLDivElement>(null);
     const drag = useRef<{ x: number, y: number, moved: boolean }>(undefined);
     /** The pointers that are down, for the pinch of two fingers. */
@@ -497,11 +495,11 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                     );
                 })}
                 {drawing.filter(p => p.node.type !== 'seed' && shown(p)).map(p => p.leaving ? <TreeItem key={p.node.id} placed={p} current={false} chosen={false} leaving onPress={ignore} onGrow={ignore} /> : (
-                    <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} grown={!fresh.has(p.node.id)} far={!!reach?.far} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p.node.qn!)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} icon={iconFor(settings.icons, p.node.qn, p.node.kind)} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} onSession={onSession} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={onPress} onGrow={onGrow} />
+                    <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} grown={!fresh.has(p.node.id)} far={!!reach?.far} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p.node.qn!)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} icon={iconFor(settings.icons, p.node.qn, p.node.kind)} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={onPress} onGrow={onGrow} />
                 ))}
             </>
         );
-    }, [placed, drawing, routed, joined, fresh, extent, reach, byId, bands, entry, delays, ripples, current, chosen, related, settings.icons, marks, claimed, implemented, onSession, onPress, onGrow]);
+    }, [placed, drawing, routed, joined, fresh, extent, reach, byId, bands, entry, delays, ripples, current, chosen, related, settings.icons, marks, claimed, implemented, onPress, onGrow]);
 
     return (
         <div
@@ -606,7 +604,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
 
 const ignore = () => {};
 
-const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current, chosen, related, dim, icon, mark, session, onSession, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, grown?: boolean, far?: boolean, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, icon?: Icon, mark?: string, session?: SessionMark, onSession?(session: string): void, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side, level: number): void }) {
+const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current, chosen, related, dim, icon, mark, session, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, grown?: boolean, far?: boolean, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, icon?: Icon, mark?: string, session?: SessionMark, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side, level: number): void }) {
     const { node, x, y, parent } = placed;
     const r = radius(node);
     // a new node comes out of the bud of the node it unfolds from
@@ -651,8 +649,7 @@ const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current
             ) : (
                 <g className="grow" style={sprout}>
                     <title>{node.qn}{node.type === 'element' ? `\n${kindLabel(node.kind!)}, ${relevanceLevel(node.relevance)}` : ''}{node.fact ? `\n${node.fact}` : ''}{session ? `\nClaimed by ${session.label}` : ''}{implementation ? `\nCode: ${IMPLEMENTATION_LABELS[implementation]}` : ''}</title>
-                    {session && <rect className={`session-ring${onSession ? ' jump' : ''}`} x={-w - 5} y={-r - 5} width={2 * w + 10} height={2 * r + 10} rx={CORNER + 5} style={{ stroke: session.color }}
-                        onClick={onSession ? event => { event.stopPropagation(); onSession(session.session); } : undefined}><title>{`Claimed by ${session.label}${onSession ? '. Click to go to the session' : ''}`}</title></rect>}
+                    {session && <rect className="session-ring" x={-w - 5} y={-r - 5} width={2 * w + 10} height={2 * r + 10} rx={CORNER + 5} style={{ stroke: session.color }}><title>{`Claimed by ${session.label}`}</title></rect>}
                     {change && <rect className="change-halo" x={-w - 8} y={-r - 8} width={2 * w + 16} height={2 * r + 16} rx={CORNER + 8} />}
                     <path className="ring" d={outline(node)} />
                     {node.type !== 'seed' && <rect className="cell" x={INSET - w} y={INSET - r} width={side} height={plain ? 2 * r - 2 * INSET : side} rx={CORNER - INSET} />}

@@ -13,8 +13,6 @@ export interface HostHooks {
     openSource?(location: { uri: string, start: number, end: number }): void;
     /** The cursor moved in a `.appling` editor of the host. */
     onCodeCursor?(callback: (uri: string, offset: number) => void): void;
-    /** Shows an agent session's tab, such as from its claim ring on the canvas. */
-    focusSession?(session: string): void;
     /** The host asked to show an element, such as from its code (the Appling extension's CodeLens). */
     onCodeElement?(callback: (qn: string) => void): void;
     /**

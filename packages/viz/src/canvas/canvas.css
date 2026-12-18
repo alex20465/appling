@@ -99,7 +99,6 @@
 .tree .branch.leaving { opacity: 0; transition: d 380ms ease-in, opacity 380ms ease-in; animation: none; }
 @media (prefers-reduced-motion: reduce) { .tree-item.leaving, .tree-item.leaving .grow, .tree .branch.leaving { transition: none; } }
 .tree-item .session-ring { fill: none; stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: none; }
-.tree-item .session-ring.jump { stroke-width: 4; pointer-events: stroke; cursor: pointer; }
 .tree-item.removed .grow :is(path, rect, text, line, circle) { opacity: 0.7; }
 .tree-item.removed .ring { stroke: var(--change); stroke-width: 2; stroke-dasharray: 4 3; fill: transparent; }
 .tree-item.removed .name { text-decoration: line-through; }

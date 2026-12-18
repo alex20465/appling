@@ -126,7 +126,7 @@ export function effectEntity(node: AstNode): Entity | undefined {
 }
 
 /** The entity of the record a relationship path such as `item.product` leads to, by the type of the path. */
-export function updatedEntity(path: Expr | undefined, services: ApplingServices): Entity | undefined {
+function updatedEntity(path: Expr | undefined, services: ApplingServices): Entity | undefined {
     const found = path && new ExpressionTyper(services).typeOf(path);
     // For a list, which the validator reports, the sets still resolve against its records.
     const type = found?.kind === 'list' ? found.item : found;

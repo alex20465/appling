@@ -29,7 +29,7 @@ export interface CoverageReport {
 }
 
 /** Marks the sticky PR comment that holds the report, so a later run updates it instead of adding one. */
-export const COVERAGE_MARKER = '<!-- appling-codegen-coverage -->';
+const COVERAGE_MARKER = '<!-- appling-codegen-coverage -->';
 
 /**
  * The generated completion share of a row, between 0 and 1: `(generated + partial / 2) / (generated + partial + todo)`.
@@ -72,7 +72,7 @@ const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
  * value before. Shares (0 to 1) print in percentage points, counts as numbers. With `lowerIsBetter` (registry tasks)
  * a smaller value is the gain, so `▲ -2` reads "two tasks fewer".
  */
-export function formatChange(now: number, before: number | undefined, { share = false, lowerIsBetter = false } = {}): string {
+function formatChange(now: number, before: number | undefined, { share = false, lowerIsBetter = false } = {}): string {
     if (before === undefined) return 'new';
     const delta = share ? Math.round((now - before) * 1000) / 10 : now - before;
     if (!delta) return '';

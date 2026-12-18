@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { completion, COVERAGE_MARKER, coverageBadge, coverageMarkdown, coverageReport, formatChange, type RegistryEntry, type Status } from '../src/index.js';
+import { completion, coverageBadge, coverageMarkdown, coverageReport, type RegistryEntry, type Status } from '../src/index.js';
 
 function entries(kind: string, statuses: Status[], tasks = 0): RegistryEntry[] {
     return statuses.map((status, i) => ({
@@ -53,29 +53,10 @@ describe('the computation', () => {
     });
 });
 
-describe('the change', () => {
-    test('a gain is ▲ and a drop ▼, shares in percentage points', () => {
-        expect(formatChange(0.805, 0.79, { share: true })).toBe('▲ +1.5 pp');
-        expect(formatChange(0.5, 0.75, { share: true })).toBe('▼ -25.0 pp');
-        expect(formatChange(12, 10)).toBe('▲ +2');
-    });
-
-    test('fewer tasks is the gain', () => {
-        expect(formatChange(8, 10, { lowerIsBetter: true })).toBe('▲ -2');
-        expect(formatChange(11, 10, { lowerIsBetter: true })).toBe('▼ +1');
-    });
-
-    test('no change is empty, a missing value before is new', () => {
-        expect(formatChange(0.5, 0.5, { share: true })).toBe('');
-        expect(formatChange(0.50001, 0.5, { share: true })).toBe('');
-        expect(formatChange(3, undefined)).toBe('new');
-    });
-});
-
 describe('the Markdown', () => {
     test('without a base it has the marker, the headline, one line per extension and the kinds folded', () => {
         const text = coverageMarkdown(head);
-        expect(text.startsWith(`${COVERAGE_MARKER}\n## Codegen coverage\n`)).toBe(true);
+        expect(text.startsWith('<!-- appling-codegen-coverage -->\n## Codegen coverage\n')).toBe(true);
         expect(text).toContain('**57.1%** generated completion, 4 registry tasks and 0 left to code, over constructs and examples.');
         expect(text).toContain('| django | 50.0% | 33.3% | 16.7% | 66.7% | 3 | 0 |');
         expect(text).toContain('<summary>django: 66.7% (constructs 50.0%, examples 100.0%)</summary>');

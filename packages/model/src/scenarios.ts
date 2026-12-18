@@ -12,7 +12,7 @@ export interface ScenarioProblem {
 }
 
 /** Runs every scenario of a graph in the simulator. A scenario the simulator cannot run is left out. */
-export function runScenarios(graph: Graph, now?: Date): ScenarioResult[] {
+function runScenarios(graph: Graph, now?: Date): ScenarioResult[] {
     const simulator = new Simulator(graph, now);
     return graph.nodes.filter(n => n.kind === 'Scenario').flatMap(node => {
         try {

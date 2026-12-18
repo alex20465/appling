@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Model } from '@appling/lang';
 import { buildWorkspace, constructs, examples } from '../../lang/test/workspace.js';
-import { buildGraph, checkScenarios, coveredByScenarios, runScenarios, scenarioCall, Simulator } from '../src/index.js';
+import { buildGraph, checkScenarios, coveredByScenarios, scenarioCall, Simulator, type Graph } from '../src/index.js';
 
 const NOW = new Date('2026-10-23T10:00:00Z');
 
@@ -46,9 +46,12 @@ const SHOP = `module shop {
   SCENARIOS
 }`;
 
+/** Every scenario of a graph, run in the simulator. */
+const runScenarios = (graph: Graph) => graph.nodes.filter(n => n.kind === 'Scenario').map(n => new Simulator(graph, NOW).scenario(n.qn));
+
 async function run(scenarios: string) {
     const { graph } = await workspace({ 'shop.appling': SHOP.replace('SCENARIOS', scenarios) });
-    return runScenarios(graph, NOW);
+    return runScenarios(graph);
 }
 
 const GIVEN = 'given { ada = create Customer { name = "Ada" } order = create Order { customer = ada, lines = 2 } }';
@@ -56,7 +59,7 @@ const GIVEN = 'given { ada = create Customer { name = "Ada" } order = create Ord
 test('the scenarios of the examples and the coverage fixture pass', async () => {
     for (const sources of [examples(), constructs()]) {
         const { models, services, graph } = await workspace(sources);
-        expect(runScenarios(graph, NOW).length).toBeGreaterThan(0);
+        expect(runScenarios(graph).length).toBeGreaterThan(0);
         expect(checkScenarios(models, services, NOW)).toEqual([]);
     }
 });
@@ -108,7 +111,7 @@ test('a use case runs its steps in order and its handlers on their errors', asyn
 
 test('a scenario covers the action it calls and the transitions of that action', async () => {
     const { graph } = await workspace({ 'shop.appling': SHOP.replace('SCENARIOS', 'scenario S { given { order = create Order { lines = 0 } } when Place(order) then fails Empty }') });
-    const [result] = runScenarios(graph, NOW);
+    const [result] = runScenarios(graph);
     expect(result.passed).toBe(true);
     const node = graph.nodes.find(n => n.kind === 'Scenario')!;
     expect(scenarioCall(node)).toMatchObject({ target: 'shop.Place' });

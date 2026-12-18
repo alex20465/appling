@@ -73,7 +73,7 @@ export function navigationLinks(navigation: string, context: MapContext): ShellL
 }
 
 /** A Lucide icon as an inline SVG element that takes the text colour and size. */
-export function iconSvg(name: string): string {
+function iconSvg(name: string): string {
     const shapes = (icons as Record<string, [string, Record<string, string | number>][]>)[name.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('')] ?? [];
     const body = shapes.map(([tag, attributes]) => `<${tag} ${Object.entries(attributes).map(([key, value]) => `${key}="${value}"`).join(' ')}/>`).join('');
     return `<svg width="1.25em" height="1.25em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;

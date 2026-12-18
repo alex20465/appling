@@ -52,7 +52,7 @@ export function LooseBubbles({ bubbles, step, onOpenFile }: { bubbles: Bubble[],
     return <div className="loose-bubbles">{bubbles.map((bubble, i) => <BubbleView key={i} bubble={bubble} member={bubble.target} step={step} onOpenFile={onOpenFile} />)}</div>;
 }
 
-export function FileLink({ file, line, onOpenFile }: { file: string, line: number, onOpenFile?(file: string, line: number): void }) {
+function FileLink({ file, line, onOpenFile }: { file: string, line: number, onOpenFile?(file: string, line: number): void }) {
     return <button className="file-link" title="Open in the editor" onClick={() => onOpenFile?.(file, line)}>{file}:{line}</button>;
 }
 

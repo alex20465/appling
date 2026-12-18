@@ -385,7 +385,7 @@ export function guardOf(owner: GraphNode, context: MapContext): Guard | undefine
  * `can_<element>`, or `can_run_<element>` for an action, query or use case whose name would be the check of an
  * entity of its module, such as the action `CreateCard` and `can_create_card` of the entity `Card`.
  */
-export function checkName(owner: GraphNode, context: MapContext): string {
+function checkName(owner: GraphNode, context: MapContext): string {
     const name = `can_${snake(last(owner.qn))}`;
     if (owner.kind === 'Entity') return name;
     const taken = context.children(owner.module).some(n => n.kind === 'Entity' && OPERATIONS.some(op => name === `can_${op}_${snake(last(n.qn))}`));
@@ -1457,7 +1457,7 @@ function rustFile(module: string, write: (text: string) => string): Step {
     return { kind: 'template', file: moduleFile(module), write: existing => write(existing ?? '') };
 }
 
-export function rustScope(node: GraphNode, context: MapContext): RustScope {
+function rustScope(node: GraphNode, context: MapContext): RustScope {
     return { node: context.node, module: node.module || node.qn, access: accessOf(context) };
 }
 

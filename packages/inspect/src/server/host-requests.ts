@@ -4,7 +4,7 @@ import type { TextDiffRequest } from '../shared/review.js';
 export type { TextDiffRequest };
 
 /**
- * The requests the inspector client makes of the app around it to open something in its editor, checked before the app
+ * The requests the inspector client makes of the app around it to open a diff in its editor, checked before the app
  * acts on them (the VS Code extension): every path must stay inside the repo.
  */
 
@@ -18,14 +18,6 @@ export interface DiffMessage {
     before: string;
     rev: string;
     line?: number;
-}
-
-/** Open a code file at a line range (from 1). */
-export interface OpenMessage {
-    type: 'open';
-    path: string;
-    start: number;
-    end: number;
 }
 
 /** The path functions of the machine a repo's files are on: this one's, or POSIX ones for a remote repo. */
@@ -53,19 +45,3 @@ export function diffMessage(repo: string, request: TextDiffRequest, path: PathFu
     return { type: 'diff', path: now, before, rev: request.rev, ...(line ? { line } : {}) };
 }
 
-/**
- * The open request checked; undefined unless the file stays inside the repo and the lines are plain.
- * The inspector names the file relative to the repo, or by the absolute path its server sees; `repo` and `path` as for
- * `diffMessage`.
- */
-export function openMessage(repo: string, request: { path: string, start: number, end?: number }, path: PathFunctions = nativePath): OpenMessage | undefined {
-    if (!request || typeof request.path !== 'string' || !Number.isInteger(request.start) || request.start < 1) return undefined;
-    const { dirname, isAbsolute, relative, resolve } = path;
-    const file = resolve(repo, request.path);
-    const rel = relative(repo, file);
-    // generated projects may live next to the repo (`"out": "../app"`), so only the parent of the repo is allowed besides it
-    const parent = relative(dirname(repo), file);
-    if (!rel || isAbsolute(rel) || parent.startsWith('..') || isAbsolute(parent)) return undefined;
-    const end = Number.isInteger(request.end) && request.end! >= request.start ? request.end! : request.start;
-    return { type: 'open', path: file, start: request.start, end };
-}

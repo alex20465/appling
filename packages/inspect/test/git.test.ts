@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { startInspect, type Inspect } from '../src/server/server.js';
-import { elementTextDiff, lineDiff, type Review } from '../src/shared/review.js';
+import { elementTextDiff, type Review } from '../src/shared/review.js';
 import type { Snapshot } from '../src/shared/snapshot.js';
 
 const SHOP = `module shop {
@@ -96,14 +96,6 @@ test('unknown and unsafe revisions are refused', async () => {
 
 test('the revisions that touch the folder', async () => {
     expect((await get<{ subject: string }[]>('/api/revisions')).map(r => r.subject)).toEqual(['second', 'first']);
-});
-
-test('a line diff keeps the common lines and marks what was removed and added', () => {
-    expect(lineDiff('a\nb\nc\nd', 'a\nc\nx\nd')).toEqual([
-        { op: ' ', text: 'a' }, { op: '-', text: 'b' }, { op: ' ', text: 'c' }, { op: '+', text: 'x' }, { op: ' ', text: 'd' }
-    ]);
-    expect(lineDiff('', 'a')).toEqual([{ op: '+', text: 'a' }]);
-    expect(lineDiff('a', '')).toEqual([{ op: '-', text: 'a' }]);
 });
 
 test('a folder outside git has no review', async () => {

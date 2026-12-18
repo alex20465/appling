@@ -2,27 +2,24 @@ import { z } from 'zod';
 import { MAX_ATTEMPTS } from './project.js';
 import type { EditOperation } from '@appling/model';
 import { define, REGISTRY_TOOLS, type Tools } from './tools.js';
-import { findConflicts, peers, SESSION_STATUSES, sessionTitle, type AgentSession, type Channel, type ClaimConflict, type Claims, type SessionStore } from './sessions.js';
+import { findConflicts, peers, SESSION_STATUSES, sessionTitle, type AgentSession, type ClaimConflict, type Claims, type SessionStore } from './sessions.js';
 
-/** What the inspector shows, as far as the inspect server and the app around it know it. */
+/** What the inspector shows, as far as the inspect server knows it. */
 export interface IdeContext {
     /** The session's own tab. */
     tab?: { id: string, title: string, status: string, active: boolean };
-    /** The repo of this inspect server, and the one the app shows. */
+    /** The repo of this inspect server. */
     repo: string;
-    activeRepo?: string;
     workspace?: string;
-    /** The tabs of the workspace: sessions, terminals, editors. */
-    tabs?: { id: string, title: string, kind: string, repo?: string, active?: boolean }[];
     /** The canvas: lens, seed and unfolded elements, as the client reports it. */
     view?: Record<string, unknown>;
     /** The element selected on the canvas. */
     selection?: string;
 }
 
-export const IDE_ACTIONS = ['focus', 'open', 'highlight', 'reveal'] as const;
+export const IDE_ACTIONS = ['open', 'highlight', 'reveal'] as const;
 
-/** focus: show the session's tab. open: open an element or file. highlight: mark elements on the canvas. reveal: select an element and show it. */
+/** open: open an element or file. highlight: mark elements on the canvas. reveal: select an element and show it. */
 export interface IdeAction {
     action: typeof IDE_ACTIONS[number];
     /** Qualified names of elements. */
@@ -31,59 +28,10 @@ export interface IdeAction {
     line?: number;
 }
 
-/**
- * The inspector around a session: the inspect server answers with what its client shows and passes actions to it; the app
- * around it (`AppHost`) adds its tabs and focuses them.
- */
+/** The inspector around a session: the inspect server answers with what its client shows and passes actions to it. */
 export interface IdeHost {
     context(session: AgentSession): Promise<IdeContext>;
     act(session: AgentSession, action: IdeAction): Promise<{ ok: boolean, reason?: string }>;
-}
-
-/**
- * The part of a session's context that the app around the inspect server knows: the VS Code extension answers with the
- * active repo, the workspace and its agent terminals, and focuses a session's terminal. Both methods are optional.
- */
-export interface AppHost {
-    context?(session: AgentSession): Promise<Partial<IdeContext>>;
-    /** Returns whether it handled the action, such as focusing the session's tab. */
-    act?(session: AgentSession, action: IdeAction): Promise<boolean>;
-}
-
-/** Serves an app host to an inspect server child over its IPC channel. */
-export function serveAppHost(host: AppHost, channel: Channel): () => void {
-    return channel.onMessage(async message => {
-        const call = message as { type?: string, call: number, session: AgentSession, action?: IdeAction };
-        if (call?.type !== 'host:context' && call?.type !== 'host:act') return;
-        try {
-            const result = call.type === 'host:context' ? await host.context?.(call.session) ?? {} : await host.act?.(call.session, call.action!) ?? false;
-            channel.send({ type: 'host:result', call: call.call, result });
-        } catch (error) {
-            channel.send({ type: 'host:result', call: call.call, error: (error as Error).message });
-        }
-    });
-}
-
-/** The app host of the parent process, reached over IPC; it answers within the timeout or counts as absent. */
-export function remoteAppHost(channel: Channel, timeout = 2000): AppHost {
-    let next = 0;
-    const pending = new Map<number, (result: unknown) => void>();
-    channel.onMessage(message => {
-        const reply = message as { type?: string, call: number, result?: unknown };
-        if (reply?.type !== 'host:result') return;
-        pending.get(reply.call)?.(reply.result);
-        pending.delete(reply.call);
-    });
-    const call = <T>(type: string, fallback: T, payload: object) => new Promise<T>(done => {
-        const id = next++;
-        const timer = setTimeout(() => { pending.delete(id); done(fallback); }, timeout);
-        pending.set(id, result => { clearTimeout(timer); done((result ?? fallback) as T); });
-        channel.send({ type, call: id, ...payload });
-    });
-    return {
-        context: session => call<Partial<IdeContext>>('host:context', {}, { session }),
-        act: (session, action) => call<boolean>('host:act', false, { session, action })
-    };
 }
 
 /** The session one MCP connection belongs to. */
@@ -100,7 +48,7 @@ export const SESSION_INSTRUCTIONS = `You work in an Appling agent session, next 
 - Before you change elements or files, call sessions_list to see what the other sessions claimed, and claim what you work on with session_claim: elements by qualified name (a claim covers the element's members) and files. Do not change what another session claimed; ask it with session_message instead, or wait. Release claims with session_release when you are done with them; they also end with the session.
 - An edit that touches another session's claim still goes through but comes back with a warning: tell the session with session_message and settle it before you go on.
 - When a tool result mentions unread messages, read them with session_inbox and answer them.
-- ide_context tells what the inspector shows (your tab, the repo, the open tabs, the canvas view and the selection; read it when the person says "this" or "here"); ide_act focuses your tab, opens, highlights or reveals elements to show the person what you mean.`;
+- ide_context tells what the inspector shows (your tab, the repo, the canvas view and the selection; read it when the person says "this" or "here"); ide_act opens, highlights or reveals elements to show the person what you mean.`;
 
 const claimsInput = {
     elements: z.array(z.string()).optional().describe('Qualified names of model elements, such as ["sales.Order", "sales.OrderFlow"]'),
@@ -175,7 +123,7 @@ export function sessionTools(scope: SessionScope): Tools {
             run: () => attempt(async () => ({ messages: await store.inbox(id) }))
         }),
         ide_context: define({
-            description: 'What the inspector shows: your own tab, the repo and workspace, the open tabs, the canvas view and the selected element. Read it when the person refers to "this" or "here".',
+            description: 'What the inspector shows: your own tab, the repo and workspace, the canvas view and the selected element. Read it when the person refers to "this" or "here".',
             input: {},
             run: () => attempt(async () => {
                 const session = await self();
@@ -206,9 +154,9 @@ export function sessionTools(scope: SessionScope): Tools {
             })
         }),
         ide_act: define({
-            description: 'Act on the inspector to show the person something: focus (show your session\'s tab), open (an element or a file, with line), highlight (mark elements on the canvas), reveal (select an element on the canvas and in the source).',
+            description: 'Act on the inspector to show the person something: open (an element or a file, with line), highlight (mark elements on the canvas), reveal (select an element on the canvas and in the source).',
             input: {
-                action: z.enum(['focus', 'open', 'highlight', 'reveal']),
+                action: z.enum(IDE_ACTIONS),
                 elements: z.array(z.string()).optional().describe('Qualified names, for open, highlight and reveal'),
                 file: z.string().optional().describe('open: a file, relative to the repo'),
                 line: z.number().int().min(1).optional()

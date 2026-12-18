@@ -12,8 +12,6 @@ import type { ResolvedReference } from './references.js';
  */
 export type ImplementationState = 'implemented' | 'partial' | 'unimplemented';
 
-export const IMPLEMENTATION_STATES: ImplementationState[] = ['implemented', 'partial', 'unimplemented'];
-
 /** What the state computation needs of a registry entry (`RegistryEntry` of `@appling/codegen`). */
 export interface TaskEntry {
     qn: string;
