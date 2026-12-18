@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { scaffold, type InitOptions } from '../src/init.js';
+import { checkout, scaffold, spec, type InitOptions } from '../src/init.js';
 
 /** A project folder with an installed @appling/ai that ships two skills. */
 function project(): string {
@@ -79,5 +79,17 @@ describe('scaffold', () => {
         expect(Object.keys(json(dir, '.mcp.json').mcpServers)).toEqual(['other', 'appling']);
         expect(read(dir, 'CLAUDE.md')).toBe('# Notes\n\n@node_modules/@appling/ai/rules/appling.md\n');
         expect(() => read(dir, 'models/shop.appling')).toThrow();
+    });
+});
+
+describe('a CLI that runs from the checkout', () => {
+    test('links the packages of the checkout instead of installing them from the registry', () => {
+        const root = checkout();
+        expect(root && existsSync(join(root, 'packages/ai/package.json'))).toBeTruthy();
+        expect(spec('@appling/ai', 'npm', root)).toBe(join(root!, 'packages/ai'));
+        expect(spec('@appling/codegen-rust', 'pnpm', root)).toBe(`link:${join(root!, 'packages/codegen-rust')}`);
+        expect(spec('@appling/cli', 'yarn', root)).toBe(`link:${join(root!, 'packages/cli')}`);
+        expect(spec('@appling/ai', 'npm')).toBe('@appling/ai');
+        expect(spec('@appling/nothing', 'npm', root)).toBe('@appling/nothing');
     });
 });

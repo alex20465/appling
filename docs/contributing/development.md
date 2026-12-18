@@ -52,6 +52,8 @@ make unlink/cli                              # removes them again
 
 `make link/<package>` exists for every package with a `bin` or a `host:link` script. Each command becomes a small launcher that runs the built file in the repo, so a rebuild takes effect at once; build the package first. The VS Code extension (`make link/vscode`) runs its `host:link` instead. A command that already exists and was not linked this way stays untouched.
 
+To try your changes in a project of your own, run `appling init` with the linked CLI: it links `@appling/cli`, `@appling/ai` and the stack's extension from this checkout into the project (see [init](../tools/cli.md#init)), so `appling generate` there runs the code you just built.
+
 For Tab completion, source `scripts/make-completion.bash` from `~/.bashrc`. It completes the targets with their colons, which the make completion of bash-completion cuts off, and hands over to that completion outside the repo:
 
 ```sh

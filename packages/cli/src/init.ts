@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { cancel, confirm, intro, isCancel, multiselect, outro, select, text } from '@clack/prompts';
 import { addTarget, CONFIG, ignore, projectRoot, STACKS, type Stack } from '@appling/codegen';
@@ -98,7 +99,11 @@ export async function init(args: string[]): Promise<number> {
     if (!existsSync(join(dir, 'package.json'))) writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: options.name, private: true }, null, 2) + '\n');
     const packages = ['@appling/cli', '@appling/ai', ...(options.stack && options.codegen !== false ? [STACKS[options.stack]] : [])];
     const manager = packageManager(dir);
-    const install = spawnSync(manager, [...(manager === 'npm' ? ['install', '--save-dev'] : ['add', '-D']), ...packages],
+    const root = checkout();
+    if (root && manager === 'bun') console.warn(`bun cannot link the packages of ${root}; installing them from the registry.`);
+    const linked = root && manager !== 'bun' ? root : undefined;
+    if (linked) console.log(`Linking ${packages.join(', ')} from ${linked}; build them there with pnpm build.`);
+    const install = spawnSync(manager, [...(manager === 'npm' ? ['install', '--save-dev'] : ['add', '-D']), ...packages.map(p => spec(p, manager, linked))],
         { cwd: dir, stdio: 'inherit', shell: process.platform === 'win32' });
     if (install.status !== 0) {
         console.error(`Installing ${packages.join(' ')} with ${manager} failed.`);
@@ -160,6 +165,22 @@ async function ask(dir: string, given: { name?: string; agents?: string[]; stack
 function stop(): undefined {
     cancel('Cancelled.');
     return undefined;
+}
+
+/** The checkout of the Appling repository when this CLI runs from it, such as a linked CLI; undefined for an installed one. */
+export function checkout(): string | undefined {
+    const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
+    return existsSync(join(root, 'pnpm-workspace.yaml')) && existsSync(join(root, 'packages/cli/package.json')) ? root : undefined;
+}
+
+/**
+ * What the package manager installs for a package: from a checkout, its folder there, linked (npm links a folder,
+ * pnpm and yarn take `link:`), so the project uses the code of the checkout; else its name, from the registry.
+ */
+export function spec(name: string, manager: string, root?: string): string {
+    const folder = root && join(root, 'packages', name.replace('@appling/', ''));
+    if (!folder || !existsSync(join(folder, 'package.json')) || JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')).name !== name) return name;
+    return manager === 'npm' ? folder : `link:${folder}`;
 }
 
 /** The project's lockfile decides, then the package manager that ran init (npx, pnpm dlx, yarn dlx, bunx), else npm. */
