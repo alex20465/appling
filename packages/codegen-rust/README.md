@@ -30,7 +30,7 @@ Requires Rust 1.94 or later and the Loco CLI 1.4 (`cargo install loco --version 
 | transitions | a test in the module's `tests` per transition an action runs: `valid_<entity>()` in a `from` state reaches the `to` state, a state the action does not leave fails with `Error::InvalidTransition`; with policies it passes an actor the simulator proves allowed. `#[ignore]`d as a registry task when the simulator cannot prove the preconditions, the guard or the actor |
 | entity policies | tests in the module's `tests` per policy on a whole entity that reads the actor only through `actor.is(...)`: `can_<op>_<entity>` on `valid_<entity>()` holds for an actor the simulator proves allowed and fails for one it proves denied. Other policies, and a case without such an actor, stay `#[ignore]`d as registry tasks |
 | preconditions | `#[ignore]`d tests in the module's `tests`; writing their bodies is a registry task |
-| `scenario` | a test `scenario_<name>`: the given rows through `new` with their own ids, the actor, one call of the action, and the `then` as asserts on the rows, the returned events or the error. It replaces the guessed tests of the action it calls and of that action's transitions. `#[ignore]`d as a registry task with the reason when Rust cannot run it as the simulator does, such as a call to a use case |
+| `scenario` | a test `scenario_<name>`: the given rows through `new` with their own ids, then per step the actor in effect, one call of the action, and the `then` as asserts on the rows, the returned events or the error. A scenario replaces the guessed tests of the actions its steps call and of their transitions; a story (no `when`) writes no test. `#[ignore]`d as a registry task with the reason when Rust cannot run it as the simulator does, such as a call to a use case |
 
 A `describe` text and the annotation of the level (`holds`, `does`, `handles`) become paragraphs of the `///` doc comment of the generated type or function; an annotation is also a registry task.
 
@@ -39,6 +39,7 @@ Around the domain it writes what Loco expects:
 | Model | Loco |
 |---|---|
 | `entity` | a migration in `migration/src/`, the SeaORM entity in `src/models/_entities/` and the model file `src/models/<module>_<entities>.rs` with `find_by_id`, `save` and `delete` on the domain record; enums as text, value types and lists as JSON, records as `<field>_id` foreign keys, lists of records as join tables |
+| `sensitive` field | a text column that holds only ciphertext, sealed with AES 256 GCM (`aes-gcm` crate) and keyed by the environment variable `FIELD_ENCRYPTION_KEY`; the app stops at boot without it |
 | `query` | a finder on its entity, `Order::open_orders(db, actor, inputs..., page)`, that filters, checks, sorts and pages in memory, when its filter and sorts translate |
 | `projection` | a struct with `From<&Entity>` |
 | `rest` interface | a controller under `/api` with one JSON handler per endpoint; fields a read policy narrows are left out for actors who may not read them; action errors answer 403, 409 or 422 |

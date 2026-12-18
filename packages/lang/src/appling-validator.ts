@@ -1,8 +1,8 @@
 import { AstUtils, WorkspaceCache, type AstNode, type ValidationAcceptor, type ValidationChecks } from 'langium';
 import {
-    isAction, isActor, isBinaryExpr, isBoolExpr, isEntity, isField, isExternal, isRole, isExternalOperation, isMemberExpr, isNameExpr, isEnum, isLayout, isMachine, isMigration, isModule, isValueType,
+    isAction, isActor, isBinaryExpr, isBoolExpr, isEntity, isExpr, isField, isExternal, isScenario, isRole, isExternalOperation, isMemberExpr, isNameExpr, isEnum, isLayout, isMachine, isMigration, isModule, isValueType,
     type ApplingAstType, type Endpoint, type External, type ExternalKey, type Interface, type Machine, type Migration, type MigrationStep, type Model,
-    type Area, type Expr, type Layout, type LayoutVariant, type NavItem, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type Module, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
+    type Area, type Expr, type Field, type Sort, type Layout, type LayoutVariant, type NavItem, type Policy, type Projection, type Query, type RenameStep, type Scenario, type UseCase, type Actor, type Module, type SetEffect, type CreateEffect, type DeleteEffect, type ForEffect, type UpdateEffect
 } from './generated/ast.js';
 import { scenarioTarget } from './appling-scenario.js';
 import { icons } from 'lucide';
@@ -24,6 +24,8 @@ export function registerValidationChecks(services: ApplingServices): void {
         UpdateEffect: validator.checkRecordPath,
         DeleteEffect: validator.checkRecordPath,
         Policy: validator.checkPolicyScope,
+        Field: validator.checkSensitive,
+        Sort: validator.checkSort,
         Projection: validator.checkProjectionFields,
         Endpoint: [validator.checkEndpointShape, validator.checkQueryEndpoint],
         Query: validator.checkQueryInputs,
@@ -117,6 +119,26 @@ class ApplingValidator {
         const typer = new ExpressionTyper(this.services);
         typer.checkModel(model);
         for (const { node, message, property } of typer.problems) accept('error', message, { node, property });
+        for (const [node, target] of typer.targets) {
+            if (isExpr(node) && isSensitive(target) && AstUtils.findRootNode(node) === model && !AstUtils.getContainerOfType(node, isScenario)) {
+                accept('error', unreadable(target), { node });
+            }
+        }
+    }
+
+    checkSort(sort: Sort, accept: ValidationAcceptor): void {
+        if (isSensitive(sort.field.ref)) accept('error', unreadable(sort.field.ref), { node: sort, property: 'field' });
+    }
+
+    checkSensitive(field: Field, accept: ValidationAcceptor): void {
+        if (!isSensitive(field)) return;
+        const entity = field.$container;
+        const text = (field.type.primitive === 'String' || field.type.primitive === 'Text') && !field.type.many;
+        if (!isEntity(entity) || !text || field.derived || field.modifiers.includes('unique') || field.modifiers.includes('state')) {
+            accept('error', '"sensitive" marks a stored String or Text field of an entity, without "unique" or "state".', { node: field, property: 'modifiers' });
+        } else if (!entity.policies.some(p => p.fields.some(f => f.ref === field) && (p.operations.length === 0 || p.operations.includes('read')))) {
+            accept('error', `Sensitive field ${field.name} needs "policy read fields ${field.name}".`, { node: field, property: 'name' });
+        }
     }
 
     checkMachine(machine: Machine, accept: ValidationAcceptor): void {
@@ -254,17 +276,20 @@ class ApplingValidator {
             if (names.has(fixture.name!)) accept('error', `"${fixture.name}" is already given in this scenario.`, { node: fixture, property: 'name' });
             names.add(fixture.name!);
         }
-        const persona = scenario.actor?.persona.ref;
-        if (isRole(persona)) {
-            const actors = this.services.shared.workspace.LangiumDocuments.all.flatMap(d => AstUtils.streamAst(d.parseResult.value)).filter(isActor);
-            if (!actors.some(a => a.roles.some(r => r.ref === persona))) {
-                accept('error', `No actor holds the role ${persona.name}: declare one with "roles ${persona.name}" or name an actor.`, { node: scenario.actor!, property: 'persona' });
-            }
+        if (!scenario.call) {
+            accept('warning', `Scenario ${scenario.name} is a story the model does not cover yet: add "when" and "then" once it does.`, { node: scenario, property: 'name' });
         }
-        const target = scenarioTarget(scenario);
-        if (target && !isAction(target) && target.$type !== 'UseCase') {
-            const message = `A scenario's when calls an action or a use case, not ${target.$type === 'Query' ? 'query' : 'external operation'} ${target.name}.`;
-            accept('error', message, { node: scenario.call, property: 'target' });
+        const actors = this.services.shared.workspace.LangiumDocuments.all.flatMap(d => AstUtils.streamAst(d.parseResult.value)).filter(isActor).toArray();
+        for (const step of [scenario, ...scenario.steps]) {
+            const persona = step.actor?.persona.ref;
+            if (isRole(persona) && !actors.some(a => a.roles.some(r => r.ref === persona))) {
+                accept('error', `No actor holds the role ${persona.name}: declare one with "roles ${persona.name}" or name an actor.`, { node: step.actor!, property: 'persona' });
+            }
+            const target = scenarioTarget(step);
+            if (target && !isAction(target) && target.$type !== 'UseCase') {
+                const message = `A scenario's when calls an action or a use case, not ${target.$type === 'Query' ? 'query' : 'external operation'} ${target.name}.`;
+                accept('error', message, { node: step.call!, property: 'target' });
+            }
         }
     }
 
@@ -453,6 +478,14 @@ class ApplingValidator {
 }
 
 /** Where a path ends up after the later migration steps, or undefined when one of them removes it. */
+function isSensitive(node: AstNode | undefined): node is Field {
+    return isField(node) && node.modifiers.includes('sensitive');
+}
+
+function unreadable(field: Field): string {
+    return `${field.name} is sensitive and stored encrypted: no expression or sort reads it.`;
+}
+
 function followSteps(path: string, steps: MigrationStep[]): string | undefined {
     for (const step of steps) {
         if (path !== step.target && !path.startsWith(`${step.target}.`)) continue;

@@ -142,6 +142,8 @@ function call(expr: ExprData, scope: RustScope): Rust | undefined {
         const parts = [...String(arg?.value ?? '').matchAll(/(\d+)(ms|d|h|m|s)/g)];
         return parts.length ? { code: parts.map(([, amount, unit]) => `chrono::TimeDelta::${UNITS[unit]}(${amount})`).join(' + '), kind: 'duration' } : undefined;
     }
+    // A File field holds the file name as a String.
+    if (expr.name === 'file') return arg?.$type === 'StringExpr' ? { code: JSON.stringify(arg.value), kind: 'string' } : undefined;
     const subject = arg && translate(arg, scope);
     if (!subject) return undefined;
     if (expr.name === 'has') return subject.option ? { code: `${subject.code}.is_some()`, kind: 'bool' } : undefined;

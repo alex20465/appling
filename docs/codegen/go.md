@@ -29,6 +29,7 @@ The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-
 |---|---|
 | `enum` | a `string` type with one constant per value, such as `OrderStatusDraft` |
 | `value`, `event` | a struct with JSON tags |
+| `sensitive` field | a registry task left to the code: the target writes no storage, so the store your project adds encrypts the field |
 | `entity` | a struct with an `ID int64`, `New<Entity>()` setting the defaults, one method per derived field, and `Validate() error` checking the invariants |
 | field types | `string`, `int64`, `bool`, `decimal.Decimal`, `time.Time`, `time.Duration`; enums and value types by name, entities as `*Entity`, lists as slices, optional fields as pointers |
 | `action` | a function `<Action>(entity, inputs...) ([]any, error)`: preconditions return the declared errors, the state transition returns an error wrapping `ErrInvalidTransition` when the state does not allow it, effects change the record, and emitted events are returned. Once the model has a policy, it takes the actor first and returns an error wrapping `access.ErrForbidden` unless the actor is `access.System()` or `Can<Action>` holds |
@@ -152,6 +153,8 @@ Each [scenario](../language/scenarios.md) becomes a test `TestScenario<Name>` in
 | `then fails E` | `errors.Is(err, Err<E>)`; `fails` alone asserts an error that is not `access.ErrForbidden` |
 | `then refused` | `errors.Is(err, access.ErrForbidden)` |
 
+A scenario of several steps becomes one test that creates the rows once and then runs the steps in order: a step with `as` assigns a new `access.New<Actor>()` to `actor`, a step without keeps the actor before it, and the messages of each step start with `Step <N>: `. A story, a scenario without `when`, becomes no test.
+
 This is the test of `ClerkCancelsDraft` in the [example](../../examples/sales.appling):
 
 ```go
@@ -179,7 +182,7 @@ func TestScenarioClerkCancelsDraft(t *testing.T) {
 
 The scenario tests replace the guessed tests of what they cover: an action a scenario calls (directly or through an endpoint) gets no skipped precondition test, and its transitions get no transition test, so their registry entries carry no test task.
 
-A scenario stays a skipped test with a registry task on its entry when the simulator does not pass it, when it calls a use case (the extension generates none), when the action leaves a registry task (a precondition, guard or effect without Go translation), when a policy the actor goes through or a role condition has no Go translation, when a default of a given row's entity is not set by `New<Entity>()`, or when a value, an expectation or an event field has no Go translation (lists and value types do not compare with `==`).
+A scenario stays a skipped test with a registry task on its entry when the simulator does not pass it, when a step calls a use case (the extension generates none), when an action it calls leaves a registry task (a precondition, guard or effect without Go translation), when a policy the actor goes through or a role condition has no Go translation, when a default of a given row's entity is not set by `New<Entity>()`, or when a value, an expectation or an event field has no Go translation (lists and value types do not compare with `==`).
 
 ## Descriptions
 

@@ -186,6 +186,10 @@ function call(expr: ExprData, scope: GoScope): Go | undefined {
         return subject && { code: `int64(len(${value(subject)}))`, kind: 'int' };
     }
     if (expr.name === 'sum' && arg) return sum(arg, kindOf(expr.type), scope);
+    if (expr.name === 'file') {
+        const name = arg && translate(arg, scope);
+        return name && { code: value(name), kind: 'string' };
+    }
     return undefined;
 }
 

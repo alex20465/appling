@@ -17,9 +17,28 @@ const IMPROPERLY_CONFIGURED = 'from django.core.exceptions import ImproperlyConf
  */
 export function externalKeySteps(key: GraphNode, context: MapContext): Step[] {
     const name = envName(key);
-    const secret = key.data.kind === 'secret';
+    const describe = key.data.describe ? String(key.data.describe).replace(/\s+/g, ' ').trim() : '';
     return [
-        template('config/settings.py', existing => {
+        settingStep(name, key.data.kind === 'secret', (key.data.type as TypeData).primitive ?? '', context),
+        envExample({ kind: key.data.kind, external: lastOf(key.qn.slice(0, key.qn.lastIndexOf('.'))), describe, name }, context)
+    ];
+}
+
+/**
+ * The setting of django-fernet-encrypted-fields the sensitive fields are encrypted with (together with
+ * `SECRET_KEY`): a secret like those of the vendors.
+ */
+export const FIELD_KEY = 'SALT_KEY';
+
+export function fieldKeySteps(context: MapContext): Step[] {
+    return [
+        settingStep(FIELD_KEY, true, 'String', context),
+        envExample({ kind: 'secret', external: 'the sensitive fields', describe: 'a long random value they are encrypted with, together with SECRET_KEY; losing either loses their data', name: FIELD_KEY }, context)
+    ];
+}
+
+function settingStep(name: string, secret: boolean, primitive: string, context: MapContext): Step {
+    return template('config/settings.py', existing => {
             let text = existing!;
             if (text.includes(`\n${name} = `)) return text;
             if (!/^import os$/m.test(text)) text = /^from pathlib import Path$/m.test(text) ? text.replace(/^from pathlib import Path$/m, 'import os\nfrom pathlib import Path') : `import os\n${text}`;
@@ -28,19 +47,17 @@ export function externalKeySteps(key: GraphNode, context: MapContext): Step[] {
                 if (!text.includes(IMPROPERLY_CONFIGURED)) text = `${IMPROPERLY_CONFIGURED}\n${text}`;
                 text = `${text.trimEnd()}\n\n\n${context.render('vendors/required-env.py.njk', {})}\n`;
             }
-            const line = context.render('vendors/setting.py.njk', { name, secret, primitive: (key.data.type as TypeData).primitive ?? '' });
+            const line = context.render('vendors/setting.py.njk', { name, secret, primitive });
             return `${text.trimEnd()}\n\n${line}\n`;
-        }),
-        envExample(key, name, context)
-    ];
+        });
 }
 
-function envExample(key: GraphNode, name: string, context: MapContext): Step {
+function envExample(entry_: { kind: unknown, external: string, describe: string, name: string }, context: MapContext): Step {
+    const { name } = entry_;
     return template('.env.example', existing => {
         if (existing?.split('\n').includes(`${name}=`)) return existing;
         const head = existing ?? context.render('vendors/env-example.njk', {});
-        const describe = key.data.describe ? String(key.data.describe).replace(/\s+/g, ' ').trim() : '';
-        const entry = context.render('vendors/env-entry.njk', { kind: key.data.kind, external: lastOf(key.qn.slice(0, key.qn.lastIndexOf('.'))), describe, name });
+        const entry = context.render('vendors/env-entry.njk', entry_);
         return `${head.trimEnd()}\n\n${entry}\n`;
     });
 }
@@ -51,8 +68,17 @@ function envExample(key: GraphNode, name: string, context: MapContext): Step {
  */
 export function secretPlaceholders(context: MapContext): { env?: Record<string, string> } {
     const secrets = context.graph.nodes.filter(n => n.kind === 'ExternalKey' && n.data.kind === 'secret');
-    if (!secrets.length) return {};
-    return { env: Object.fromEntries(secrets.map(key => [envName(key), (key.data.type as TypeData).primitive === 'Int' ? '0' : 'placeholder'])) };
+    const fieldKey = hasSensitive(context) ? [[FIELD_KEY, 'placeholder']] : [];
+    if (!secrets.length && !fieldKey.length) return {};
+    return { env: Object.fromEntries([...secrets.map(key => [envName(key), (key.data.type as TypeData).primitive === 'Int' ? '0' : 'placeholder']), ...fieldKey]) };
+}
+
+export function isSensitive(field: GraphNode): boolean {
+    return ((field.data.modifiers ?? []) as string[]).includes('sensitive');
+}
+
+export function hasSensitive(context: MapContext): boolean {
+    return context.graph.nodes.some(n => n.kind === 'Field' && isSensitive(n));
 }
 
 /** The vendor side of an interface: the webhook endpoints to register, the tokens to issue for `auth ... from`. */

@@ -85,6 +85,9 @@ A loop variable is visible inside its loop and an `as` name after its `create` o
 | Rule | Message |
 |---|---|
 | Operations and `fields` appear only on entity policies | `Operations and fields narrow entity policies only.` |
+| Where `sensitive` goes | `"sensitive" marks a stored String or Text field of an entity, without "unique" or "state".` |
+| Its read policy | `Sensitive field <field> needs "policy read fields <field>".` |
+| Nothing reads it | `<field> is sensitive and stored encrypted: no expression or sort reads it.` |
 | Every `\|\|` branch of a policy grants by role (warning) | `A policy grants by role: every "\|\|" branch needs actor.is(Role), or write { false }.` |
 | A use case names who starts it | `Use case "<name>" must name who starts it: by <actor>.` |
 | At most one `system` actor | `The application acts on its own as one system actor; "<name>" is already declared.` |
@@ -157,6 +160,8 @@ See [migrations](migrations.md#the-replay-rule) for how steps are replayed.
 
 ## Scenarios
 
+The rules on `as`, `when` and `fails` hold for every step of a journey.
+
 | Rule | Message |
 |---|---|
 | A name is given once per scenario | `"<name>" is already given in this scenario.` |
@@ -165,6 +170,7 @@ See [migrations](migrations.md#the-replay-rule) for how steps are replayed.
 | An actor field exists on the actor or its entity | `Actor <Actor> has no field "<field>".` |
 | `when` calls an action or a use case | `A scenario's when calls an action or a use case, not query <Query>.` (or `external operation <Op>`) |
 | `fails <Error>` names an error of the action, or of what the use case calls | `Could not resolve reference to ErrorDecl named '<name>'.` |
+| A scenario has `when` (warning: a story not modeled yet) | `Scenario <Name> is a story the model does not cover yet: add "when" and "then" once it does.` |
 | A scenario's `then` holds when the simulator runs it (`appling check` only, once nothing else fails) | `Scenario <Name> fails: <reason>.`, see [scenarios](scenarios.md#how-check-runs-scenarios) |
 
 

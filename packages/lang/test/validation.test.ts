@@ -320,6 +320,19 @@ test('a scenario fails with an error of what it calls', async () => {
     expect(await check(`module m { ${SCENARIO} scenario S { given { a = create Order { } } when Note(a, "x") then fails Blank } }`)).toEqual([]);
 });
 
+test('every step of a journey is checked as the first one', async () => {
+    const result = await check(`module m { ${SCENARIO} scenario S { given { a = create Order { } } when Close(a) then { a.status == done } as Clerk when Open() then fails Blank } }`);
+    expect(result).toContain('No actor holds the role Clerk: declare one with "roles Clerk" or name an actor.');
+    expect(result).toContain("A scenario's when calls an action or a use case, not query Open.");
+    expect(result).toContain("Could not resolve reference to ErrorDecl named 'Blank'.");
+    expect(await check(`module m { ${SCENARIO} scenario S { given { a = create Order { } } when Close(a) then { a.status == done } when Note(a, "x") then fails Blank } }`)).toEqual([]);
+});
+
+test('a scenario without when is a story the model does not cover yet', async () => {
+    expect(await warningsOf(`module m { ${SCENARIO} actor human Staff roles Clerk scenario Wish describe "As a clerk, I want to reopen an order." { as Clerk } }`))
+        .toContain('Scenario Wish is a story the model does not cover yet: add "when" and "then" once it does.');
+});
+
 test('a use case names who starts it', async () => {
     expect(await check('module m { usecase U { } }')).toContain('Use case "U" must name who starts it: by <actor>.');
     expect(await check('module m { role Clerk actor human A actor thirdparty Bank usecase U by A, Bank, Clerk { step "count the stock" } }')).toEqual([]);
@@ -454,4 +467,40 @@ test('an area of icons needs an icon on every item, and an icon is one of Lucide
     expect(await check(`module m { ${PAGES} navigation Rail { "Orders" icon "pakage" -> Orders } }`))
         .toContain('No Lucide icon "pakage". Names are those of lucide.dev, in lower case with hyphens.');
     expect(await check(`module m { ${PAGES} navigation Rail { "Orders" icon "shopping-cart" -> Orders } layout A { area menu as navigation icons { navigation Rail } ${M} } }`)).toEqual([]);
+});
+
+const PATIENT = (body: string, rest = '') => `module m {
+  role Doctor
+  entity Patient {
+    name: String
+    ${body}
+    policy read { actor.is(Doctor) }
+  }
+  ${rest}
+}`;
+
+test('a sensitive field is a stored String or Text field of an entity', async () => {
+    const message = '"sensitive" marks a stored String or Text field of an entity, without "unique" or "state".';
+    expect(await check(PATIENT('ssn: String sensitive policy read fields ssn { actor.is(Doctor) }'))).toEqual([]);
+    expect(await check(PATIENT('ssn: String unique sensitive policy read fields ssn { actor.is(Doctor) }'))).toContain(message);
+    expect(await check(PATIENT('age: Int sensitive policy read fields age { actor.is(Doctor) }'))).toContain(message);
+    expect(await check(PATIENT('tag: String sensitive = name policy read fields tag { actor.is(Doctor) }'))).toContain(message);
+    expect(await check('module m { event Seen { ssn: String sensitive } }')).toContain(message);
+});
+
+test('a sensitive field needs a read policy of its own', async () => {
+    const message = 'Sensitive field ssn needs "policy read fields ssn".';
+    expect(await check(PATIENT('ssn: String sensitive'))).toContain(message);
+    expect(await check(PATIENT('ssn: String sensitive policy update fields ssn { actor.is(Doctor) }'))).toContain(message);
+    expect(await check(PATIENT('ssn: String sensitive policy fields ssn { actor.is(Doctor) }'))).toEqual([]);
+});
+
+test('no expression or sort reads a sensitive field', async () => {
+    const field = 'ssn: String sensitive policy read fields ssn { actor.is(Doctor) }';
+    const message = 'ssn is sensitive and stored encrypted: no expression or sort reads it.';
+    expect(await check(PATIENT(field, 'query BySsn from Patient { where { ssn == "1" } policy { actor.is(Doctor) } }'))).toContain(message);
+    expect(await check(PATIENT(field, 'query Sorted from Patient { sort ssn policy { actor.is(Doctor) } }'))).toContain(message);
+    expect(await check(PATIENT(`${field} invariant "set" { ssn != "" }`))).toContain(message);
+    expect(await check(PATIENT(field, 'projection Card from Patient { masked = ssn }'))).toContain(message);
+    expect(await check(PATIENT(field, 'projection Card from Patient { name ssn } action Enter on Patient { input { value: String } effect { set ssn = value } policy { actor.is(Doctor) } }'))).toEqual([]);
 });

@@ -51,6 +51,7 @@ module shop core {
     address: Address
     lines: Line[] owned
     note: Text? internal
+    vat_id: String? sensitive
     created_at: DateTime default now
     placed_at: DateTime?
     discount: Int default 0
@@ -64,7 +65,7 @@ module shop core {
     policy { actor.is(party.Staff) }
     policy read { actor.is(Buyer) && buyer.company == actor.company }
     policy create, update, delete { actor.is(Manager) }
-    policy read fields total, discount { actor.is(Manager) || (actor.is(Buyer) && status in [placed, paid]) }
+    policy read fields total, discount, vat_id { actor.is(Manager) || (actor.is(Buyer) && status in [placed, paid]) }
   }
 
   entity Line {
@@ -370,6 +371,23 @@ module shop core {
     as Shopper { nickname = "ada", company = acme }
     when Cancel(order, "changed")
     then refused
+  }
+
+  scenario SellTwice {
+    given {
+      pen = create Product { sku = "pen", title = "Pen", price = 2, weight = 0.1, stock = 1, manual = file("pen.pdf"), tags = [] }
+    }
+    when Sell(pen)
+    then {
+      pen.stock == 0
+      pen.manual == file("pen.pdf")
+    }
+    when Sell(pen)
+    then fails
+  }
+
+  scenario OrderAgain describe "As a shopper, I want to order my last order again." {
+    as Shopper
   }
 
   migration v2 {

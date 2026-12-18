@@ -73,6 +73,24 @@ interface AssignmentData { name: string, value: ExprData }
 interface CallData { target: string, args?: ExprData[] }
 interface StepData { $type: string, call?: CallData, handlers?: { error: string, call: CallData }[] }
 
+/** One `when ... then ...` of a scenario inside `GraphNode.data`: the scenario's own first one, or one of its `steps`. */
+export interface ScenarioStepData {
+    actor?: { persona: string, assignments?: AssignmentData[] };
+    call?: CallData;
+    fails?: boolean;
+    error?: string;
+    refused?: boolean;
+    checks?: { $type: string, condition?: ExprData, event?: string, assignments?: AssignmentData[] }[];
+}
+
+/** The steps of a scenario in order, each with its data and its display properties; none for a story not modeled yet. */
+export function scenarioSteps(node: GraphNode): { data: ScenarioStepData, props: { [key: string]: unknown } }[] {
+    if (!node.data.call) return [];
+    const data = (node.data.steps ?? []) as ScenarioStepData[];
+    const props = (node.props.steps ?? []) as { [key: string]: unknown }[];
+    return [{ data: node.data as ScenarioStepData, props: node.props }, ...data.map((step, i) => ({ data: step, props: props[i] ?? {} }))];
+}
+
 /** The run of an action or use case inside a scenario: the errors by qualified name and what stayed unknown. */
 interface Performed {
     outcome: 'done' | 'refused' | 'error';
@@ -212,10 +230,11 @@ export class Simulator {
     }
 
     /**
-     * Runs a scenario: creates its given rows (defaults, then the values it gives), runs its `when` call as its
-     * actor, and checks its `then`. A row breaking an invariant, a call that ends otherwise than expected, and a
-     * check that is false or depends on data the scenario does not give each make it fail. Policies are checked
-     * only for a call with an actor and when the model has policies, as the generated code does.
+     * Runs a scenario: creates its given rows (defaults, then the values it gives), runs each `when` call in order on
+     * those rows as the actor in effect, and checks the `then` after it. A row breaking an invariant, a call that ends
+     * otherwise than expected, and a check that is false or depends on data the scenario does not give each make it
+     * fail, named by its step when there are several. Policies are checked only for a call with an actor and when the
+     * model has policies, as the generated code does. A scenario without `when` passes: it is a story not modeled yet.
      */
     scenario(qn: string): ScenarioResult {
         const node = this.node(qn);
@@ -234,45 +253,57 @@ export class Simulator {
                 rows[fixture.name] = record;
             }
         });
-        const persona = data.actor as { persona: string, assignments?: AssignmentData[] } | undefined;
-        const actor = persona && this.persona(persona, vars);
-        const call = data.call as CallData;
-        const target = call.target;
-        const args = (call.args ?? []).map(a => this.evaluate(a, { actor, vars }));
-        const done = this.perform(target, args, actor, this.graph.nodes.some(n => n.kind === 'Policy'));
+        const steps = scenarioSteps(node);
+        const guarded = this.graph.nodes.some(n => n.kind === 'Policy');
+        const events: Performed['events'] = [];
+        let actor: Actor | undefined;
+        let done: Performed | undefined;
+        steps.forEach(({ data: step, props }, i) => {
+            if (step.actor) actor = this.persona(step.actor, vars);
+            done = this.step(step, props, actor, vars, guarded, steps.length > 1 ? `Step ${i + 1}: ` : '', failures);
+            events.push(...done.events);
+        });
+        return { scenario: qn, passed: failures.length === 0, failures, outcome: done?.outcome ?? 'done', errors: done?.errors ?? [], reasons: done?.reasons ?? [], events, rows };
+    }
+
+    /** Runs one `when` of a scenario and checks its `then`, adding each failure with the prefix that names the step. */
+    private step(step: ScenarioStepData, props: { [key: string]: unknown }, actor: Actor | undefined, vars: Map<string, Value>, guarded: boolean, prefix: string, failures: string[]): Performed {
+        const fail = (text: string) => failures.push(prefix + text);
+        const target = step.call!.target;
+        const args = (step.call!.args ?? []).map(a => this.evaluate(a, { actor, vars }));
+        const done = this.perform(target, args, actor, guarded);
         const name = last(target);
         const why = done.reasons.join('; ');
-        if (data.refused) {
-            if (done.outcome !== 'refused') failures.push(done.allowed === 'depends' ? `Whether the actor may call ${name} depends on data the scenario does not give.` : `${name} was not refused.`);
-        } else if (data.fails) {
-            const error = data.error as string | undefined;
-            if (done.outcome === 'refused') failures.push(`${name} was refused: no policy allows the actor.`);
-            else if (done.outcome === 'done') failures.push(done.undecided.length ? `${name} did not fail; ${done.undecided.join(', ')} depends on data the scenario does not give.` : `${name} did not fail.`);
-            else if (error && !done.errors.includes(error)) failures.push(`${name} failed with ${why}, not ${last(error)}.`);
+        if (step.refused) {
+            if (done.outcome !== 'refused') fail(done.allowed === 'depends' ? `Whether the actor may call ${name} depends on data the scenario does not give.` : `${name} was not refused.`);
+        } else if (step.fails) {
+            if (done.outcome === 'refused') fail(`${name} was refused: no policy allows the actor.`);
+            else if (done.outcome === 'done') fail(done.undecided.length ? `${name} did not fail; ${done.undecided.join(', ')} depends on data the scenario does not give.` : `${name} did not fail.`);
+            else if (step.error && !done.errors.includes(step.error)) fail(`${name} failed with ${why}, not ${last(step.error)}.`);
         } else if (done.outcome === 'refused') {
-            failures.push(`${name} was refused: no policy allows the actor.`);
+            fail(`${name} was refused: no policy allows the actor.`);
         } else if (done.outcome === 'error') {
-            failures.push(`${name} failed: ${why}.`);
+            fail(`${name} failed: ${why}.`);
         } else {
-            if (done.allowed === 'depends') failures.push(`Whether the actor may call ${name} depends on data the scenario does not give.`);
-            for (const undecided of done.undecided) failures.push(`${name}: ${undecided} depends on data the scenario does not give.`);
-            for (const label of done.violated) failures.push(`${name} breaks the invariant "${label}".`);
-            const shown = (node.props.checks ?? []) as string[];
-            ((data.checks ?? []) as { $type: string, condition?: ExprData, event?: string, assignments?: AssignmentData[] }[]).forEach((check, i) => {
+            if (done.allowed === 'depends') fail(`Whether the actor may call ${name} depends on data the scenario does not give.`);
+            for (const undecided of done.undecided) fail(`${name}: ${undecided} depends on data the scenario does not give.`);
+            for (const label of done.violated) fail(`${name} breaks the invariant "${label}".`);
+            const shown = (props.checks ?? []) as string[];
+            (step.checks ?? []).forEach((check, i) => {
                 if (check.$type === 'Expectation') {
                     const value = this.evaluate(check.condition!, { actor, vars });
-                    if (value === UNKNOWN) failures.push(`${shown[i]} depends on data the scenario does not give.`);
-                    else if (value !== true) failures.push(`${shown[i]} is false.`);
+                    if (value === UNKNOWN) fail(`${shown[i]} depends on data the scenario does not give.`);
+                    else if (value !== true) fail(`${shown[i]} is false.`);
                     return;
                 }
                 const expected = (check.assignments ?? []).map(a => [a.name, this.evaluate(a.value, { actor, vars })] as const);
                 const emitted = done.events.filter(e => e.event === check.event);
                 if (!emitted.some(e => expected.every(([field, value]) => equal(e.fields[field] ?? UNKNOWN, value)))) {
-                    failures.push(emitted.length ? `${last(check.event!)} was emitted, but not with ${expected.map(([f]) => f).join(', ')} as given.` : `${last(check.event!)} was not emitted.`);
+                    fail(emitted.length ? `${last(check.event!)} was emitted, but not with ${expected.map(([f]) => f).join(', ')} as given.` : `${last(check.event!)} was not emitted.`);
                 }
             });
         }
-        return { scenario: qn, passed: failures.length === 0, failures, outcome: done.outcome, errors: done.errors, reasons: done.reasons, events: done.events, rows };
+        return done;
     }
 
     /** A given row: the defaults of its entity, empty lists, null for optional fields, then the values the scenario gives. */
@@ -601,6 +632,7 @@ export class Simulator {
             return parts.reduce((total, [, amount, unit]) => total + Number(amount) * MS[unit], 0);
         }
         const value = arg ? this.evaluate(arg, scope) : UNKNOWN;
+        if (expr.name === 'file') return value;
         if (expr.name === 'has') return value === UNKNOWN ? UNKNOWN : value !== null && value !== undefined;
         if (value === UNKNOWN) return UNKNOWN;
         const list = Array.isArray(value) ? value.map(v => comparable(v) as number) : [];
@@ -735,7 +767,7 @@ export function scenarioCall(scenario: GraphNode): { target: string, args: ExprD
  * actions trigger. Generated tests replace guessed ones for these.
  */
 export function coveredByScenarios(graph: Graph): Set<string> {
-    const covered = new Set(graph.nodes.filter(n => n.kind === 'Scenario').map(n => scenarioCall(n).target));
+    const covered = new Set(graph.nodes.filter(n => n.kind === 'Scenario').flatMap(n => scenarioSteps(n).map(step => step.data.call!.target)));
     for (const transition of graph.nodes.filter(n => n.kind === 'Transition' && covered.has(n.data.action as string))) covered.add(transition.qn);
     return covered;
 }

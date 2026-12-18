@@ -1,4 +1,5 @@
-{# The body of a scenario's test: its given rows, its actor as a user in the actor's group, the call, then the outcome: refused, failed, or the checks with the given rows reloaded and the emitted events recorded. #}
+{# The body of one step of a scenario's test: its given rows (the first step only), its actor as a user in the actor's group,
+   the rows a later step's call reads reloaded, the call, then the outcome: refused, failed, or the checks with the given rows reloaded and the emitted events recorded. #}
 {% block given %}
 {% for row in rows %}
 {{ row.variable + " = " if row.variable }}{{ row.model }}.objects.create({{ row.values | join(", ") }})
@@ -12,6 +13,9 @@ actor = get_user_model().objects.create({{ actor.values | join(", ") }})
 {% endif %}
 actor.groups.add(Group.objects.get_or_create(name={{ actor.group | dump }})[0])
 {% endif %}
+{% for name in refresh %}
+{{ name }}.refresh_from_db()
+{% endfor %}
 {% endblock %}
 {% block then %}
 {% if outcome == "refused" %}

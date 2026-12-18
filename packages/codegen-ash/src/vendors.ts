@@ -1,7 +1,7 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { GraphNode, TypeData } from '@appling/model';
 import { lastOf } from './elixir.js';
-import { app, children, leftToCode, moduleName, snake } from './naming.js';
+import { app, children, leftToCode, moduleName, pascal, snake } from './naming.js';
 
 /** The environment variable of an external's key: `<EXTERNAL>_<KEY>` in SCREAMING_SNAKE (`CLERK_SECRET_KEY`). */
 export function envName(key: GraphNode): string {
@@ -21,6 +21,39 @@ export function externalKeySteps(key: GraphNode, context: MapContext): Step[] {
     const name = envName(key);
     const type = (key.data.type as TypeData).primitive;
     const line = context.render('config/runtime-key.exs.njk', { app: app(context), module: `${moduleName(key.module, context)}.${externalOf(key)}`, key: lastOf(key.qn), env: name, type, secret: key.data.kind === 'secret' });
+    return envSteps(name, line, { kind: key.data.kind, external: externalOf(key), describe: key.data.describe ? String(key.data.describe).replace(/\s+/g, ' ').trim() : '' }, context);
+}
+
+/** The key the sensitive fields are encrypted with: a secret like those of the vendors. */
+export const FIELD_KEY = 'FIELD_ENCRYPTION_KEY';
+
+export function isSensitive(field: GraphNode): boolean {
+    return ((field.data.modifiers ?? []) as string[]).includes('sensitive');
+}
+
+export function hasSensitive(context: MapContext): boolean {
+    return context.graph.nodes.some(n => n.kind === 'Field' && isSensitive(n));
+}
+
+/** The module that hands the keys of the sensitive fields to Ash's `:encrypted` type, `<App>.Keys`. */
+export function keysModule(context: MapContext): string {
+    return `${pascal(app(context))}.Keys`;
+}
+
+/**
+ * What the sensitive fields need: the keys module of Ash's `:encrypted` type and the key, read from the
+ * environment in `config/runtime.exs`, so the app stops at startup without it. Empty for a model without sensitive fields.
+ */
+export function encryptionSetup(context: MapContext): Step[] {
+    if (!hasSensitive(context)) return [];
+    const data = { app: app(context), module: keysModule(context), env: FIELD_KEY };
+    return [
+        { kind: 'template', file: `lib/${app(context)}/keys.ex`, write: () => `${context.render('resources/keys.ex.njk', data)}\n` },
+        ...envSteps(FIELD_KEY, context.render('config/runtime-field-key.exs.njk', data), { kind: 'secret', external: 'the sensitive fields', describe: '32 random bytes as Base64 (openssl rand -base64 32); losing it loses their data' }, context)
+    ];
+}
+
+function envSteps(name: string, line: string, entry: { kind: unknown, external: string, describe: string }, context: MapContext): Step[] {
     return [
         {
             kind: 'template', phase: 2, file: 'config/runtime.exs', write: existing => {
@@ -32,7 +65,7 @@ export function externalKeySteps(key: GraphNode, context: MapContext): Step[] {
             kind: 'template', phase: 2, file: '.env.example', write: existing => {
                 if (existing?.split('\n').includes(`${name}=`)) return existing;
                 const head = existing ?? context.render('config/env.example.njk', {});
-                const about = context.render('config/env-key.njk', { kind: key.data.kind, external: externalOf(key), describe: key.data.describe ? String(key.data.describe).replace(/\s+/g, ' ').trim() : '', env: name });
+                const about = context.render('config/env-key.njk', { ...entry, env: name });
                 return `${head.trimEnd()}\n\n${about}\n`;
             }
         }
@@ -45,8 +78,9 @@ export function externalKeySteps(key: GraphNode, context: MapContext): Step[] {
  */
 export function secretPlaceholders(context: MapContext): { env?: Record<string, string> } {
     const secrets = context.graph.nodes.filter(n => n.kind === 'ExternalKey' && n.data.kind === 'secret');
-    if (!secrets.length) return {};
-    return { env: Object.fromEntries(secrets.map(key => [envName(key), (key.data.type as TypeData).primitive === 'Int' ? '0' : 'placeholder'])) };
+    const fieldKey = hasSensitive(context) ? [[FIELD_KEY, Buffer.alloc(32).toString('base64')]] : [];
+    if (!secrets.length && !fieldKey.length) return {};
+    return { env: Object.fromEntries([...secrets.map(key => [envName(key), (key.data.type as TypeData).primitive === 'Int' ? '0' : 'placeholder']), ...fieldKey]) };
 }
 
 /** The vendor side of an interface: the webhook endpoints to register, the tokens to issue for `auth ... from`. */

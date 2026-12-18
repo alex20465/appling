@@ -104,8 +104,9 @@ for (const model of models.length ? models : Object.keys(MODELS)) {
     let ok = run([process.execPath, CLI, 'generate'], workspace);
     const keys = ok ? envKeys(join(workspace, name, '.env.example')) : [];
     const secrets = keys.filter(k => k.secret).map(k => k.name);
-    // Every key gets a placeholder, the way a developer fills .env from .env.example ('0' parses as Int and Bool too).
-    const env = { ...config.env, ...Object.fromEntries(keys.map(k => [k.name, '0'])) };
+    // Every key gets a placeholder, the way a developer fills .env from .env.example ('0' parses as Int and Bool too);
+    // the key of the sensitive fields is 32 bytes as Base64.
+    const env = { ...config.env, ...Object.fromEntries(keys.map(k => [k.name, k.name === 'FIELD_ENCRYPTION_KEY' ? Buffer.alloc(32).toString('base64') : '0'])) };
     for (const check of config.checks) {
         if (!ok) break;
         group(`${target}: ${model}: ${check.join(' ')}`);

@@ -3,7 +3,17 @@
 
 use std::{future::Future, pin::Pin};
 
+{% if sensitive %}
+use aes_gcm::{
+    aead::{Aead, AeadCore, KeyInit, OsRng},
+    Aes256Gcm, Nonce,
+};
+use base64::{engine::general_purpose::STANDARD, Engine};
+{% endif %}
 use sea_orm::DbErr;
+{% if sensitive %}
+use sha2::{Digest, Sha256};
+{% endif %}
 
 /// A boxed load, so records that reference each other can load each other.
 pub type Loading<'a, T> = Pin<Box<dyn Future<Output = Result<T, DbErr>> + Send + 'a>>;
@@ -30,3 +40,60 @@ pub fn found<T>(result: Result<T, DbErr>) -> loco_rs::Result<T> {
         other => Ok(other?),
     }
 }
+{% if sensitive %}
+
+/// The key the sensitive fields are encrypted with, from the environment variable FIELD_ENCRYPTION_KEY.
+pub fn field_key() -> Result<String, DbErr> {
+    std::env::var("FIELD_ENCRYPTION_KEY")
+        .map_err(|_| DbErr::Custom("Set the environment variable FIELD_ENCRYPTION_KEY (see .env.example)".to_string()))
+}
+
+/// The column value of a sensitive field: encrypted, so the database never holds the text.
+pub fn encrypt(text: &str) -> Result<String, DbErr> {
+    seal(&field_key()?, text)
+}
+
+/// The text a column of a sensitive field holds.
+pub fn decrypt(stored: &str) -> Result<String, DbErr> {
+    open(&field_key()?, stored)
+}
+
+fn cipher(key: &str) -> Result<Aes256Gcm, DbErr> {
+    Aes256Gcm::new_from_slice(&Sha256::digest(key.as_bytes())).map_err(failed)
+}
+
+fn failed(error: impl std::fmt::Display) -> DbErr {
+    DbErr::Custom(format!("sensitive field: {error}"))
+}
+
+/// AES 256 GCM with a fresh nonce per value: the nonce and the ciphertext as base64.
+fn seal(key: &str, text: &str) -> Result<String, DbErr> {
+    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    let sealed = cipher(key)?.encrypt(&nonce, text.as_bytes()).map_err(failed)?;
+    Ok(STANDARD.encode([nonce.as_slice(), sealed.as_slice()].concat()))
+}
+
+fn open(key: &str, stored: &str) -> Result<String, DbErr> {
+    let bytes = STANDARD.decode(stored).map_err(failed)?;
+    if bytes.len() < 12 {
+        return Err(failed("the stored value is no ciphertext"));
+    }
+    let (nonce, sealed) = bytes.split_at(12);
+    let text = cipher(key)?.decrypt(Nonce::from_slice(nonce), sealed).map_err(failed)?;
+    String::from_utf8(text).map_err(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{open, seal};
+
+    #[test]
+    fn a_sensitive_value_is_stored_encrypted() {
+        let stored = seal("key", "plain text").unwrap();
+        assert!(!stored.contains("plain text"));
+        assert_ne!(stored, seal("key", "plain text").unwrap());
+        assert_eq!(open("key", &stored).unwrap(), "plain text");
+        assert!(open("another key", &stored).is_err());
+    }
+}
+{% endif %}

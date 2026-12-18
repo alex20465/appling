@@ -9,12 +9,13 @@ import { actionSteps, errorSteps, eventSteps, jobSteps, machineSteps, transition
 import { hasKind, task } from './files.js';
 import { scenarioSteps } from './scenario-tests.js';
 import { actorSteps, entityPolicySteps, policySteps, roleSteps, tenantSteps } from './access.js';
-import { externalKeySteps, secretPlaceholders } from './vendors.js';
+import { externalKeySteps, fieldKeySteps, hasSensitive, secretPlaceholders } from './vendors.js';
 import { entitySteps, enumSteps, fieldSteps, installApp, invariantSteps, moduleSteps, valueSteps } from './models.js';
 
 const DJANGO = 'django~=6.1.0';
 const REST_FRAMEWORK = 'djangorestframework~=3.16';
 const RULES = 'rules~=3.5';
+const ENCRYPTED_FIELDS = 'django-fernet-encrypted-fields~=0.4.0';
 
 const extension: CodegenExtension = {
     name: '@appling/codegen-django',
@@ -66,7 +67,7 @@ const extension: CodegenExtension = {
             case 'Role': return roleSteps(node, context);
             case 'Actor': return actorSteps(node, context);
             case 'Tenant': return tenantSteps(node, context);
-            case 'Scenario': return scenarioSteps(node, context);
+            case 'Scenario': return node.data.call ? scenarioSteps(node, context) : [];
             default: return undefined;
         }
     }
@@ -76,11 +77,13 @@ export default extension;
 
 function setup(context: MapContext): Step[] {
     const api = hasKind(context, 'Projection', 'Interface');
+    const sensitive = hasSensitive(context);
     return [
         { kind: 'command', run: ['uv', 'init', '--bare', '--name', context.name], creates: ['pyproject.toml'] },
-        { kind: 'command', run: ['uv', 'add', DJANGO, ...(api ? [REST_FRAMEWORK] : []), ...(hasKind(context, 'Role', 'Actor') ? [RULES] : [])], creates: ['uv.lock'] },
+        { kind: 'command', run: ['uv', 'add', DJANGO, ...(api ? [REST_FRAMEWORK] : []), ...(hasKind(context, 'Role', 'Actor') ? [RULES] : []), ...(sensitive ? [ENCRYPTED_FIELDS] : [])], creates: ['uv.lock'] },
         { kind: 'command', run: ['uv', 'run', 'django-admin', 'startproject', 'config', '.'], creates: ['manage.py', 'config/'] },
         ...(api ? [installApp('rest_framework')] : []),
+        ...(sensitive ? fieldKeySteps(context) : []),
         { kind: 'command', run: ['uv', 'run', 'python', 'manage.py', 'makemigrations'], phase: 3, ...secretPlaceholders(context) }
     ];
 }

@@ -87,6 +87,8 @@ test('unknown function', async () => {
 
 test('function argument types', async () => {
     expect(await check('entity N { d: Duration = duration(1) }')).toContain('duration() takes a String, not Int.');
+    expect(await check('entity N { f: File = file(1) }')).toContain('file() takes a String, not Int.');
+    expect(await check('entity N { f: File = file("a.png") }')).toEqual([]);
 });
 
 test('unknown method', async () => {

@@ -4,7 +4,7 @@ import {
 } from 'langium';
 import {
     isAction, isCallStep, isEndpoint, isDetailView, isExport, isExternalOperation, isHandler, isListView,
-    isModule, isQuery, isScenario, isSetEffect, isSort, isTransition, isMachine, isForEffect, isUpdateEffect, isEntity,
+    isModule, isQuery, isScenario, isScenarioStep, isSetEffect, isSort, isTransition, isMachine, isForEffect, isUpdateEffect, isEntity,
     type Entity, type Expr, type Model, type Module, type Projection
 } from './generated/ast.js';
 import { ExpressionTyper } from './appling-types.js';
@@ -86,7 +86,7 @@ export class ApplingScopeProvider extends DefaultScopeProvider {
             const target = AstUtils.getContainerOfType(node, isCallStep)?.call.target.ref;
             return isAction(target) || isExternalOperation(target) ? this.createScopeForNodes(target.errors) : EMPTY_SCOPE;
         }
-        if (isScenario(node) && context.property === 'error') {
+        if ((isScenario(node) || isScenarioStep(node)) && context.property === 'error') {
             return this.createScopeForNodes(scenarioErrors(node));
         }
         return super.getScope(context);

@@ -146,6 +146,7 @@ You can also name a value with its enum, like any other qualified name: `Scope.o
 | Builtin | Argument | Type |
 |---|---|---|
 | `duration(s)` | `String` or `Text`, such as `"24h"` | `Duration` |
+| `file(s)` | `String` or `Text`, a file name such as `"avatar.png"` | `File` |
 | `size(x)`, `x.size()` | A list, `String` or `Text` | `Int` |
 | `has(x)` | Any expression, typically an optional field | `Bool` |
 | `sum(list)`, `min(list)`, `max(list)` | A list of numbers or `Duration` | The item type |

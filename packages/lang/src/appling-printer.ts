@@ -10,10 +10,12 @@ import { printTextBlock } from './appling-does.js';
 const INDENT = '  ';
 const BLOCKS = new Set([
     'Module', 'Actor', 'Enum', 'ValueType', 'Entity', 'Event', 'Action', 'Machine', 'Query', 'Projection',
-    'External', 'UseCase', 'Interface', 'Page', 'Navigation', 'NavItem', 'Messages', 'Migration', 'ForEffect', 'UpdateEffect', 'Scenario',
+    'External', 'UseCase', 'Interface', 'Page', 'Navigation', 'NavItem', 'Messages', 'Migration', 'ForEffect', 'UpdateEffect', 'Scenario', 'ScenarioStep',
     'Layout', 'Area', 'Arrangement', 'Placement', 'LayoutVariant'
 ]);
 const CLAUSES = new Set(['input', 'effect', 'errors', 'consistency', 'where', 'sort', 'paginate', 'auth', 'limit', 'cors', 'given', 'when', 'then']);
+// Nodes without braces of their own whose clause keywords start lines inside the block around them.
+const CLAUSE_LINES = new Set(['ScenarioStep']);
 const INLINE_BRACES_AFTER = new Set(['where']);
 const CALLS = new Set(['NameExpr', 'MemberExpr', 'Call']);
 const NO_SPACE_BEFORE = new Set([',', ')', ']', '.', ':', '?']);
@@ -101,7 +103,8 @@ function startsLine(prev: LeafCstNode, leaf: LeafCstNode): boolean {
 }
 
 function isClauseKeyword(leaf: LeafCstNode): boolean {
-    return CLAUSES.has(leaf.text) && BLOCKS.has(leaf.astNode.$type) && insideBraces(leaf.astNode, leaf.offset);
+    if (!CLAUSES.has(leaf.text)) return false;
+    return CLAUSE_LINES.has(leaf.astNode.$type) || (BLOCKS.has(leaf.astNode.$type) && insideBraces(leaf.astNode, leaf.offset));
 }
 
 /** True when the leaf is the first token of a declaration that sits directly inside a block. */

@@ -106,6 +106,7 @@ The app of a module is its qualified name with dots replaced by underscores: the
 |---|---|
 | `?` | `null=True, blank=True` |
 | `unique` | `unique=True` |
+| `sensitive` | an `EncryptedTextField` of [django-fernet-encrypted-fields](https://github.com/jazzband/django-fernet-encrypted-fields), which the project then depends on. It encrypts with `SECRET_KEY` and the setting `SALT_KEY`, a secret read from the environment variable `SALT_KEY` and listed in `.env.example`; without it the app stops at startup. A test per field in `<app>/tests.py` checks that the value goes to the database as ciphertext and reads back as written |
 | `default` | `default=`; `now` becomes `timezone.now` |
 
 For the `Order` entity of the [example](../../examples/sales.appling), this gives:
@@ -238,6 +239,8 @@ Each scenario becomes a `<Scenario>ScenarioTest` class in the `tests.py` of its 
 | `then fails E` | `assertRaises(E)` |
 | `then fails` | `assertRaises(Exception)`, and that it is not `PermissionDenied` when policies are enforced |
 | `then refused` | `assertRaises(PermissionDenied)` |
+
+A `file("name")` value becomes the name string, which a `FileField` stores and compares equal to. A scenario of several steps becomes one method: the given rows once, then each step in order, parted by a blank line. A step with `as` creates a new user (`actor`, then `actor-2` and so on) and later steps keep it; a later step first reloads the rows its call reads, then makes its call and asserts its own `then` as above. A story without `when` writes no test.
 
 For `ClerkCancelsDraft` of the examples, this gives:
 

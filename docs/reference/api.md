@@ -52,7 +52,7 @@ const canonical = print(document.parseResult.value as Model);
 | `LAYER_OF`, `Layer` | The layer of every top level declaration type |
 | `mayReference(from, to)` | Whether a declaration of kind `from` may reference one of kind `to` under the layer rules; also at the langium free subpath `@appling/lang/layers` |
 | `ANNOTATIONS`, `Annotation`, `annotationOf(node)` | The [annotation](../language/descriptions.md) keyword of each layer, and a graph node's annotation (`{ keyword, text }`) from its `layer` and `props`; also at `@appling/lang/layers` |
-| `scenarioTarget(scenario)`, `scenarioErrors(scenario)`, `scenarioActor(scenario, actors)` | What a scenario's `when` runs, the errors it may fail with and the actor it runs as |
+| `scenarioTarget(step)`, `scenarioErrors(step)`, `scenarioPersona(step)`, `scenarioActor(step, actors)` | For a scenario (its first step) or a `ScenarioStep`: what its `when` runs, the errors it may fail with, and the actor or role and the actor it runs as (its own `as`, else the step's before it) |
 | `layoutPages(layout)`, `LayoutAreas`, `DEFAULT_COLUMNS` | The pages a layout arranges by its `for` or its module, how a layout (and one of its sizes) reads its areas with the ones of the layouts it is in (`role`, `shown`, `floats`, `columns`, `main`, `parent`, `arrangement`), and the columns of an area without `grid` |
 | AST types and guards | `Model`, `Module`, `Entity`, `isEntity` and the rest of the generated AST |
 
@@ -136,7 +136,7 @@ console.log(result.ok ? result.edits : result.errors);
 | `GraphDiff`, `ElementChange`, `ChangeStatus` | The diff types |
 | `Simulator`, `UNKNOWN` | The [simulator](../tools/simulator.md): `reach`, `actors`, `access`, `risks`, `run`, `matches(query, record, actor, inputs?)` (whether a record belongs to a query's results: `true`, `false` or `UNKNOWN`), `evaluate`, and `scenario(qn)`, which runs one [scenario](../language/scenarios.md) and returns a `ScenarioResult` (`passed`, `failures`, `outcome`, `errors`, `reasons`, `events`, `rows`) |
 | `checkScenarios(models, services)` | The failures of every scenario as `ScenarioProblem`s (`scenario`, `uri`, `range` of its name, `message`), as `appling check` reports them |
-| `scenarioCall(node)`, `coveredByScenarios(graph)` | What a scenario's `when` runs (`target`, `args`), and the actions, use cases and transitions the scenarios cover |
+| `scenarioCall(node)`, `scenarioSteps(node)`, `coveredByScenarios(graph)` | What a scenario's first `when` runs (`target`, `args`), every step with its `data` and `props` (none for a story), and the actions, use cases and transitions the scenarios cover |
 | `findApplingFiles(path)` | The `.appling` files at a path, searching folders recursively and skipping hidden folders and `node_modules` |
 
 `@appling/model/graph`, `@appling/model/edit`, `@appling/model/simulator`, `@appling/model/relevance`, `@appling/model/diff`, `@appling/model/anchors` and `@appling/model/implementation` export the graph, the edit operations, the simulator, the relevance functions, the model diff, the sub-anchors and the implementation states without the file system functions of the rest of the package, so a browser bundle can import them.

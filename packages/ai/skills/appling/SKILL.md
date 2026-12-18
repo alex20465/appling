@@ -32,13 +32,96 @@ A request such as "I want to design a todo app" is a modeling task. The draft is
 2. Ask the person only what the business decides: who uses the application, what they need to do, which rules must always hold. Decide the modeling yourself.
    - When the person does not specify an entity's fields or relations, propose them aligned on the matching [schema.org](https://schema.org/) types by default: take the type's name, its properties as fields and its references to other types as relations, such as `Person` with `givenName`, `familyName` and `email`, or `Order` with `orderDate`, `orderStatus` and a `customer`. Keep only what the application needs, and let what the person does specify take precedence.
 3. Split the application into modules by bounded context, such as `tasks` and `accounts`.
-4. Write each module with `write_model_file`, in layer order: enums, value types and entities; then actions, state machines, events and jobs; then queries, projections and use cases; then interfaces and pages. Frame the pages with a `layout` (page `layout`): one layout for every page of the application, with its navigations in an area such as the menu beside the page, so the frame stays the same from page to page; a child layout (`in`) only where some pages need tabs, a drawer or a modal of their own. Give a navigation item an `icon` when its area shows only icons. Add roles, actors and policies for every action and query someone runs. Give every module, page, navigation, use case, entity and actor a `title` in the words of the business, such as "Issue an invoice". Add a `describe` text only where the structure leaves something unclear, such as the vendor call behind an external operation or the format of a value; never restate what names, types and effects already say. Add `does` only to an event, action, machine or job, for work its code has to do that the model cannot state.
+4. Write each module with `write_model_file`, in layer order: enums, value types and entities; then actions, state machines, events and jobs; then queries, projections and use cases; then interfaces and pages. Frame the pages with navigations and layouts that follow the modules (see below). Give a navigation item an `icon` when its area shows only icons. Add roles, actors and policies for every action and query someone runs. Give every module, page, navigation, use case, entity and actor a `title` in the words of the business, such as "Issue an invoice". Add a `describe` text only where the structure leaves something unclear, such as the vendor call behind an external operation or the format of a value; never restate what names, types and effects already say. Add `does` only to an event, action, machine or job, for work its code has to do that the model cannot state.
 5. Call `check` after each file and fix every error before you go on.
 6. Show each module as you finish it. The canvas already marks every declaration you add; draw a machine with the `machine` view of `visualize` and explain the decisions with `visual_bubble`.
 7. Verify the behavior with `simulate`: every state reachable (`reach`), the right actors allowed (`actors`), no invariant at risk (`risks`), and an action on a sample record (`run`).
 8. Mark what the business runs on as `core` (page `relevance`).
 
 While only the model exists, apply model changes directly, without asking first.
+
+### Navigations and layouts follow the modules
+
+A person finds their way through the application the way the model is split: the modules at the top, and under the chosen module what belongs to it. Never put the pages of several modules into one flat menu. Each level is a navigation of its own (pages `experience`, `layout`, `modules`):
+
+| Level | Its navigation holds | Where it stands |
+|---|---|---|
+| The application | One entry per top level module that has pages, labeled with the module's `title`, leading to the module's first page | The top area (`as banner`) of the one shell layout |
+| A module | One entry per page of the module whose route has no parameter, and one per nested module, leading to that module's first page | The area beside the page (`as navigation`), which the module's layout `in` the shell fills |
+| A nested module with several pages | One entry per page of it | Tabs inside the main area, in its layout `in` the layout of the module around it |
+
+```appling
+module app {
+  export Shell
+
+  navigation Modules title "Main navigation" {
+    "Products" -> products.Overview
+    "Sales" -> sales.Orders
+  }
+
+  layout Shell {
+    area top as banner {
+      navigation Modules
+    }
+    area menu as navigation
+    area page as main grid 12
+    arrange {
+      "top  top"
+      "menu page"
+    }
+    when narrow {
+      area menu as drawer
+      arrange {
+        "top"
+        "page"
+      }
+    }
+  }
+}
+
+module products {
+  export Overview, Frame
+
+  // entities, queries, projections and the page Overview
+
+  navigation Menu title "Products" {
+    "Overview" -> Overview
+    "Catalog" -> products.catalog.Categories
+  }
+
+  layout Frame in app.Shell {
+    area menu {
+      navigation Menu
+    }
+  }
+
+  module catalog {
+    export Categories
+
+    // entities, queries, projections and the pages Categories and Brands
+
+    navigation Sections title "Catalog" {
+      "Categories" -> Categories
+      "Brands" -> Brands
+    }
+
+    layout Frame in products.Frame {
+      area page {
+        area sections as navigation tabs {
+          navigation Sections
+        }
+      }
+    }
+  }
+}
+```
+
+- The shell stands once, in a module for what the whole application shares, such as `app`. It declares every area, the empty one beside the page too, the arrangement and what changes per screen size. The layouts of the modules only fill its areas, so the frame stays the same from module to module.
+- Every module with pages has one layout without `for`, which arranges all its pages, `in` the shell or in the layout of the module around it. Add a further layout `for` some pages only where they need tabs, a drawer or a modal of their own.
+- Export what other modules name: the shell, each module's first page and a layout that nested modules stand in. Name the page of a nested module by its full path, such as `products.catalog.Categories`.
+- An application of one module needs no main navigation: one layout with the module's navigation beside the page.
+- When layouts are disabled in the project, write the navigations the same way and no layout.
+- Keep it so with every later change: a new module with pages gets its entry in the main navigation, its own navigation and its layout; a new page gets its entry in the navigation of its module.
 
 ## 4. Generate the application
 

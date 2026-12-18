@@ -23,6 +23,7 @@ Requires `uv` on the PATH. Python and Django (6.1) are installed by uv into the 
 | `entity` | a model in `<app>/models.py` |
 | field types | `CharField`, `TextField`, `IntegerField`, `DecimalField`, `BooleanField`, `DateField`, `DateTimeField`, `DurationField`, `FileField`, `UUIDField`; enums as choices; entities as `ForeignKey` (`CASCADE` when `owned`, else `PROTECT`) or `ManyToManyField`; lists as `JSONField` |
 | `unique`, `?`, `default` | `unique=True`, `null=True, blank=True`, `default=` |
+| `sensitive` | an `EncryptedTextField` of django-fernet-encrypted-fields, keyed by `SECRET_KEY` and the secret `SALT_KEY` |
 | derived field | a `@property` with the expression translated to Python |
 | `invariant` | `CheckConstraint` in `Meta.constraints` when it compares stored fields with constants or other fields |
 | `action` | a function in `<app>/actions.py`, atomic unless `consistency eventual`: preconditions raise the declared errors, transitions of the state machine check the current state and guard, effects set fields, create rows (`as name` keeps them in a variable), send events after commit, loop over collection relationships, update and save related records and delete records |
@@ -47,7 +48,7 @@ Requires `uv` on the PATH. Python and Django (6.1) are installed by uv into the 
 | `describe` | the docstring of the generated class or function, `help_text` on model fields |
 | `holds`, `does`, `handles`, `serves`, `shows` | follow `describe` in the docstring (comments for interfaces, navigation and messages), and a registry task |
 | rules | a `TestCase` per invariant, policy, transition and action with preconditions in `<app>/tests.py`, one method per case; tests of invariants enforced as check constraints, of entity, action and query policies (and the denied case of use case policies) that read the actor only through `actor.is(...)`, of transitions and of preconditions get bodies (rows from `make_<entity>()` factories in `<app>/factories.py`) where the simulator proves the fixture satisfies the guards, preconditions and invariants; the other cases are skipped and writing them is a registry task |
-| `scenario` | a `TestCase` in `<app>/tests.py` that creates the given rows, signs in the actor, calls the action or use case and asserts the `then`: the checks on the reloaded rows, the emitted events, the declared error or `PermissionDenied`. It replaces the precondition and transition tests of what it runs; a scenario the generated code cannot reproduce stays a skipped test and a registry task |
+| `scenario` | a `TestCase` in `<app>/tests.py` that creates the given rows, signs in the actor, calls the action or use case and asserts the `then`: the checks on the reloaded rows, the emitted events, the declared error or `PermissionDenied`; a scenario of several steps runs each step in order in the same test, switching the user where a step names an actor. It replaces the precondition and transition tests of what it runs; a scenario the generated code cannot reproduce stays a skipped test and a registry task |
 
 Models with projections or interfaces also get Django REST framework. The project ends with `manage.py makemigrations`, so its migration history starts with the generated models.
 

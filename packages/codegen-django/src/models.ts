@@ -1,7 +1,8 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { annotation, children, doc, pythonFile, task, template } from './files.js';
-import { invariantTests } from './model-tests.js';
+import { encryptionTest, invariantTests } from './model-tests.js';
+import { isSensitive } from './vendors.js';
 import { sharedTemplates } from './pages.js';
 import { appOf, constantOf, lastOf, parentOf, python, q, type PythonScope } from './python.js';
 
@@ -143,6 +144,7 @@ export function fieldSteps(field: GraphNode, context: MapContext): Step[] | unde
     if (field.data.default && (owner === 'ValueType' || defaultValue(field, context, new Set()) === undefined)) {
         tasks.push(task(`set the default of ${lastOf(field.qn)} to ${field.props.default}`));
     }
+    if (isSensitive(field)) tasks.push(...encryptionTest(field, context));
     return tasks;
 }
 
@@ -214,6 +216,10 @@ export function djangoField(field: GraphNode, context: MapContext, imports: Set<
         imports.add(`from ${appOf(decl.module)}.enums import ${lastOf(decl.qn)}`);
         const longest = Math.max(...context.children(decl.qn).map(l => lastOf(l.qn).length));
         return call(`models.CharField(max_length=${Math.max(longest, 32)}, choices=${lastOf(decl.qn)}.choices`);
+    }
+    if (isSensitive(field)) {
+        imports.add('from encrypted_fields.fields import EncryptedTextField');
+        return call('EncryptedTextField(');
     }
     if (type.primitive === 'File') return call(`models.FileField(upload_to=${JSON.stringify(`${appOf(field.module)}/${lastOf(parentOf(field.qn)).toLowerCase()}/`)}`);
     return call(PRIMITIVES[type.primitive!]);

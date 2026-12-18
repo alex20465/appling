@@ -1,10 +1,10 @@
 [
   {
     "kind": "Action",
-    "generated": 2,
-    "partial": 3,
+    "generated": 3,
+    "partial": 2,
     "todo": 0,
-    "tasks": 4,
+    "tasks": 3,
     "left": 1
   },
   {
@@ -113,7 +113,7 @@
   },
   {
     "kind": "Field",
-    "generated": 40,
+    "generated": 41,
     "partial": 0,
     "todo": 0,
     "tasks": 0,
@@ -265,10 +265,10 @@
   },
   {
     "kind": "Scenario",
-    "generated": 1,
-    "partial": 2,
+    "generated": 2,
+    "partial": 3,
     "todo": 0,
-    "tasks": 2,
+    "tasks": 3,
     "left": 0
   },
   {
@@ -321,7 +321,7 @@
   },
   {
     "kind": "total",
-    "generated": 131,
+    "generated": 134,
     "partial": 24,
     "todo": 7,
     "tasks": 32,

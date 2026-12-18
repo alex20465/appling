@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { aboutOf, type CodegenExtension, type MapContext, type Step } from '@appling/codegen';
-import { coveredByScenarios, scenarioCall, Simulator, throughPath, UNKNOWN, type Actor as SimActor, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type TypeData, type Value } from '@appling/model';
+import { coveredByScenarios, scenarioSteps, Simulator, throughPath, UNKNOWN, type Actor as SimActor, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type ScenarioStepData, type TypeData, type Value } from '@appling/model';
 import { accessFile, accessOf, accessSteps, actorFields, actorFieldType, declareStep, durationAttribute, durationSteps, PRIMITIVES, roleCondition, tenantOf, tenantPaths } from './access.js';
-import { storeSteps, tableOf } from './store.js';
+import { encryptionSetup, storeSteps, tableOf } from './store.js';
 import { interfaceSteps } from './web.js';
 import { layoutSteps, messagesSteps, navigationSteps, pageSteps } from './pages.js';
 import { enumVariant, moduleFile, modulePath, pascal, qualify, rustExpr, rustTerm, snake, type RustScope } from './rust.js';
@@ -23,7 +23,8 @@ const extension: CodegenExtension = {
     setup: context => [
         { kind: 'command', run: ['loco', 'new', '-p', '.', '-n', crate(context), '--db', 'sqlite', '--bg', 'async', '--assets', 'serverside', '-a'], cwd: '..', creates: ['Cargo.toml', 'src/', 'migration/', 'config/', 'assets/', 'tests/'] },
         { kind: 'command', run: ['cargo', 'add', 'chrono', '--features', 'serde'] },
-        { kind: 'command', run: ['cargo', 'add', 'rust_decimal', '--features', 'serde'] }
+        { kind: 'command', run: ['cargo', 'add', 'rust_decimal', '--features', 'serde'] },
+        ...encryptionSetup(context)
     ],
 
     steps(node, context) {
@@ -48,7 +49,7 @@ const extension: CodegenExtension = {
             case 'Action': return actionSteps(node, context);
             case 'Machine': return machineSteps(node, context);
             case 'Transition': return transitionTestSteps(node, context);
-            case 'Scenario': return scenarioSteps(node, context);
+            case 'Scenario': return node.data.call ? scenarioTestSteps(node, context) : [];
             case 'EnumLiteral':
             case 'Param':
             case 'SetEffect':
@@ -1003,15 +1004,10 @@ function covered(context: MapContext): Set<string> {
     return found;
 }
 
-/** A scenario inside `GraphNode.data`. */
+/** A scenario inside `GraphNode.data`; its steps are read through `scenarioSteps`. */
 interface ScenarioData {
     describe?: string;
     fixtures?: { name?: string, entity: string, assignments?: Assignment[] }[];
-    actor?: { persona: string, assignments?: Assignment[] };
-    checks?: { $type: 'Expectation' | 'Emitted', condition?: ExprData, event?: string, assignments?: Assignment[] }[];
-    fails?: boolean;
-    error?: string;
-    refused?: boolean;
 }
 
 interface Assignment { name: string, value: ExprData }
@@ -1028,11 +1024,11 @@ const RESERVED = new Set([
 
 /**
  * A scenario becomes one test in its module's test module, `scenario_<name>`: the given rows built with `new`
- * (samples for the required fields the scenario does not give) and distinct ids, the actor, one call of the
- * action and its `then`. What
- * Rust cannot reproduce exactly as the simulator runs it leaves the test ignored, with a registry task.
+ * (samples for the required fields the scenario does not give) and distinct ids, then per step the actor, one
+ * call of the action and its `then`. What Rust cannot reproduce exactly as the simulator runs it leaves the test
+ * ignored, with a registry task.
  */
-function scenarioSteps(scenario: GraphNode, context: MapContext): Step[] {
+function scenarioTestSteps(scenario: GraphNode, context: MapContext): Step[] {
     const name = `scenario_${snake(last(scenario.qn))}`;
     try {
         const { code, local } = scenarioTest(scenario, name, context);
@@ -1044,23 +1040,36 @@ function scenarioSteps(scenario: GraphNode, context: MapContext): Step[] {
 }
 
 /**
- * The test's code, and whether it calls an action of its own module: then it names that module's declarations as
- * the module's other tests do, through `use super::*;`, otherwise it qualifies every name with its crate path.
+ * The test's code, and whether it calls only actions of its own module: then it names that module's declarations
+ * as the module's other tests do, through `use super::*;`, otherwise it qualifies every name with its crate path.
  */
 function scenarioTest(scenario: GraphNode, name: string, context: MapContext): { code: string, local: boolean } {
-    const call = scenarioCall(scenario);
-    const action = context.node(call.target)!;
-    if (action.kind !== 'Action') throw new Unsupported(`the ${action.kind === 'UseCase' ? 'use case' : action.kind} ${last(action.qn)} has no generated function to call`);
-    const fn = snake(last(action.qn));
-    const sim = simulator(context);
-    const result = sim.scenario(scenario.qn);
+    const steps = scenarioSteps(scenario);
+    const several = steps.length > 1;
+    // What one step of a journey cannot do is named by its step.
+    const inStep = <T>(i: number, run: () => T): T => {
+        try {
+            return run();
+        } catch (error) {
+            if (several && error instanceof Unsupported) throw new Unsupported(`step ${i + 1}: ${error.message}`);
+            throw error;
+        }
+    };
+    const actions = steps.map(({ data: step }, i) => inStep(i, () => {
+        const action = context.node(step.call!.target)!;
+        if (action.kind !== 'Action') throw new Unsupported(`the ${action.kind === 'UseCase' ? 'use case' : action.kind} ${last(action.qn)} has no generated function to call`);
+        return action;
+    }));
+    const result = simulator(context).scenario(scenario.qn);
     if (!result.passed) throw new Unsupported(`the simulator does not pass it: ${result.failures.join(' ')}`);
-    if (actionCode(action, context).tasks.length) throw new Unsupported(`${fn} has registry tasks of its own, so it does not do all the model says yet`);
+    actions.forEach((action, i) => inStep(i, () => {
+        if (actionCode(action, context).tasks.length) throw new Unsupported(`${snake(last(action.qn))} has registry tasks of its own, so it does not do all the model says yet`);
+    }));
     const data = scenario.data as ScenarioData;
     const fixtures = data.fixtures ?? [];
     const named = new Set(fixtures.flatMap(f => f.name ? [f.name] : []));
     for (const binding of named) if (RESERVED.has(binding)) throw new Unsupported(`the name ${binding} is a Rust keyword or a variable of the test`);
-    const local = action.module === scenario.module;
+    const local = actions.every(action => action.module === scenario.module);
     const scope: RustScope = { ...rustScope(scenario, context), module: local ? scenario.module : '', vars: new Map([...named].map(n => [n, 'other' as const])) };
     const lines: string[] = [];
     const rows = new Map<string, GraphNode>();
@@ -1087,79 +1096,151 @@ function scenarioTest(scenario: GraphNode, name: string, context: MapContext): {
         }
     });
 
-    // as: the declared actor (a role stands for the first actor holding it); without one, a function that checks
-    // an actor gets the first declared actor the simulator passes the scenario as.
-    const acting = takesActor(action, context);
-    const persona = data.actor;
+    // The rows as the simulator holds them before the first step and after each one, and the rows each given row
+    // holds a clone of: Rust changes only the row a step calls, and a clone keeps the row as it was given.
+    const states = several ? journeyRows(scenario, context) : [{}, result.rows];
+    const holds = clonedRows(fixtures, named);
+    const changed: { name: string, entity: GraphNode }[] = [];
+    let persona: ScenarioStepData['actor'];
     let actorQn: string | undefined;
-    if (persona) {
-        const node = context.node(persona.persona)!;
-        actorQn = node.kind === 'Role' ? context.graph.nodes.find(n => n.kind === 'Actor' && ((n.data.roles ?? []) as string[]).includes(node.qn))?.qn : node.qn;
-        if (!actorQn) throw new Unsupported(`no declared actor holds the role ${last(node.qn)}`);
-    } else if (acting) {
-        actorQn = actorFor(scenario, context);
-        if (!actorQn) throw new Unsupported(`${fn} always checks an actor, and the simulator passes the scenario as no declared actor`);
-    }
-    const actorUsed = !!actorQn && (acting || JSON.stringify(data.checks ?? []).includes('"name":"actor"'));
-    if (actorUsed) {
-        const sets = (persona?.assignments ?? []).map(a => actorField(a, scope, context));
-        lines.push(`let ${sets.length ? 'mut ' : ''}actor = ${accessPath(scope, 'Actor')}::${snake(accessOf(context).name(actorQn!))}();`, ...sets);
-    }
-    if (acting && !data.refused && enforced(context) && !checksTranslate(action, context)) {
-        throw new Unsupported(`a policy or role condition that ${fn} checks has no Rust translation, so Rust denies what the simulator allows`);
-    }
+    let declared: unknown;
 
-    // when: the action's function, the row first, then the inputs in order; missing optional inputs are None.
-    const args = [...call.args];
-    const rustArgs = acting ? ['&actor'] : [];
-    let subject: string | undefined;
-    if (action.data.entity) {
-        const row = args.shift();
-        if (row?.$type !== 'NameExpr' || !named.has(row.name!)) throw new Unsupported(`the first argument of ${fn} is not a given row`);
-        subject = row.name!;
-        rustArgs.push(`&mut ${subject}`);
-    }
-    const params = context.children(action.qn).filter(c => c.kind === 'Param');
-    const inputs: string[] = params.map((param, i) => {
-        const type = param.data.type as TypeData;
-        const expr = args[i];
-        if (expr) return givenValue(type, expr, scope, context);
-        if (type.many) return 'Vec::new()';
-        if (type.optional) return 'None';
-        throw new Unsupported(`the scenario gives no value for the input ${last(param.qn)} of ${fn}`);
-    });
-    if (subject && inputs.some(i => new RegExp(`\\b${subject}\\b`).test(i))) throw new Unsupported(`an input of ${fn} reads ${subject}, which the call borrows mutably`);
-    rustArgs.push(...inputs, ...storeArgs(action, scope, context));
-    const path = local ? '' : `${modulePath(action.module)}::`;
-    lines.push(`let outcome = ${path || (named.has(fn) ? 'super::' : '')}${fn}(${rustArgs.join(', ')});`);
+    steps.forEach(({ data: step, props }, i) => inStep(i, () => {
+        const action = actions[i];
+        const fn = snake(last(action.qn));
+        const call = { target: step.call!.target, args: step.call!.args ?? [] };
+        if (several) lines.push(`// Step ${i + 1}: ${props.actor ? `${props.actor}, ` : ''}when ${props.call}`);
 
-    // then
-    if (data.refused) {
-        if (!guardOf(action, context)) throw new Unsupported(`${fn} checks no policy before it runs`);
-        lines.push(`assert!(matches!(outcome, Err(${path}Error::Forbidden { .. })), ${rustMessage(`${fn} refuses the actor`, ': {outcome:?}')});`);
-    } else if (data.fails) {
-        failsFirst(action, call.args, data, result.rows, persona, actorQn, context);
-        lines.push(data.error
-            ? `assert!(matches!(outcome, Err(${path}Error::${last(data.error)})), ${rustMessage(`${fn} fails with ${last(data.error)}`, ': {outcome:?}')});`
-            : `assert!(matches!(outcome, Err(ref error) if !matches!(error, ${path}Error::Forbidden { .. })), ${rustMessage(`${fn} fails`, ': {outcome:?}')});`);
-    } else {
-        const checks = data.checks ?? [];
-        const shown = (scenario.props.checks ?? []) as string[];
-        const asserts = checks.map((check, i) => {
-            if (check.$type === 'Expectation') return `assert!(${expectation(check.condition!, subject ? { name: subject, entity: rows.get(subject)! } : undefined, actorUsed, scope, context)}, ${rustMessage(shown[i])});`;
-            return `assert!(events.iter().any(|emitted| ${emittedPattern(check.event!, check.assignments ?? [], action, path, scope, context)}), ${rustMessage(`${fn} emits ${shown[i].replace(/^emitted /, '')}`, ': {events:?}')});`;
+        // as: the declared actor (a role stands for the first actor holding it), kept by the steps after it until
+        // one names another; before the first, a function that checks an actor gets the first declared actor the
+        // simulator passes the scenario as.
+        const acting = takesActor(action, context);
+        if (step.actor) {
+            persona = step.actor;
+            const node = context.node(persona.persona)!;
+            actorQn = node.kind === 'Role' ? context.graph.nodes.find(n => n.kind === 'Actor' && ((n.data.roles ?? []) as string[]).includes(node.qn))?.qn : node.qn;
+            if (!actorQn) throw new Unsupported(`no declared actor holds the role ${last(node.qn)}`);
+        } else if (!actorQn && acting) {
+            actorQn = actorFor(scenario, context);
+            if (!actorQn) throw new Unsupported(`${fn} always checks an actor, and the simulator passes the scenario as no declared actor`);
+        }
+        const actorUsed = !!actorQn && (acting || JSON.stringify(step.checks ?? []).includes('"name":"actor"'));
+        if (actorUsed && declared !== (persona ?? actorQn)) {
+            declared = persona ?? actorQn;
+            const sets = (persona?.assignments ?? []).map(a => actorField(a, scope, context));
+            lines.push(`let ${sets.length ? 'mut ' : ''}actor = ${accessPath(scope, 'Actor')}::${snake(accessOf(context).name(actorQn!))}();`, ...sets);
+        }
+        if (acting && !step.refused && enforced(context) && !checksTranslate(action, context)) {
+            throw new Unsupported(`a policy or role condition that ${fn} checks has no Rust translation, so Rust denies what the simulator allows`);
+        }
+
+        // when: the action's function, the row first, then the inputs in order; missing optional inputs are None.
+        const args = [...call.args];
+        const rustArgs = acting ? ['&actor'] : [];
+        let subject: string | undefined;
+        if (action.data.entity) {
+            const row = args.shift();
+            if (row?.$type !== 'NameExpr' || !named.has(row.name!)) throw new Unsupported(`the first argument of ${fn} is not a given row`);
+            subject = row.name!;
+            rustArgs.push(`&mut ${subject}`);
+        }
+        const params = context.children(action.qn).filter(c => c.kind === 'Param');
+        const inputs: string[] = params.map((param, i) => {
+            const type = param.data.type as TypeData;
+            const expr = args[i];
+            if (expr) return givenValue(type, expr, scope, context);
+            if (type.many) return 'Vec::new()';
+            if (type.optional) return 'None';
+            throw new Unsupported(`the scenario gives no value for the input ${last(param.qn)} of ${fn}`);
         });
-        lines.push(`${checks.some(c => c.$type === 'Emitted') ? 'let events = ' : ''}outcome.expect(${rustMessage(`${fn} runs`)});`, ...asserts);
-    }
+        if (subject && inputs.some(i => new RegExp(`\\b${subject}\\b`).test(i))) throw new Unsupported(`an input of ${fn} reads ${subject}, which the call borrows mutably`);
+        if (several) staleRows(call.args, holds, changed, states[i], states[i + 1], subject, fn, named);
+        if (subject && !changed.some(row => row.name === subject)) changed.push({ name: subject, entity: rows.get(subject)! });
+        rustArgs.push(...inputs, ...storeArgs(action, scope, context));
+        const path = local ? '' : `${modulePath(action.module)}::`;
+        lines.push(`let outcome = ${path || (named.has(fn) ? 'super::' : '')}${fn}(${rustArgs.join(', ')});`);
+
+        // then
+        if (step.refused) {
+            if (!guardOf(action, context)) throw new Unsupported(`${fn} checks no policy before it runs`);
+            lines.push(`assert!(matches!(outcome, Err(${path}Error::Forbidden { .. })), ${rustMessage(`${fn} refuses the actor`, ': {outcome:?}')});`);
+        } else if (step.fails) {
+            failsFirst(action, call.args, step, states[i + 1], persona, actorQn, context);
+            lines.push(step.error
+                ? `assert!(matches!(outcome, Err(${path}Error::${last(step.error)})), ${rustMessage(`${fn} fails with ${last(step.error)}`, ': {outcome:?}')});`
+                : `assert!(matches!(outcome, Err(ref error) if !matches!(error, ${path}Error::Forbidden { .. })), ${rustMessage(`${fn} fails`, ': {outcome:?}')});`);
+        } else {
+            const checks = step.checks ?? [];
+            const shown = (props.checks ?? []) as string[];
+            const asserts = checks.map((check, i) => {
+                if (check.$type === 'Expectation') return `assert!(${expectation(check.condition!, changed, actorUsed, scope, context)}, ${rustMessage(shown[i])});`;
+                return `assert!(events.iter().any(|emitted| ${emittedPattern(check.event!, check.assignments ?? [], action, path, scope, context)}), ${rustMessage(`${fn} emits ${shown[i].replace(/^emitted /, '')}`, ': {events:?}')});`;
+            });
+            lines.push(`${checks.some(c => c.$type === 'Emitted') ? 'let events = ' : ''}outcome.expect(${rustMessage(`${fn} runs`)});`, ...asserts);
+        }
+    }));
 
     // A row nothing reads is named with `_`, so the test compiles without warnings.
     const body = [...lines];
     for (const binding of named) {
         const declared = new RegExp(`^(let mut |)${binding}\\b`);
-        const reads = body.filter(l => !declared.test(l) && new RegExp(`\\b${binding}\\b`).test(l));
+        const reads = body.filter(l => !l.startsWith('//') && !declared.test(l) && new RegExp(`\\b${binding}\\b`).test(l));
         if (!reads.length) body.forEach((l, i) => { if (declared.test(l)) body[i] = l.replace(new RegExp(`\\b${binding}\\b`), `_${binding}`); });
     }
     return { code: context.render('tests/scenario.rs.njk', { doc: data.describe || `The scenario ${scenario.qn}.`, name, body }), local };
+}
+
+/** The given rows as the simulator holds them before the first step of a journey and after each step. */
+function journeyRows(scenario: GraphNode, context: MapContext): { [name: string]: SimRecord }[] {
+    const later = scenario.data.steps as unknown[];
+    const shown = (scenario.props.steps ?? []) as unknown[];
+    const now = new Date();
+    return Array.from({ length: later.length + 2 }, (_, count) => {
+        const steps = count > 1 ? later.slice(0, count - 1) : undefined;
+        const data = { ...scenario.data, call: count ? scenario.data.call : undefined, steps };
+        const node = { ...scenario, data, props: { ...scenario.props, steps: shown.slice(0, Math.max(count - 1, 0)) } };
+        return new Simulator({ ...context.graph, nodes: context.graph.nodes.map(n => n === scenario ? node : n) }, now).scenario(scenario.qn).rows;
+    });
+}
+
+/** The named rows each given row holds a clone of, directly or through the rows it holds. */
+function clonedRows(fixtures: NonNullable<ScenarioData['fixtures']>, named: Set<string>): Map<string, Set<string>> {
+    const holds = new Map<string, Set<string>>();
+    for (const fixture of fixtures) {
+        if (!fixture.name) continue;
+        const held = new Set<string>();
+        for (const row of namesIn(fixture.assignments ?? [], named)) for (const name of [row, ...(holds.get(row) ?? [])]) held.add(name);
+        holds.set(fixture.name, held);
+    }
+    return holds;
+}
+
+/** The named rows an expression tree reads. */
+function namesIn(tree: unknown, named: Set<string>): string[] {
+    if (Array.isArray(tree)) return tree.flatMap(item => namesIn(item, named));
+    if (!tree || typeof tree !== 'object') return [];
+    const node = tree as ExprData;
+    const own = node.$type === 'NameExpr' && named.has(node.name!) ? [node.name!] : [];
+    return [...own, ...Object.values(node).flatMap(value => namesIn(value, named))];
+}
+
+/**
+ * For a step of a journey: the rows the call reads must not hold a clone of a row an earlier step changed, and the
+ * call must change no given row but the one it is called on, since Rust changes only that one.
+ */
+function staleRows(args: ExprData[], holds: Map<string, Set<string>>, changed: { name: string }[], before: { [name: string]: SimRecord }, after: { [name: string]: SimRecord }, subject: string | undefined, fn: string, named: Set<string>): void {
+    for (const row of new Set(namesIn(args, named))) {
+        const stale = changed.find(c => c.name !== row && holds.get(row)?.has(c.name));
+        if (stale) throw new Unsupported(`${row} holds a clone of ${stale.name} from before an earlier step changed it`);
+    }
+    const flat = (record: SimRecord) => JSON.stringify(Object.entries(record).map(([field, value]) => [field, Array.isArray(value) ? value.map(rowId) : rowId(value as Value)]));
+    const other = Object.keys(after).find(row => row !== subject && before[row] && flat(before[row]) !== flat(after[row]));
+    if (other) throw new Unsupported(`${fn} changes ${other} through another row, and Rust changes only the clone that row holds`);
+}
+
+/** A value with every record in it named by its id, so rows compare without the rows they hold. */
+function rowId(value: Value): Value {
+    return value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date) && '$id' in value ? `#${String(value.$id)}` : value;
 }
 
 /**
@@ -1250,7 +1331,7 @@ function actorFor(scenario: GraphNode, context: MapContext): string | undefined 
  * For a call that should fail: the policies must allow it (else Rust returns `Forbidden`), and the first
  * precondition that does not hold, the one Rust returns, must be proven false and carry the expected error.
  */
-function failsFirst(action: GraphNode, args: ExprData[], data: ScenarioData, rows: { [name: string]: SimRecord }, persona: ScenarioData['actor'], actorQn: string | undefined, context: MapContext): void {
+function failsFirst(action: GraphNode, args: ExprData[], data: ScenarioStepData, rows: { [name: string]: SimRecord }, persona: ScenarioStepData['actor'], actorQn: string | undefined, context: MapContext): void {
     const sim = simulator(context);
     const vars = new Map<string, Value>(Object.entries(rows));
     const actor: SimActor | undefined = actorQn ? { actor: actorQn, fields: Object.fromEntries((persona?.assignments ?? []).map(a => [a.name, sim.evaluate(a.value, { vars })])) } : undefined;
@@ -1270,9 +1351,9 @@ function failsFirst(action: GraphNode, args: ExprData[], data: ScenarioData, row
 
 /**
  * A `then` expression in Rust, over the rows as local variables. A comparison of records (a `Box` against a row)
- * and a read of the called row through another record (a clone from before the call) are left to a task.
+ * and a read of a called row through another record (a clone from before the call) are left to a task.
  */
-function expectation(condition: ExprData, subject: { name: string, entity: GraphNode } | undefined, actor: boolean, scope: RustScope, context: MapContext): string {
+function expectation(condition: ExprData, called: { name: string, entity: GraphNode }[], actor: boolean, scope: RustScope, context: MapContext): string {
     const entities = new Set(context.graph.nodes.filter(n => n.kind === 'Entity').map(n => last(n.qn)));
     const base = (e?: ExprData) => e?.type?.replace(/\?$/, '').replace(/\[\]$/, '') ?? '';
     const actorRooted = (e?: ExprData): boolean => !!e && (e.$type === 'NameExpr' ? e.name === 'actor' || (!!e.target && context.node(e.target)?.kind === 'Tenant') : actorRooted(e.receiver));
@@ -1284,8 +1365,9 @@ function expectation(condition: ExprData, subject: { name: string, entity: Graph
             const sides = [node.left, node.op === 'in' ? node.right?.items?.[0] : node.right];
             if (sides.some(s => entities.has(base(s))) && !sides.some(actorRooted)) throw new Unsupported('a check compares records, which Rust holds as clones');
         }
-        if (node.$type === 'MemberExpr' && subject && node.receiver && !(node.receiver.$type === 'NameExpr' && scope.vars?.has(node.receiver.name!))) {
-            if (base(node.receiver) === last(subject.entity.qn)) throw new Unsupported(`a check reads ${subject.name} through another record, which holds a clone from before the call`);
+        if (node.$type === 'MemberExpr' && node.receiver && !(node.receiver.$type === 'NameExpr' && scope.vars?.has(node.receiver.name!))) {
+            const read = called.find(row => base(node.receiver) === last(row.entity.qn));
+            if (read) throw new Unsupported(`a check reads ${read.name} through another record, which holds a clone from before the call`);
         }
         for (const value of Object.values(node)) walk(value);
     };

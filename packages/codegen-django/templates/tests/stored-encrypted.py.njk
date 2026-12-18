@@ -1,0 +1,6 @@
+{# The body of the test that a sensitive field goes to the database as ciphertext and reads back as written. #}
+field = {{ model }}._meta.get_field({{ field | dump }})
+stored = field.get_prep_value("plain text")
+self.assertNotIn("plain text", stored)
+self.assertNotEqual(stored, field.get_prep_value("plain text"))
+self.assertEqual(field.from_db_value(stored, None, connection), "plain text")

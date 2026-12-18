@@ -182,6 +182,8 @@ function call(expr: ExprData, scope: PythonScope): string | undefined {
         case 'max': return `${expr.name}(${value})`;
         case 'size': return `len(${value})`;
         case 'has': return `${wrap(value)} is not None`;
+        // a FileField takes the file's name, and its value compares equal to that name
+        case 'file': return value;
     }
     return undefined;
 }

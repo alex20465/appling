@@ -241,6 +241,9 @@ function* referencesOf(node: AstNode): Generator<ReferenceInfo> {
     }
 }
 
+/** Parts shown by their own properties, not as one text, so each of their checks has its own text as the first step's do. */
+const STRUCTURED = new Set(['ScenarioStep']);
+
 /** Scalar properties as they are, contained non element nodes as canonical source text. References become edges. */
 function props(node: AstNode): Record<string, unknown> {
     const result: Record<string, unknown> = {};
@@ -248,7 +251,7 @@ function props(node: AstNode): Record<string, unknown> {
         if (key.startsWith('$') || key === 'name' || value === undefined || value === false) continue;
         const values = Array.isArray(value) ? value : [value];
         if (values.length === 0 || values.some(v => isReference(v) || (isAstNode(v) && isElement(v)))) continue;
-        const shown = values.map(v => isAstNode(v) ? print(v).trim() : v);
+        const shown = values.map(v => !isAstNode(v) ? v : STRUCTURED.has(v.$type) ? props(v) : print(v).trim());
         result[key] = Array.isArray(value) ? shown : shown[0];
     }
     return result;

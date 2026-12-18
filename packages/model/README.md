@@ -91,7 +91,7 @@ An action is allowed when its own policies, the `update` policies of its entity 
 
 `throughPath(value, entity, path)` rewrites the value of a `set` inside `update <path> { ... }` so the names of the updated record's fields read through the path (`stock` becomes `item.product.stock`); code generators use it to translate those values like any other expression of the action.
 
-`checkScenarios(models, services)` runs every scenario and returns each failure located at the scenario's name, as `appling check` prints it, `scenarioCall(node)` gives a scenario's call, and `coveredByScenarios(graph)` lists the actions, use cases and transitions the scenarios cover.
+`checkScenarios(models, services)` runs every scenario and returns each failure located at the scenario's name, as `appling check` prints it, `scenarioCall(node)` gives a scenario's first call, `scenarioSteps(node)` every step with its data and props, and `coveredByScenarios(graph)` lists the actions, use cases and transitions the scenarios cover.
 
 ## Relevance
 

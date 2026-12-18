@@ -755,3 +755,108 @@ test('a layout becomes a function component that its LiveViews render around the
     expect(write('lib/shop_web/live/help_live.ex')).toContain('    <Layouts.app flash={@flash}>\n      <nav class="flex gap-4 mb-6">');
     expect(Object.fromEntries(result.entries.map(e => [e.qn, e]))['shop.Shell'].status).toBe('generated');
 });
+
+test('a scenario of several steps becomes one ExUnit test that runs its steps in order, each as the actor in effect', async () => {
+    const result = await planFor({
+        'shop.appling': `module shop {
+            role Clerk
+            actor human Staff roles Clerk
+            actor human Guest
+            enum Status { open done }
+            entity Item {
+                code: String unique
+                status: Status state default open
+                count: Int
+                picture: File?
+                policy update { actor.is(Clerk) }
+            }
+            action Close on Item {
+                requires { count > 0 } else Empty
+                errors Empty
+            }
+            action Fill on Item {
+                input { amount: Int }
+                effect { set count = amount }
+            }
+            action Picture on Item {
+                input { image: File }
+                effect { set picture = image }
+            }
+            machine Flow on Item.status {
+                transition open -> done via Close
+            }
+
+            scenario CloseAfterFilling {
+                given {
+                    item = create Item { code = "a", count = 0 }
+                }
+                as Staff
+                when Close(item)
+                then fails Empty
+                when Fill(item, 2)
+                then { }
+                when Picture(item, file("item.png"))
+                then { item.picture == file("item.png") }
+                as Guest
+                when Close(item)
+                then refused
+                as Staff
+                when Close(item)
+                then { item.status == done }
+            }
+            scenario FillTwice {
+                given {
+                    item = create Item { code = "b", count = 0 }
+                }
+                when Fill(item, 1)
+                then { }
+                when Fill(item, 2)
+                then { item.count + 1 == 3 }
+            }
+        }`
+    });
+    const file = 'test/shop/shop/scenarios_test.exs';
+    const text = result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, undefined);
+    expect(text).toContain([
+        '  test "scenario CloseAfterFilling" do',
+        '    item = Ash.Seed.seed!(Shop.Shop.Item, %{code: "a", count: 0})',
+        '    actor = Ash.Seed.seed!(Shop.Shop.Staff, %{roles: [:clerk]})',
+        '    assert {:error, error} = Ash.update(item, %{}, action: :close, actor: actor)',
+        '    assert Exception.message(error) =~ "Empty"',
+        '    assert {:ok, _} = Ash.update(item, %{amount: 2}, action: :fill, actor: actor)',
+        // A row a passed call changed is read again before the next call, which Ash validates against it.
+        '    item = Ash.reload!(item, authorize?: false)',
+        '    assert {:ok, _} = Ash.update(item, %{image: "item.png"}, action: :picture, actor: actor)',
+        '    item = Ash.reload!(item, authorize?: false)',
+        '    assert item.picture == "item.png"',
+        // A step that names an actor switches to it; the next ones keep it.
+        '    actor = Ash.Seed.seed!(Shop.Shop.Guest, %{roles: []})',
+        '    assert {:error, %Ash.Error.Forbidden{}} = Ash.update(item, %{}, action: :close, actor: actor)',
+        '    actor = Ash.Seed.seed!(Shop.Shop.Staff, %{roles: [:clerk]})',
+        '    assert {:ok, _} = Ash.update(item, %{}, action: :close, actor: actor)',
+        '    item = Ash.reload!(item, authorize?: false)',
+        '    assert item.status == :done',
+        '  end'
+    ].join('\n'));
+    const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
+    expect(entries['shop.CloseAfterFilling'].missing).toEqual([]);
+    // Why a test cannot be written names the step.
+    expect(entries['shop.FillTwice'].missing.map(m => m.what)).toEqual([`write the test "scenario FillTwice" in ${file}: step 2: the check item.count + 1 == 3 does not translate`]);
+});
+
+test('a sensitive field becomes an attribute of the builtin encrypted type, keyed by a secret from the environment', async () => {
+    const result = await planFor({ 'clinic.appling': `module clinic { role Doctor entity Patient { name: String ssn: String sensitive history: Text? sensitive policy { actor.is(Doctor) } policy read fields ssn, history { actor.is(Doctor) } } }` });
+    const generated = 'defmodule Shop.Clinic.Patient do\n  attributes do\n    attribute :ssn, :string do\n      allow_nil? false\n      public? true\n    end\n  end\nend\n';
+    const template = result.steps.find(s => s.step.kind === 'template' && s.step.file === 'lib/shop/clinic/patient.ex')!.step;
+    expect(template.kind === 'template' && template.write(generated)).toContain([
+        '    attribute :ssn, :encrypted do',
+        '      constraints keys: {Shop.Keys, :encryption_keys, []}',
+        '      sensitive? true',
+        '      filterable? false',
+        '      sortable? false',
+        '      allow_nil? false'
+    ].join('\n'));
+    const written = (file: string) => result.steps.flatMap(s => s.step.kind === 'template' && s.step.file === file ? [s.step.write(undefined)] : []).join('\n');
+    expect(written('lib/shop/keys.ex')).toContain('def encryption_keys, do: Application.fetch_env!(:shop, __MODULE__)[:encryption_keys]');
+    expect(written('config/runtime.exs')).toContain('key: Base.decode64!(System.fetch_env!("FIELD_ENCRYPTION_KEY"))');
+});

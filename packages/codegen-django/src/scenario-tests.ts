@@ -1,5 +1,5 @@
 import type { MapContext, Step } from '@appling/codegen';
-import { scenarioCall, type ExprData, type GraphNode, type TypeData } from '@appling/model';
+import { scenarioSteps as stepsOf, type ExprData, type GraphNode, type ScenarioStepData, type TypeData } from '@appling/model';
 import { enforced, policyCondition } from './access.js';
 import { useCaseCode } from './application.js';
 import { actionSteps } from './behavior.js';
@@ -33,7 +33,8 @@ function gap(why: string): never {
 
 /**
  * A scenario becomes one test in `<app>/tests.py`: its given rows (with samples for the required fields it does
- * not give), its actor as a user in the actor's group, its call of the action or use case function and its `then`. What cannot be generated stays a skipped test and a task.
+ * not give), then per step its actor as a user in the actor's group, its call of the action or use case function
+ * and its `then`. What cannot be generated stays a skipped test and a task.
  */
 export function scenarioSteps(scenario: GraphNode, context: MapContext): Step[] {
     const rule = ruleOf(scenario);
@@ -52,11 +53,14 @@ export function scenarioSteps(scenario: GraphNode, context: MapContext): Step[] 
     }
 }
 
+/** The steps as the test class's docstring shows them; a journey names the actor of each step that switches it. */
 function ruleOf(scenario: GraphNode): string {
-    const props = scenario.props;
-    const error = scenario.data.error as string | undefined;
-    const then = props.refused ? 'refused' : props.fails ? `fails${error ? ` ${lastOf(error)}` : ''}` : ((props.checks ?? []) as string[]).join('; ');
-    return `when ${String(props.call)}${then ? ` then ${then}` : ''}`;
+    const steps = stepsOf(scenario);
+    return steps.map(({ data, props }) => {
+        const actor = steps.length > 1 && data.actor ? `as ${lastOf(data.actor.persona)} ` : '';
+        const then = props.refused ? 'refused' : props.fails ? `fails${data.error ? ` ${lastOf(data.error)}` : ''}` : ((props.checks ?? []) as string[]).join('; ');
+        return `${actor}when ${String(props.call)}${then ? ` then ${then}` : ''}`;
+    }).join(', ');
 }
 
 class ScenarioTest {
@@ -76,11 +80,6 @@ class ScenarioTest {
             passed = false;
         }
         if (!passed) gap('the scenario does not pass in appling check');
-        const call = scenarioCall(scenario);
-        const target = context.node(call.target)!;
-        if (target.kind !== 'Action' && target.kind !== 'UseCase') gap(`${lastOf(target.qn)} is neither an action nor a use case`);
-        const missing = gaps(target, context, new Set());
-        if (missing) gap(missing);
 
         const rows: Row[] = [];
         const fixtures = (data.fixtures ?? []) as Fixture[];
@@ -89,36 +88,52 @@ class ScenarioTest {
             rows.push(this.row(this.context.node(fixture.entity)!, fixture.assignments ?? [], fixture.name, fixture.name ?? `row-${i + 1}`, i + 1));
             if (fixture.name) this.bindings.add(fixture.name);
         });
-        const persona = data.actor as { persona: string, assignments?: Assignment[] } | undefined;
-        const actor = persona ? this.actor(persona, fixtures.length + 1, rows) : undefined;
-        const given = { rows, actor };
+        // Each step runs as the actor it names, else as the one before it; a blank line parts the steps.
+        let actors = 0;
+        return stepsOf(scenario).flatMap(({ data: step, props }, i) => {
+            const given = i === 0 ? rows : [];
+            const actor = step.actor ? this.actor(step.actor, fixtures.length + ++actors, given, actors === 1 ? 'actor' : `actor-${actors}`) : undefined;
+            const lines = this.step(step, props, { rows: given, actor }, actors > 0, i > 0);
+            return i === 0 ? lines : ['', ...lines];
+        });
+    }
 
-        const callScope: PythonScope = { ...scope(context, this.imports), vars: this.bindings, actor: persona ? 'actor' : undefined };
+    /** One step: its call as the actor in effect and its `then`; a later step first reloads the given rows its call reads. */
+    private step(step: ScenarioStepData, props: { [key: string]: unknown }, given: { rows: Row[], actor?: object }, asActor: boolean, later: boolean): string[] {
+        const { context } = this;
+        const target = context.node(step.call!.target)!;
+        if (target.kind !== 'Action' && target.kind !== 'UseCase') gap(`${lastOf(target.qn)} is neither an action nor a use case`);
+        const missing = gaps(target, context, new Set());
+        if (missing) gap(missing);
+
+        const callScope: PythonScope = { ...scope(context, this.imports), vars: this.bindings, actor: asActor ? 'actor' : undefined };
         const params = children(target, context, 'Param');
         const entityFirst = target.kind === 'Action' && Boolean(target.data.entity);
-        const args = call.args.map((arg, i) => {
+        const callArgs = step.call!.args ?? [];
+        const args = callArgs.map((arg, i) => {
             const param = params[i - (entityFirst ? 1 : 0)];
             return this.value(arg, entityFirst && i === 0 ? undefined : param?.data.type as TypeData, callScope) ?? gap(`an argument of the call is not translated to Python`);
         });
-        const direct = () => this.direct(target, args, Boolean(persona));
-        const error = data.error as string | undefined;
-        const body = (outcome: object) => bodyOf(context, 'tests/scenario.py.njk', { ...given, ...outcome });
+        const refresh = new Set<string>();
+        if (later) callArgs.forEach(arg => bindingsIn(arg, this.bindings, refresh));
+        const direct = () => this.direct(target, args, asActor);
+        const body = (outcome: object) => bodyOf(context, 'tests/scenario.py.njk', { ...given, refresh: [...refresh], ...outcome });
 
-        if (data.refused) {
+        if (step.refused) {
             this.imports.add('from django.core.exceptions import PermissionDenied');
             return body({ outcome: 'refused', call: direct() });
         }
-        if (data.fails) {
-            if (error) {
-                const declared = lastOf(error);
-                this.imports.add(`from ${appOf(context.node(error)!.module)}.errors import ${declared}`);
+        if (step.fails) {
+            if (step.error) {
+                const declared = lastOf(step.error);
+                this.imports.add(`from ${appOf(context.node(step.error)!.module)}.errors import ${declared}`);
                 return body({ outcome: 'error', error: declared, call: direct() });
             }
-            const refusable = Boolean(persona && enforced(context));
+            const refusable = asActor && enforced(context);
             if (refusable) this.imports.add('from django.core.exceptions import PermissionDenied');
             return body({ outcome: 'fails', refusable, call: direct() });
         }
-        return body({ outcome: 'passes', call: direct(), ...this.then(callScope) });
+        return body({ outcome: 'passes', call: direct(), ...this.then(step, props, callScope) });
     }
 
     /** Creates a row: the values given, samples for required fields without a default, related rows from their factories. */
@@ -169,8 +184,8 @@ class ScenarioTest {
         return { variable: variable ?? (lists.length ? `row_${number}` : ''), model, values, lists };
     }
 
-    /** The user the call runs as, in the group of the declared actor (for a role, the first actor holding it). */
-    private actor(persona: { persona: string, assignments?: Assignment[] }, number: number, rows: Row[]): { values?: string[], group: string } {
+    /** The user a step runs as, named by `label`, in the group of the declared actor (for a role, the first actor holding it). */
+    private actor(persona: { persona: string, assignments?: Assignment[] }, number: number, rows: Row[], label: string): { values?: string[], group: string } {
         const { context, imports } = this;
         const named = context.node(persona.persona)!;
         const actor = named.kind === 'Role' ? context.graph.nodes.find(n => n.kind === 'Actor' && ((n.data.roles ?? []) as string[]).includes(named.qn)) ?? named : named;
@@ -178,12 +193,12 @@ class ScenarioTest {
         const user = userModel(context);
         let values: string[] | undefined;
         if (user?.entity) {
-            rows.push(this.row(user.entity, assignments, 'actor', 'actor', number));
+            rows.push(this.row(user.entity, assignments, 'actor', label, number));
         } else {
             if (!user && (assignments.length || context.graph.nodes.some(n => n.kind === 'Actor' && n.data.entity))) gap('the actor fields are not stored on a user model');
             const pyScope: PythonScope = { ...scope(context, imports), vars: this.bindings };
             const stored = actorFields(context);
-            values = ['username="actor"', ...assignments.map(a => {
+            values = [`username=${JSON.stringify(label)}`, ...assignments.map(a => {
                 const type = stored.find(f => lastOf(f.qn) === a.name)?.data.type as TypeData | undefined;
                 return `${a.name}=${this.value(a.value, type, pyScope) ?? gap(`the value of ${a.name} is not translated to Python`)}`;
             })];
@@ -214,10 +229,10 @@ class ScenarioTest {
         return `${fn}(${[...args, ...actor, ...externals].join(', ')})`;
     }
 
-    /** What follows the call that is expected to run: the signals to record, the given rows to reload, each expectation and emitted event. */
-    private then(callScope: PythonScope): { signals: string[], reloads: string[], assertions: string[] } {
+    /** What follows a call that is expected to run: the signals to record, the given rows to reload, each expectation and emitted event of the step. */
+    private then(step: ScenarioStepData, props: { [key: string]: unknown }, callScope: PythonScope): { signals: string[], reloads: string[], assertions: string[] } {
         const { context, imports } = this;
-        const checks = (this.data.checks ?? []) as Check[];
+        const checks = (step.checks ?? []) as Check[];
         const signals: string[] = [];
         const sent = new Map<string, string>();
         for (const check of checks.filter(c => c.$type === 'Emitted')) {
@@ -229,7 +244,7 @@ class ScenarioTest {
             signals.push(signal);
         }
         const read = new Set<string>();
-        const shown = (this.scenario.props.checks ?? []) as string[];
+        const shown = (props.checks ?? []) as string[];
         const assertions = checks.map((check, i) => {
             if (check.$type === 'Expectation') {
                 bindingsIn(check.condition!, this.bindings, read);

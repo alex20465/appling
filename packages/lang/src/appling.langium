@@ -67,7 +67,7 @@ Field:
     ('default' default=Expr)? ('=' derived=Expr)? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?;
 
 FieldModifier returns string:
-    'unique' | 'state' | 'owned';
+    'unique' | 'state' | 'owned' | 'sensitive';
 
 TypeRef:
     (primitive=PrimitiveType | decl=[TypeDecl:QualifiedName]) (many?='[' ']')? (optional?='?')?;
@@ -336,15 +336,22 @@ MigrationStep:
     | {infer RemoveStep} 'remove' target=QualifiedName;
 
 // Scenarios, outside the five layers: an example of behavior that `appling check` runs in the simulator
-// and every target generates as a test. Given rows, as an actor, when one call, then what holds.
+// and every target generates as a test. Given rows, as an actor, when a call, then what holds; further steps
+// follow in order on the same rows, each as the actor before it unless it names one. A scenario without `when` is a
+// story the model does not cover yet.
 
 Scenario:
     'scenario' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? '{'
         ('given' '{' fixtures+=Fixture* '}')?
         actor=ScenarioActor?
-        'when' call=Call
-        'then' (fails?='fails' error=[ErrorDecl:Ident]? | refused?='refused' | '{' checks+=Check* '}')
+        ('when' call=Call ScenarioThen steps+=ScenarioStep*)?
     '}';
+
+ScenarioStep:
+    actor=ScenarioActor? 'when' call=Call ScenarioThen;
+
+fragment ScenarioThen:
+    'then' (fails?='fails' error=[ErrorDecl:Ident]? | refused?='refused' | '{' checks+=Check* '}');
 
 // A row the scenario starts with; the name binds it for later rows, the call and the checks.
 Fixture:
@@ -417,7 +424,7 @@ Ident returns string:
     | 'flow' | 'actor' | 'tenant' | 'set' | 'op' | 'human' | 'system' | 'thirdparty' | 'by' | 'asc'
     | 'desc' | 'remove' | 'rename' | 'retype' | 'roles' | 'second' | 'minute' | 'hour' | 'link'
     | 'core' | 'supporting' | 'peripheral' | 'internal' | 'default' | 'limit' | 'messages' | 'migration' | 'is' | 'does' | 'title' | 'describe' | 'holds' | 'handles' | 'serves' | 'shows' | 'auth'
-    | 'setting' | 'secret' | 'scenario' | 'given' | 'then' | 'fails' | 'refused'
+    | 'setting' | 'secret' | 'sensitive' | 'scenario' | 'given' | 'then' | 'fails' | 'refused'
     | 'layout' | 'area' | 'arrange' | 'show' | 'banner' | 'complementary' | 'contentinfo' | 'search' | 'drawer' | 'modal' | 'main' | 'grid' | 'place' | 'span'
     | 'narrow' | 'medium' | 'wide' | 'icons' | 'icon' | 'tabs' | 'left' | 'right' | 'top' | 'bottom';
 

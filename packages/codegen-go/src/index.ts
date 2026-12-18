@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { aboutOf, type CodegenExtension, type MapContext, type Step } from '@appling/codegen';
-import { coveredByScenarios, scenarioCall, Simulator, throughPath, UNKNOWN, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type TypeData, type Value } from '@appling/model';
+import { coveredByScenarios, scenarioSteps, Simulator, throughPath, UNKNOWN, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type ScenarioStepData, type TypeData, type Value } from '@appling/model';
 import { accessFile, accessOf, accessSteps, actorFields, actorFieldType, tenantOf, tenantPaths } from './access.js';
 import { camel, enumConstant, goExpr, goTerm, pascal, PRIMITIVES, qualify, type GoScope } from './golang.js';
 
@@ -41,7 +41,7 @@ const extension: CodegenExtension = {
             case 'Action': return actionSteps(node, context);
             case 'Machine': return machineSteps(node, context);
             case 'Transition': return covered(context).has(node.qn) ? [] : transitionTestSteps(node, context);
-            case 'Scenario': return scenarioSteps(node, context);
+            case 'Scenario': return node.data.call ? scenarioTestSteps(node, context) : [];
             case 'EnumLiteral':
             case 'Param':
             case 'SetEffect':
@@ -132,6 +132,8 @@ function fieldSteps(field: GraphNode, context: MapContext): Step[] | undefined {
     const tasks: Step[] = [];
     if (field.data.derived && !goExpr(field.data.derived as ExprData, scope)) tasks.push(task(`implement the derived field ${last(field.qn)} = ${field.props.derived}`));
     if (field.data.default && !defaultValue(field, scope)) tasks.push(task(`set the default of ${last(field.qn)} to ${field.props.default} in New${last(owner.qn)}`));
+    // The Go target writes no storage, so the store the project adds has to keep the field encrypted.
+    if (((field.data.modifiers ?? []) as string[]).includes('sensitive')) tasks.push(leftToCode(`encrypt the sensitive field ${last(field.qn)} of ${last(owner.qn)} in the store before it is written, with a key from the environment`));
     return tasks;
 }
 
@@ -1009,10 +1011,11 @@ const GO_NAMES = new Set([
 /**
  * A scenario becomes `TestScenario<Name>` in its module's test file: the given rows built with `New<Entity>`, an
  * ID each, the given values and a sample for every other required field; the actor built with `access.New<Actor>`
- * and its given fields (`access.System()` when the scenario has none, which the actions do not check); one call of
- * the action; and the assertions of `then`. Without a test it stays a skipped test with a registry task.
+ * and its given fields (`access.System()` when the scenario has none, which the actions do not check); then per
+ * step the actor it switches to, one call of the action and the assertions of its `then`, in order on the same rows.
+ * Without a test it stays a skipped test with a registry task.
  */
-function scenarioSteps(scenario: GraphNode, context: MapContext): Step[] {
+function scenarioTestSteps(scenario: GraphNode, context: MapContext): Step[] {
     const name = `TestScenario${pascal(last(scenario.qn))}`;
     const file = 'scenarios_test.go';
     const imports = new Set(['testing']);
@@ -1044,12 +1047,6 @@ function scenarioTest(scenario: GraphNode, context: MapContext, imports: Set<str
         throw new Unsupported(`the simulator cannot run the scenario: ${(error as Error).message}`);
     }
     if (!result.passed) throw new Unsupported(`the simulator does not pass the scenario: ${result.failures.join(' ')}`);
-    const call = scenarioCall(scenario);
-    const target = context.node(call.target);
-    if (!target) throw new Unsupported('the scenario calls nothing the extension knows');
-    if (target.kind !== 'Action') throw new Unsupported(`${last(target.qn)} is a ${target.kind === 'UseCase' ? 'use case' : target.kind.toLowerCase()}, which the Go extension leaves to you`);
-    const code = actionCode(target, context);
-    if (code.tasks.length) throw new Unsupported(`${last(target.qn)} is not fully generated (${code.tasks.map(t => t.kind === 'task' ? t.what : '').join('; ')})`);
     // The test is in the external package `<pkg>_test`, so every name of the module's package is qualified.
     const scope: GoScope = { ...goScope(scenario, context, imports), pkg: `${pkgOf(scenario.module)}_test`, vars: new Map(), rename: new Map() };
     const fixtures = (data.fixtures ?? []) as FixtureData[];
@@ -1086,14 +1083,33 @@ function scenarioTest(scenario: GraphNode, context: MapContext, imports: Set<str
         }
     });
 
-    // as: the declared actor, or the first one carrying the role, with the given fields.
-    const persona = data.actor as { persona: string, assignments?: AssignmentData[] } | undefined;
-    let actor: { constructor: string, fields: Assignments, unused: boolean } | undefined;
+    // when and then, step by step on the same rows: the first step declares `actor`, `err` and `events`, later steps assign them.
+    const all = scenarioSteps(scenario);
+    const declared = new Set<string>();
+    const steps = all.map(({ data: step, props }, i) => stepTest(step, props, all.length > 1 ? `Step ${i + 1}: ` : '', declared, scope, context));
+    const actor = steps.find(s => s.actor)?.actor;
+    if (actor) actor.unused = !steps.some(s => s.takesActor && s.acting);
+    return { rows, steps };
+}
+
+/** One `when` of a scenario as the template draws it: the actor it switches to, the call, and its `then`. */
+function stepTest(step: ScenarioStepData, props: { [key: string]: unknown }, prefix: string, declared: Set<string>, scope: GoScope, context: MapContext) {
+    const call = { target: step.call!.target, args: step.call!.args ?? [] };
+    const target = context.node(call.target);
+    if (!target) throw new Unsupported('the scenario calls nothing the extension knows');
+    if (target.kind !== 'Action') throw new Unsupported(`${last(target.qn)} is a ${target.kind === 'UseCase' ? 'use case' : target.kind.toLowerCase()}, which the Go extension leaves to you`);
+    const code = actionCode(target, context);
+    if (code.tasks.length) throw new Unsupported(`${last(target.qn)} is not fully generated (${code.tasks.map(t => t.kind === 'task' ? t.what : '').join('; ')})`);
+    const assign = (name: string) => declared.has(name) ? '=' : (declared.add(name), ':=');
+
+    // as: the declared actor, or the first one carrying the role, with the given fields; a step without one keeps the actor before it.
+    const persona = step.actor;
+    let actor: { assign: string, constructor: string, fields: Assignments, unused: boolean } | undefined;
     if (persona) {
         const named = context.node(persona.persona)!;
-        const declared = named.kind === 'Role' ? context.graph.nodes.find(n => n.kind === 'Actor' && ((n.data.roles ?? []) as string[]).includes(named.qn)) : named;
-        if (!declared) throw new Unsupported(`no declared actor carries the role ${last(named.qn)}`);
-        actor = { constructor: accessIn(scope, `New${accessOf(context).name(declared.qn)}`), fields: [], unused: !code.takesActor };
+        const declaredActor = named.kind === 'Role' ? context.graph.nodes.find(n => n.kind === 'Actor' && ((n.data.roles ?? []) as string[]).includes(named.qn)) : named;
+        if (!declaredActor) throw new Unsupported(`no declared actor carries the role ${last(named.qn)}`);
+        actor = { assign: assign('actor'), constructor: accessIn(scope, `New${accessOf(context).name(declaredActor.qn)}`), fields: [], unused: false };
         for (const assignment of persona.assignments ?? []) {
             const field = actorFields(context).find(f => last(f.qn) === assignment.name);
             if (!field || !actorFieldType(field, context, new Set())) throw new Unsupported(`the actor field ${assignment.name} has no form in the access package`);
@@ -1105,14 +1121,15 @@ function scenarioTest(scenario: GraphNode, context: MapContext, imports: Set<str
             actor.fields.push({ name: pascal(assignment.name), value: String(value) });
         }
         scope.actor = 'actor';
-        if (code.takesActor && enforced(context)) checkedPolicies(target, code.creates, context);
     }
+    const acting = declared.has('actor');
+    if (acting && code.takesActor && enforced(context)) checkedPolicies(target, code.creates, context);
 
     // when: the action, with the record first, then the inputs and a create function per created entity that stores nothing.
     const entity = target.data.entity ? context.node(target.data.entity as string) : undefined;
     const given = [...call.args];
     const args: string[] = [];
-    if (code.takesActor) args.push(persona ? 'actor' : `${accessIn(scope, 'System')}()`);
+    if (code.takesActor) args.push(acting ? 'actor' : `${accessIn(scope, 'System')}()`);
     if (entity) {
         const record = given.shift();
         const value = record && valueOf({ $type: 'TypeRef', decl: entity.qn } as TypeData, record, scope);
@@ -1127,23 +1144,25 @@ function scenarioTest(scenario: GraphNode, context: MapContext, imports: Set<str
         args.push(value);
     }
     for (const created of code.creates) args.push(`func(${typeOf({ $type: 'TypeRef', decl: created.qn } as TypeData, scope)}) error { return nil }`);
-    const label = last(target.qn);
-    const checks = (data.checks ?? []) as CheckData[];
-    const emits = !data.fails && !data.refused && checks.some(c => c.$type === 'Emitted');
-    const test = { rows, actor, result: emits ? 'events' : '_', call: `${qualify(target, scope)}(${args.join(', ')})`, label, refused: undefined as string | undefined, error: undefined as string | undefined, forbidden: undefined as string | undefined, fails: !!data.fails, checks: [] as { condition?: string, event?: string, compared?: string[], shown: string }[] };
+    const checks = (step.checks ?? []) as CheckData[];
+    const emits = !step.fails && !step.refused && checks.some(c => c.$type === 'Emitted');
+    // `_, err =` declares nothing, so a step that keeps no events declares `err` only when it is the first.
+    const result = emits ? 'events' : '_';
+    const assigned = emits ? (declared.has('events') && declared.has('err') ? '=' : (declared.add('events'), declared.add('err'), ':=')) : assign('err');
+    const test = { actor, takesActor: code.takesActor, acting, result, assign: assigned, call: `${qualify(target, scope)}(${args.join(', ')})`, label: prefix + last(target.qn), refused: undefined as string | undefined, error: undefined as string | undefined, forbidden: undefined as string | undefined, fails: !!step.fails, checks: [] as { condition?: string, event?: string, compared?: string[], shown: string }[] };
 
     // then: the error, the refusal, or the checks on the rows (changed in place) and the emitted events.
-    if (data.refused) {
-        imports.add('errors');
+    if (step.refused) {
+        scope.imports.add('errors');
         test.refused = accessIn(scope, 'ErrForbidden');
-    } else if (data.fails) {
-        const error = data.error ? context.node(data.error as string) : undefined;
-        if (error || code.takesActor) imports.add('errors');
+    } else if (step.fails) {
+        const error = step.error ? context.node(step.error) : undefined;
+        if (error || code.takesActor) scope.imports.add('errors');
         if (error) test.error = `${qualifyModule(error.module, scope)}.${errorName(error)}`;
         else if (code.takesActor) test.forbidden = accessIn(scope, 'ErrForbidden');
     } else {
-        const shown = (scenario.props.checks ?? []) as string[];
-        test.checks = checks.map((check, i) => checkData(check, shown[i], scope, context));
+        const shown = (props.checks ?? []) as string[];
+        test.checks = checks.map((check, i) => checkData(check, prefix + shown[i], scope, context));
     }
     return test;
 }

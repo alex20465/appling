@@ -770,6 +770,89 @@ test('scenarios become tests with their rows, actor, call and checks, replacing 
     expect(entries['shop.OrderFlow.transition[placed->paid]'].missing.length).toBe(1);
 });
 
+test('a scenario of several steps becomes one test that switches the actor where a step names one', async () => {
+    const { files, entries } = await generate({
+        'desk.appling': `module desk {
+          actor human Agent
+          actor human Customer
+        
+          enum State { open closed }
+        
+          entity Ticket {
+            title: String
+            state: State default open
+            attachment: File?
+            policy update { actor.is(Agent) || actor.is(Customer) }
+          }
+        
+          action Close on Ticket {
+            requires { state == open } else AlreadyClosed
+            effect {
+              set state = closed
+            }
+            errors AlreadyClosed
+            policy { actor.is(Agent) }
+          }
+        
+          action Attach on Ticket {
+            input {
+              upload: File
+            }
+            effect {
+              set attachment = upload
+            }
+            policy { actor.is(Agent) || actor.is(Customer) }
+          }
+        
+          scenario CloseTwice {
+            given {
+              ticket = create Ticket { title = "Printer" }
+            }
+            as Customer
+            when Attach(ticket, file("photo.png"))
+            then {
+              ticket.attachment == file("photo.png")
+            }
+            when Close(ticket)
+            then refused
+            as Agent
+            when Close(ticket)
+            then {
+              ticket.state == closed
+            }
+            when Close(ticket)
+            then fails AlreadyClosed
+          }
+        }`
+    });
+    // Given rows once, then each step with its call and outcome; a later step reloads the rows its call reads.
+    expect(files['desk/tests.py']).toContain([
+        '    def test_close_twice(self):',
+        '        ticket = Ticket.objects.create(title="Printer")',
+        '        actor = get_user_model().objects.create(username="actor")',
+        '        actor.groups.add(Group.objects.get_or_create(name="Customer")[0])',
+        '        attach(ticket, upload="photo.png", actor=actor)',
+        '        ticket.refresh_from_db()',
+        '        self.assertEqual(ticket.attachment, "photo.png")',
+        '',
+        '        ticket.refresh_from_db()',
+        '        with self.assertRaises(PermissionDenied):',
+        '            close(ticket, actor=actor)',
+        '',
+        '        actor = get_user_model().objects.create(username="actor-2")',
+        '        actor.groups.add(Group.objects.get_or_create(name="Agent")[0])',
+        '        ticket.refresh_from_db()',
+        '        close(ticket, actor=actor)',
+        '        ticket.refresh_from_db()',
+        '        self.assertEqual(ticket.state, State.CLOSED)',
+        '',
+        '        ticket.refresh_from_db()',
+        '        with self.assertRaises(AlreadyClosed):',
+        '            close(ticket, actor=actor)'
+    ].join('\n'));
+    expect(entries['desk.CloseTwice'].missing).toEqual([]);
+});
+
 test('a scenario the generated code cannot reproduce stays a skipped test with a task saying why', async () => {
     const { files, entries } = await generate({
         'docs.appling': `module docs {
@@ -848,4 +931,15 @@ test('a machine in a module without declared errors still gets InvalidTransition
     });
     expect(files['crm/actions.py']).toContain('from crm.errors import InvalidTransition');
     expect(files['crm/errors.py']).toContain('class InvalidTransition(');
+});
+
+test('a sensitive field is an encrypted field of django-fernet-encrypted-fields, keyed by a secret from the environment', async () => {
+    const { files, entries } = await generate({ 'clinic.appling': `module clinic { role Doctor entity Patient { name: String ssn: String sensitive history: Text? sensitive policy { actor.is(Doctor) } policy read fields ssn, history { actor.is(Doctor) } } }` });
+    expect(files['clinic/models.py']).toContain('from encrypted_fields.fields import EncryptedTextField');
+    expect(files['clinic/models.py']).toContain('    ssn = EncryptedTextField()\n    history = EncryptedTextField(null=True, blank=True)');
+    expect(files['config/settings.py']).toContain('SALT_KEY = required_env("SALT_KEY")');
+    expect(files['.env.example']).toContain('# secret of the sensitive fields');
+    expect(files['clinic/tests.py']).toContain('class PatientSsnEncryptionTest(TestCase):');
+    expect(files['clinic/tests.py']).toContain('field = Patient._meta.get_field("ssn")');
+    expect(entries['clinic.Patient.ssn'].status).toBe('generated');
 });

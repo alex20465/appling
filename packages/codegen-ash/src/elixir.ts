@@ -35,6 +35,8 @@ export function ashExpr(expr: ExprData, node: Lookup): string | undefined {
         }
         case 'NameExpr': {
             if (expr.call) {
+                // A File attribute stores the file name, which `file(name)` stands for.
+                if (expr.name === 'file') return expr.args?.[0] && sub(expr.args[0]);
                 const arg = expr.name === 'has' && expr.args?.[0] && sub(expr.args[0]);
                 return arg ? `not is_nil(${arg})` : undefined;
             }
@@ -137,14 +139,17 @@ export function validation(expr: ExprData, stored: Set<string>, node: Lookup): s
     return op === '==' ? `attribute_equals(:${name}, ${value})` : op === '!=' ? `attribute_does_not_equal(:${name}, ${value})` : undefined;
 }
 
-/** A literal or enum value as an Elixir constant. */
+/** A literal, an enum value or `file("name")` (the name a File attribute stores) as an Elixir constant. */
 export function constant(expr: ExprData, node: Lookup): string | undefined {
     switch (expr.$type) {
         case 'StringExpr': return JSON.stringify(expr.value);
         case 'NumberExpr': return String(expr.value);
         case 'BoolExpr': return String(expr.value);
         case 'NullExpr': return 'nil';
-        case 'NameExpr': return !expr.call && expr.target && node(expr.target)?.kind === 'EnumLiteral' ? `:${expr.name}` : undefined;
+        case 'NameExpr': {
+            if (expr.call) return expr.name === 'file' && expr.args?.[0]?.$type === 'StringExpr' ? constant(expr.args[0], node) : undefined;
+            return expr.target && node(expr.target)?.kind === 'EnumLiteral' ? `:${expr.name}` : undefined;
+        }
         default: return undefined;
     }
 }

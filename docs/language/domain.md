@@ -147,6 +147,7 @@ For typing, `Int`, `Decimal` and `Money` are the numeric types (an `Int` fits wh
 | `unique` | No two records share the value |
 | `state` | The field is the state of the entity. Only a [machine](behavior.md#machines) changes it, and a machine governs only a `state` field with an enum type; a `create` effect may set the state a record starts in. |
 | `owned` | The referenced records belong to this entity and go away with it, for example the lines of an order |
+| `sensitive` | Stored encrypted; read through its own `policy read fields`, never in an expression or sort |
 
 ### Defaults
 

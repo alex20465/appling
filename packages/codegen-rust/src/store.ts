@@ -130,7 +130,32 @@ export function entityDeclarations(table: string): Step[] {
 export function storedHelpers(context: MapContext): Step[] {
     return [
         declare('src/models/mod.rs', 'pub mod stored;'),
-        { kind: 'template', file: 'src/models/stored.rs', write: () => `${context.render('store/stored.rs.njk', {})}\n` }
+        { kind: 'template', file: 'src/models/stored.rs', write: () => `${context.render('store/stored.rs.njk', { sensitive: hasSensitive(context) })}\n` }
+    ];
+}
+
+export function isSensitive(field: GraphNode): boolean {
+    return ((field.data.modifiers ?? []) as string[]).includes('sensitive');
+}
+
+export function hasSensitive(context: MapContext): boolean {
+    return context.graph.nodes.some(n => n.kind === 'Field' && isSensitive(n));
+}
+
+/**
+ * What the sensitive fields need: the cipher crates, the key in `.env.example` and an app that stops at boot
+ * without the key. Empty for a model without sensitive fields.
+ */
+export function encryptionSetup(context: MapContext): Step[] {
+    if (!hasSensitive(context)) return [];
+    const check = 'crate::models::stored::field_key().map_err(|error| loco_rs::Error::Message(error.to_string()))?;';
+    return [
+        { kind: 'command', run: ['cargo', 'add', 'aes-gcm@0.10', 'sha2@0.10', 'base64@0.22'] },
+        { kind: 'template', file: '.env.example', write: () => context.render('store/env-example.njk', {}) },
+        {
+            kind: 'template', file: 'src/app.rs', phase: 1,
+            write: existing => existing!.includes(check) ? existing! : existing!.replace(/( *)create_app::<Self, Migrator>/, (anchor, indent: string) => `${indent}${check}\n${anchor}`)
+        }
     ];
 }
 
@@ -164,6 +189,13 @@ function column(field: GraphNode, type: TypeData, target: GraphNode | undefined)
             field: own, name, def: def('json'), rust: wrap('Json'), attribute: attrs(),
             to: optional ? `self.${own}.as_ref().map(stored::to_json).transpose()?` : `stored::to_json(&self.${own})?`,
             from: optional ? `row.${name}.map(stored::from_json).transpose()?` : `stored::from_json(row.${name})?`
+        };
+    }
+    if (isSensitive(field)) {
+        return {
+            field: own, name, def: def('text'), rust: wrap('String'), attribute: attrs('column_type = "Text"'),
+            to: optional ? `self.${own}.as_deref().map(stored::encrypt).transpose()?` : `stored::encrypt(&self.${own})?`,
+            from: optional ? `row.${name}.as_deref().map(stored::decrypt).transpose()?` : `stored::decrypt(&row.${name})?`
         };
     }
     const base = BASES[type.primitive ?? 'String'];

@@ -53,7 +53,7 @@ const TEMPORAL = ['Date', 'DateTime'];
 const TEXT = ['String', 'Text'];
 const ORDERED = [...NUMERIC, ...TEMPORAL, 'Duration', ...TEXT];
 const MACROS = ['map', 'filter', 'exists', 'all'];
-const FUNCTIONS = ['duration', 'sum', 'min', 'max', 'size', 'has'];
+const FUNCTIONS = ['duration', 'file', 'sum', 'min', 'max', 'size', 'has'];
 const STRING_METHODS = ['contains', 'startsWith', 'endsWith', 'matches'];
 
 const facts = new WeakMap<ApplingServices, WorkspaceCache<string, { actors: Actor[], tenants: Tenant[] }>>();
@@ -144,11 +144,11 @@ export class ExpressionTyper {
             const env = scenario ? this.scenarioEnv(scenario, isFixture(owner.$container) ? owner.$container : undefined) : this.effectEnv(owner.$container);
             return { env, expected: this.assignmentTarget(owner) };
         }
-        if (isExpectation(owner)) return { env: this.scenarioEnv(owner.$container), ...condition };
+        if (isExpectation(owner)) return { env: this.scenarioEnv(AstUtils.getContainerOfType(owner, isScenario)!), ...condition };
         if (isUpdateEffect(owner) || isDeleteEffect(owner)) return { env: this.effectEnv(owner) };
         if (isCall(owner)) {
             const target = owner.target.ref;
-            const scenario = isScenario(owner.$container) ? owner.$container : undefined;
+            const scenario = AstUtils.getContainerOfType(owner, isScenario);
             const useCase = AstUtils.getContainerOfType(owner, isUseCase);
             return { env: scenario ? this.scenarioEnv(scenario) : this.paramsEnv(useCase?.params ?? []), expected: target && signature(target).params[owner.args.indexOf(root)] };
         }
@@ -287,6 +287,8 @@ export class ExpressionTyper {
         switch (expr.name) {
             case 'duration':
                 return is(arg, ...TEXT) ? primitive('Duration') : this.problem(expr, `duration() takes a String, not ${show(arg)}.`);
+            case 'file':
+                return is(arg, ...TEXT) ? primitive('File') : this.problem(expr, `file() takes a String, not ${show(arg)}.`);
             case 'size':
                 return arg.kind === 'list' || is(arg, ...TEXT) ? primitive('Int') : this.problem(expr, `size() takes a list or String, not ${show(arg)}.`);
             case 'has':

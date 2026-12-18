@@ -346,6 +346,102 @@ test('scenarios become tests of the generated action, which replace the guessed 
     expect(files.get('internal/s/s_test.go') ?? '').not.toContain('TestFlowTransition');
 });
 
+const JOURNEY = `module j {
+  role Clerk
+  role Viewer
+  actor human Agent roles Clerk
+  actor human Guest roles Viewer
+  entity Ticket {
+    title: String
+    points: Int default 0
+    image: File?
+    policy { actor.is(Clerk) }
+  }
+  event Closed {
+    ticket: Ticket
+  }
+  action Close on Ticket {
+    input {
+      score: Int
+    }
+    requires { score >= 0 } else Negative
+    effect {
+      set points = score
+      emit Closed { ticket = this }
+    }
+    errors Negative
+  }
+  action Attach on Ticket {
+    input {
+      file: File
+    }
+    effect {
+      set image = file
+    }
+  }
+  scenario CloseLater {
+    given {
+      t = create Ticket { title = "a" }
+    }
+    as Agent
+    when Close(t, -1)
+    then fails Negative
+    when Attach(t, file("a.png"))
+    then {
+      t.image == file("a.png")
+    }
+    as Guest
+    when Close(t, 2)
+    then refused
+    as Agent
+    when Close(t, 2)
+    then {
+      t.points == 2
+      emitted Closed { ticket = t }
+    }
+  }
+  scenario Later describe "As an agent, I want to reopen a ticket." {
+    as Agent
+  }
+}`;
+
+test('a scenario of several steps becomes one test that runs them in order, switching the actor where a step names one', async () => {
+    const { documents, services } = await buildWorkspace({ 'j.appling': JOURNEY });
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), go, 'app');
+    const files = new Map<string, string>();
+    for (const { step } of result.steps) if (step.kind === 'template') files.set(step.file, step.write(files.get(step.file)));
+    expect(files.get('internal/j/scenarios_test.go')).toContain([
+        '\tactor := access.NewAgent()',
+        '\t_, err := j.Close(actor, tRow, -1)',
+        '\tif !errors.Is(err, j.ErrNegative) {',
+        '\t\tt.Fatalf("Step 1: Close: want j.ErrNegative, got %v", err)',
+        '\t}',
+        '\t_, err = j.Attach(actor, tRow, "a.png")',
+        '\tif err != nil {',
+        '\t\tt.Fatalf("Step 2: Attach: %v", err)',
+        '\t}',
+        '\tif !((*tRow.Image) == "a.png") {',
+        '\t\tt.Error("Step 2: t.image == file(\\"a.png\\") is false")',
+        '\t}',
+        '\tactor = access.NewGuest()',
+        '\t_, err = j.Close(actor, tRow, 2)',
+        '\tif !errors.Is(err, access.ErrForbidden) {',
+        '\t\tt.Fatalf("Step 3: Close: want access.ErrForbidden, got %v", err)',
+        '\t}',
+        '\tactor = access.NewAgent()',
+        '\tevents, err := j.Close(actor, tRow, 2)',
+        '\tif err != nil {',
+        '\t\tt.Fatalf("Step 4: Close: %v", err)',
+        '\t}',
+        '\tif !(tRow.Points == 2) {',
+        '\t\tt.Error("Step 4: t.points == 2 is false")',
+        '\t}'
+    ].join('\n'));
+    expect(files.get('internal/j/scenarios_test.go')).not.toContain('TestScenarioLater');
+    const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
+    expect(entries['j.CloseLater'].status).toBe('generated');
+});
+
 const POLICIES = `module p {
   role Clerk
   actor human Staff roles Clerk
@@ -423,4 +519,11 @@ test('describe texts and annotations become the doc comments of the generated ty
     expect(files.get('internal/d/actions.go')).toContain('//\n// Closes the @Ticket in the tracker too\nfunc Close(');
     expect(files.get('internal/d/machines.go')).toContain('//\n// Follows the tracker\nfunc FlowOnClosed(');
     expect(files.get('internal/d/queries.go')).toContain('//\n// Reads the tracker\'s replica\nfunc InOpen(');
+});
+
+test('a sensitive field leaves its encryption to the store the project adds', async () => {
+    const { documents, services } = await buildWorkspace({ 'clinic.appling': `module clinic { role Doctor entity Patient { name: String ssn: String sensitive history: Text? sensitive policy { actor.is(Doctor) } policy read fields ssn, history { actor.is(Doctor) } } }` });
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), go, 'shop');
+    const entry = result.entries.find(e => e.qn === 'clinic.Patient.ssn')!;
+    expect(entry.missing.map(m => m.what)).toEqual(['encrypt the sensitive field ssn of Patient in the store before it is written, with a key from the environment']);
 });

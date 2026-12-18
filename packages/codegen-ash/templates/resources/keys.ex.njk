@@ -1,0 +1,9 @@
+{# The keys of the model's sensitive fields for Ash's `:encrypted` type, lib/<app>/keys.ex. -#}
+defmodule {{ module }} do
+  @moduledoc """
+  The keys the sensitive fields are encrypted with, read from {{ env }} in `config/runtime.exs`.
+  The first key encrypts; to rotate, put a new key with a new tag before it (see `Ecto.Encrypted`).
+  """
+
+  def encryption_keys, do: Application.fetch_env!(:{{ app }}, __MODULE__)[:encryption_keys]
+end

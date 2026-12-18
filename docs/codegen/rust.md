@@ -49,7 +49,7 @@ The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-
 | transitions | a test in the module's `tests` per transition an action runs: `valid_<entity>()` in a `from` state goes to the `to` state through the action, and the action refuses a state no transition of it leaves with `Error::InvalidTransition`. Once the model has a policy, the test passes the first declared actor (`Actor::<actor>()`) the simulator proves the policies let run the action; records the action creates go to create functions that store nothing. The test stays `#[ignore]`d as a registry task when the simulator cannot prove that the preconditions and the guard hold for the record and the sample inputs, when an earlier transition of the action could take the record, when a policy involved has no Rust translation, when no actor is proven allowed, or when the action, the entity and the machine are in different modules; so do transitions on an event |
 | entity policies | two tests in the module's `tests` per policy on a whole entity whose condition reads the actor only through `actor.is(...)` of actors or of roles without a condition: `<test>_allows_permitted_actors` passes the first declared actor (`Actor::<actor>()`) the simulator proves the policy lets through, with `valid_<entity>()`, to `can_<op>_<entity>` and asserts true for each operation the policy covers where every whole record policy of that operation reads the actor that way and lets the actor through; `<test>_denies_other_actors` asserts false for every covered operation for the first actor the simulator proves the policy keeps out. A case without such an actor stays `#[ignore]`d as a registry task. Field policies, policies on actions, queries and use cases, conditions that read actor fields or the tenant, and entities without a valid record keep the test ignored |
 | preconditions | `#[ignore]`d tests in the module's `tests` |
-| `scenario` | a test `scenario_<name>` in the module's `tests` that builds the given rows, calls the action and checks the `then`, see [Scenarios](#scenarios) |
+| `scenario` | a test `scenario_<name>` in the module's `tests` that builds the given rows, then per step calls the action and checks the `then`, see [Scenarios](#scenarios) |
 
 This is the generated `place_order` of the [example](../../examples/sales.appling):
 
@@ -118,8 +118,11 @@ Each [scenario](../language/scenarios.md) becomes one test, `scenario_<name>`, i
 | `then fails E` | `assert!(matches!(outcome, Err(Error::E)))` |
 | `then fails` | an error other than `Error::Forbidden` |
 | `then refused` | `Error::Forbidden` |
+| `file("name")` | the file name as a `String`, which a `File` field holds |
 
-A scenario test replaces the guessed tests of what it covers: the action its `when` runs gets no ignored test of its own, and the transitions that action triggers get no transition test, so their registry entries have no test task.
+A scenario of several steps stays one test: the given rows once, then each step under a `// Step <n>:` comment with its call and its own `then`, on the same rows. A step without `as` keeps the actor before it; a step that names another actor declares a new `actor`. A story, a scenario without `when`, writes no test.
+
+A scenario test replaces the guessed tests of what it covers: every action a `when` of it runs gets no ignored test of its own, and the transitions that action triggers get no transition test, so their registry entries have no test task.
 
 This is the test of `EmptyOrderIsRefused` in the [example](../../examples/sales.appling), which calls `POST /orders/{id}/place` of `PublicApi`:
 
@@ -137,7 +140,7 @@ fn scenario_empty_order_is_refused() {
 }
 ```
 
-The test stays `#[ignore]`d, with the reason as the Scenario entry's registry task, when Rust cannot run the scenario the way the simulator does: the `when` runs a use case (use cases have no generated function), the simulator does not pass the scenario, the action has registry tasks of its own, a policy or role condition the call checks has no Rust translation, no declared actor fits a call without `as`, a given value, actor field or check has no Rust translation, a check compares two records (Rust holds them as clones), a check reads the called row through another record (that record holds a clone from before the call), or, for `then fails E`, the simulator cannot prove that `E` is the first error the action returns.
+The test stays `#[ignore]`d, with the reason as the Scenario entry's registry task, when Rust cannot run the scenario the way the simulator does: the `when` runs a use case (use cases have no generated function), the simulator does not pass the scenario, the action has registry tasks of its own, a policy or role condition the call checks has no Rust translation, no declared actor fits a call without `as`, a given value, actor field or check has no Rust translation, a check compares two records (Rust holds them as clones), a check reads the called row through another record (that record holds a clone from before the call), or, for `then fails E`, the simulator cannot prove that `E` is the first error the action returns. A step of several adds two reasons, named in the task by its step: the row it calls or passes holds a clone of a row an earlier step changed, or the call changes a given row other than the one it is called on (Rust changes only the clone the called row holds).
 
 ## Descriptions
 
@@ -163,6 +166,7 @@ Every entity gets a table in SQLite through Loco's migrations and SeaORM, writte
 | record field | a `<field>_id` column with a foreign key |
 | list of records | a join table `<table>_<field>` with the position of each record |
 | `unique`, optional | a unique index, a nullable column |
+| `sensitive` | a text column that holds only ciphertext: `stored::encrypt` and `stored::decrypt` in `src/models/stored.rs` seal the value with AES 256 GCM of the `aes-gcm` crate (SeaORM and Loco have no encrypted column type), keyed by the environment variable `FIELD_ENCRYPTION_KEY`, which `.env.example` lists. Without it the app stops at boot. A unit test in `stored.rs` checks the round trip |
 
 The model file adds to the domain record `find_by_id(db, id)`, which loads it with the records it references, `save(db)`, which inserts a new record (`id` 0) or updates it and rewrites its join rows, and `delete(db)`. The helpers they share are in `src/models/stored.rs`.
 

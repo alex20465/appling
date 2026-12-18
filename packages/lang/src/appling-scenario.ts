@@ -1,16 +1,24 @@
 import {
-    isAction, isCallStep, isExternalOperation, isRole, isUseCase,
-    type Action, type Actor, type ErrorDecl, type ExternalOperation, type Query, type Scenario, type UseCase
+    isAction, isCallStep, isExternalOperation, isRole, isScenario, isUseCase,
+    type Action, type Actor, type ErrorDecl, type ExternalOperation, type Query, type Role, type Scenario, type ScenarioStep, type UseCase
 } from './generated/ast.js';
 
-/** What a scenario's `when` runs. */
-export function scenarioTarget(scenario: Scenario): Action | UseCase | Query | ExternalOperation | undefined {
-    return scenario.call.target.ref;
+/** One `when ... then ...` of a scenario: its first, held by the scenario itself, or one of the steps after it. */
+export type ScenarioCall = Scenario | ScenarioStep;
+
+/** The `when ... then ...` steps of a scenario in order; none for a story the model does not cover yet. */
+export function scenarioSteps(scenario: Scenario): ScenarioCall[] {
+    return scenario.call ? [scenario, ...scenario.steps] : [];
 }
 
-/** The errors a scenario's `when` may fail with: the action's own, or those of what a use case's steps call. */
-export function scenarioErrors(scenario: Scenario): ErrorDecl[] {
-    const target = scenarioTarget(scenario);
+/** What a scenario step's `when` runs. */
+export function scenarioTarget(step: ScenarioCall): Action | UseCase | Query | ExternalOperation | undefined {
+    return step.call?.target.ref;
+}
+
+/** The errors a scenario step's `when` may fail with: the action's own, or those of what a use case's steps call. */
+export function scenarioErrors(step: ScenarioCall): ErrorDecl[] {
+    const target = scenarioTarget(step);
     return target ? errorsOf(target, new Set()) : [];
 }
 
@@ -24,9 +32,16 @@ function errorsOf(target: Action | UseCase | Query | ExternalOperation, seen: Se
     });
 }
 
-/** The actor a scenario runs as: the one it names, or the first declared actor holding the role it names. */
-export function scenarioActor(scenario: Scenario, actors: Actor[]): Actor | undefined {
-    const persona = scenario.actor?.persona.ref;
+/** The actor or role a scenario step runs as: its own, else that of the step before it. */
+export function scenarioPersona(step: ScenarioCall): Actor | Role | undefined {
+    if (step.actor || isScenario(step)) return step.actor?.persona.ref;
+    const steps = scenarioSteps(step.$container);
+    return scenarioPersona(steps[steps.indexOf(step) - 1]);
+}
+
+/** The actor a scenario step runs as: the one in effect, or the first declared actor holding the role in effect. */
+export function scenarioActor(step: ScenarioCall, actors: Actor[]): Actor | undefined {
+    const persona = scenarioPersona(step);
     if (!isRole(persona)) return persona;
     return actors.find(a => a.roles.some(r => r.ref === persona));
 }

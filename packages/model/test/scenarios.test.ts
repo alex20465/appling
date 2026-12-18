@@ -126,3 +126,27 @@ test('check reports every failure at the scenario name', async () => {
         range: { start: { line: 32, character: 11 } }
     }]);
 });
+
+test('a journey runs its steps in order on the same rows, each as the actor before it unless it names one', async () => {
+    const journey = (last: string) => `scenario S { ${GIVEN}
+        when Annotate(order, "first") then { order.note == "first" }
+        as Staff { active = true } when Place(order) then { order.status == placed  emitted Placed }
+        when Annotate(order, "again") then { order.note == "again" }
+        ${last} }`;
+    const [passed] = await run(journey('as Robot when Annotate(order, "robot") then refused'));
+    expect(passed).toMatchObject({ passed: true, failures: [], outcome: 'refused' });
+    expect(passed.rows.order).toMatchObject({ status: 'placed', note: 'again' });
+    expect(passed.events.map(e => e.event)).toEqual(['shop.Placed']);
+    expect((await run(journey('when Place(order) then { true }')))[0].failures).toEqual(['Step 4: Place failed: no transition of Flow from placed.']);
+});
+
+test('a story without when is not run and passes', async () => {
+    const { graph } = await workspace({ 'shop.appling': SHOP.replace('SCENARIOS', 'scenario Wish describe "As a clerk, I want to see every order." { as Clerk }') });
+    expect(runScenarios(graph)).toMatchObject([{ passed: true, failures: [], events: [] }]);
+    expect([...coveredByScenarios(graph)]).toEqual([]);
+});
+
+test('file() is the file name', async () => {
+    const [result] = await run(`scenario S { ${GIVEN} when Annotate(order, "x") then { file("a.png") == file("a.png")  file("a.png") != file("b.png") } }`);
+    expect(result.failures).toEqual([]);
+});

@@ -38,6 +38,7 @@ export function testSteps(node: GraphNode, rule: string, cases: (string | TestCa
 function words(node: GraphNode, context: MapContext): string {
     const owner = lastOf(parentOf(node.qn));
     const pascal = (text: string) => text.split(/[^A-Za-z0-9]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('');
+    if (node.kind === 'Field') return `${owner}${pascal(lastOf(node.qn))}Encryption`;
     if (node.kind === 'Invariant') return owner + pascal(String(node.data.label));
     if (node.kind === 'Policy') return `${owner}${pascal(((node.data.operations ?? ['any']) as string[]).join(' '))}Policy${duplicate(node, context)}`;
     if (node.kind === 'Scenario') return `${lastOf(node.qn)}Scenario`;

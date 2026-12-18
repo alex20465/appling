@@ -113,6 +113,7 @@ actor human Shopper roles Customer {
 - The declarations of a module have distinct names, whatever their kinds, since an element is identified by its qualified name.
 - Other modules can only reference what a module lists in `export`, by its module path such as `crm.Account`. Export names are references to the module's members, so rename and find references cover them.
 - Only a `machine` changes a `state` field, and each state field has at most one machine.
+- A `sensitive` field is a stored `String` or `Text` field of an entity without `unique` or `state`. It needs a `policy read fields` of its own, and no expression or sort reads it, since generators store it encrypted.
 - Action effects `set` fields, `create` records (`as name` for later effects), `emit` events, loop with `for x in <collection relationship>`, change a related record with `update <path> { set ... }` and delete with `delete self` or `delete <path>`; a path starts at a field, a loop variable or an `as` name and leads to one record.
 - A use case names who starts it with `by <actor or role>`, which is also its permission; a workspace has at most one `system` actor.
 - Expressions must type check: conditions are Bool, values fit the field they are assigned to, `null` only fits optional fields, and calls in use cases pass the right number and types of arguments (an action on an entity takes the entity first, then its inputs; a query takes its inputs).
@@ -148,7 +149,7 @@ const canonical = print(model);
 | `LAYER_OF` | The layer of every top level declaration type |
 | `mayReference(from, to)` | Whether a declaration of kind `from` may reference one of kind `to`; also at `@appling/lang/layers`, without langium |
 | `ANNOTATIONS`, `annotationOf(node)` | The annotation keyword of each layer, and a graph node's annotation (`{ keyword, text }`) from its `layer` and `props`; also at `@appling/lang/layers` |
-| `scenarioTarget(scenario)`, `scenarioErrors(scenario)`, `scenarioActor(scenario, actors)` | What a scenario's `when` runs, the errors it may fail with and the actor it runs as |
+| `scenarioTarget(step)`, `scenarioErrors(step)`, `scenarioPersona(step)`, `scenarioActor(step, actors)` | For a scenario (its first step) or a `ScenarioStep`: what its `when` runs, the errors it may fail with, and the actor or role and the actor it runs as (its own `as`, else the step's before it) |
 | `layoutPages(layout)`, `LayoutAreas`, `DEFAULT_COLUMNS` | The pages a layout arranges by its `for` or its module, how a layout (and one of its sizes) reads its areas with the ones of the layouts it is in (`role`, `shown`, `floats`, `columns`, `main`, `parent`, `arrangement`), and the columns of an area without `grid` |
 | `ExpressionTyper` | Types expressions (`checkModel(model)`) and records `types`, `targets` (the element each name in an expression stands for) and `problems` |
 | `show(type)`, `typeOfRef(ref)` | The display name of a type, and the type a `TypeRef` declares |

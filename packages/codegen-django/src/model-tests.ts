@@ -34,6 +34,14 @@ export function invariantTests(invariant: GraphNode, enforced: boolean, context:
     return testSteps(invariant, rule, tests, context, imports, made.steps);
 }
 
+/** The test that a sensitive field turns its value into ciphertext for the database and reads it back as written. */
+export function encryptionTest(field: GraphNode, context: MapContext): Step[] {
+    const entity = context.node(parentOf(field.qn))!;
+    const model = lastOf(entity.qn);
+    const body = bodyOf(context, 'tests/stored-encrypted.py.njk', { model, field: lastOf(field.qn) });
+    return testSteps(field, 'sensitive', [{ name: 'stored_encrypted', body }], context, [`from ${appOf(entity.module)}.models import ${model}`, 'from django.db import connection']);
+}
+
 /**
  * A keyword override such as `total=Decimal("-1")` for which the invariant is false and every other invariant
  * of the entity true. Every field the condition reads must stay non null, since SQL lets a check on NULL pass.

@@ -1,0 +1,3 @@
+{# The key of the sensitive fields, read from the environment in config/runtime.exs: without it the app stops at startup. -#}
+config :{{ app }}, {{ module }},
+  encryption_keys: [%{tag: "v1", cipher: :aes_256_gcm, key: Base.decode64!(System.fetch_env!({{ env | dump }}))}]

@@ -460,6 +460,137 @@ test('a scenario Rust cannot run as the simulator does stays an ignored test wit
     expect(entries['shop.ShopperCannotCancel'].status).toBe('generated');
 });
 
+const JOURNEY = `module j {
+  role Clerk
+  actor human Staff roles Clerk
+  actor human Visitor
+  entity Ticket {
+    title: String
+    open: Bool default true
+    note: String?
+    avatar: File?
+    policy update { actor.is(Clerk) || actor.is(Visitor) }
+  }
+  action Close on Ticket {
+    input {
+      reason: String
+    }
+    requires { open } else AlreadyClosed
+    effect {
+      set open = false
+      set note = reason
+    }
+    errors AlreadyClosed
+    policy { actor.is(Clerk) }
+  }
+  action Picture on Ticket {
+    input {
+      image: File
+    }
+    effect {
+      set avatar = image
+    }
+    policy { actor.is(Visitor) }
+  }
+  scenario CloseTwice {
+    given {
+      ticket = create Ticket { title = "Printer" }
+    }
+    as Staff
+    when Close(ticket, "fixed")
+    then {
+      !ticket.open
+    }
+    as Visitor
+    when Close(ticket, "again")
+    then refused
+    when Picture(ticket, file("printer.png"))
+    then {
+      ticket.avatar == file("printer.png")
+    }
+    as Staff
+    when Close(ticket, "again")
+    then fails AlreadyClosed
+  }
+}`;
+
+test('a scenario of several steps becomes one test that runs each step as the actor in effect', async () => {
+    const { documents, services } = await buildWorkspace({ 'j.appling': JOURNEY });
+    expect(errors(documents)).toEqual([]);
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
+    expect(result.entries.find(e => e.qn === 'j.CloseTwice')?.missing).toEqual([]);
+    const tests = applied(result).get('src/models/j.rs')!.split('#[cfg(test)]')[1];
+    expect(tests).toContain([
+        '    fn scenario_close_twice() {',
+        '        let mut ticket = Ticket::new("Printer".to_string());',
+        '        ticket.id = 1;',
+        '        // Step 1: as Staff, when Close(ticket, "fixed")',
+        '        let actor = crate::models::access::Actor::staff();',
+        '        let outcome = close(&actor, &mut ticket, "fixed".to_string());',
+        '        outcome.expect("close runs");',
+        '        assert!(!ticket.open, "!ticket.open");',
+        '        // Step 2: as Visitor, when Close(ticket, "again")',
+        '        let actor = crate::models::access::Actor::visitor();',
+        '        let outcome = close(&actor, &mut ticket, "again".to_string());',
+        '        assert!(matches!(outcome, Err(Error::Forbidden { .. })), "close refuses the actor: {outcome:?}");',
+        // A step without `as` keeps the actor; file("printer.png") is the file name the String field holds.
+        '        // Step 3: when Picture(ticket, file("printer.png"))',
+        '        let outcome = picture(&actor, &mut ticket, "printer.png".to_string());',
+        '        outcome.expect("picture runs");',
+        '        assert!(ticket.avatar.clone().unwrap() == "printer.png", "ticket.avatar == file(\\"printer.png\\")");',
+        '        // Step 4: as Staff, when Close(ticket, "again")',
+        '        let actor = crate::models::access::Actor::staff();',
+        '        let outcome = close(&actor, &mut ticket, "again".to_string());',
+        '        assert!(matches!(outcome, Err(Error::AlreadyClosed)), "close fails with AlreadyClosed: {outcome:?}");',
+        '    }'
+    ].join('\n'));
+    expect(result.entries.find(e => e.qn === 'j.CloseTwice')?.missing).toEqual([]);
+});
+
+const SPLIT = `module k {
+  entity Owner {
+    name: String
+  }
+  entity Pet {
+    name: String
+    owner: Owner
+  }
+  action Rename on Owner {
+    input {
+      to: String
+    }
+    effect {
+      set name = to
+    }
+  }
+  action Adopt on Pet {
+    effect {
+      set name = owner.name
+    }
+  }
+  scenario RenameThenAdopt {
+    given {
+      ann = create Owner { name = "Ann" }
+      rex = create Pet { name = "Rex", owner = ann }
+    }
+    when Rename(ann, "Bea")
+    then {
+      ann.name == "Bea"
+    }
+    when Adopt(rex)
+    then {
+      rex.name == "Bea"
+    }
+  }
+}`;
+
+test('a step that reads a clone of a row an earlier step changed leaves the journey to a task named by the step', async () => {
+    const { documents, services } = await buildWorkspace({ 'k.appling': SPLIT });
+    expect(errors(documents)).toEqual([]);
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
+    expect(result.entries.find(e => e.qn === 'k.RenameThenAdopt')?.missing.map(m => m.what)).toEqual(['write the test scenario_rename_then_adopt: step 2: rex holds a clone of ann from before an earlier step changed it']);
+});
+
 const POLICIES = `module p {
   role Clerk
   actor human Staff roles Clerk
@@ -638,4 +769,16 @@ test('REST interfaces and pages become Loco controllers and Tera views that hide
     expect(entries['s.Api'].status).toBe('generated');
     expect(entries['s.Orders'].status).toBe('generated');
     expect(entries['s.en'].status).toBe('generated');
+});
+
+test('a sensitive field is encrypted on the way to its column and the app needs the key to boot', async () => {
+    const { documents, services } = await buildWorkspace({ 'clinic.appling': `module clinic { role Doctor entity Patient { name: String ssn: String sensitive history: Text? sensitive policy { actor.is(Doctor) } policy read fields ssn, history { actor.is(Doctor) } } }` });
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'shop');
+    const files = applied(result);
+    expect(files.get('src/models/clinic_patients.rs')).toContain('ssn: ActiveValue::Set(stored::encrypt(&self.ssn)?),');
+    expect(files.get('src/models/clinic_patients.rs')).toContain('history: row.history.as_deref().map(stored::decrypt).transpose()?,');
+    expect(files.get('src/models/stored.rs')).toContain('pub fn encrypt(text: &str) -> Result<String, DbErr> {');
+    expect(files.get('src/app.rs')).toContain('crate::models::stored::field_key()');
+    expect(files.get('.env.example')).toContain('FIELD_ENCRYPTION_KEY=');
+    expect(result.steps.some(s => s.step.kind === 'command' && s.step.run.includes('aes-gcm@0.10'))).toBe(true);
 });

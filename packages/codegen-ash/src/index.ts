@@ -13,7 +13,7 @@ import { tenantSteps } from './tenants.js';
 import { check, defaultValue, invariantTests, transitionTests } from './model-tests.js';
 import { policyTests } from './policy-tests.js';
 import { coveredByScenario, scenarioSteps } from './scenario-tests.js';
-import { externalKeySteps, secretPlaceholders } from './vendors.js';
+import { encryptionSetup, externalKeySteps, isSensitive, keysModule, secretPlaceholders } from './vendors.js';
 import { app, attributeType, calculation, fieldPolicyOf, fieldsOf, fileOf, mix, moduleName, patch, relationTarget, leftToCode, task, typeModule } from './naming.js';
 
 const extension: CodegenExtension = {
@@ -40,6 +40,7 @@ const extension: CodegenExtension = {
         return [
             { kind: 'command', run: ['mix', 'igniter.new', app(context), ...(pages ? ['--with', 'phx.new', '--with-args=--no-install'] : []), '--install', install.join(','), '--yes', '--no-git'], cwd: '..', creates: ['mix.exs', 'lib/'] },
             ...(api && !pages ? [mix(['igniter.install', 'ash_json_api,bandit'])] : []),
+            ...encryptionSetup(context),
             { kind: 'command', run: ['mix', 'ash.codegen', 'initial_resources'], phase: 3, ...secretPlaceholders(context) }
         ];
     },
@@ -67,7 +68,7 @@ const extension: CodegenExtension = {
             ];
             // A scenario that runs the transition's action replaces its guessed tests.
             case 'Transition': return coveredByScenario(node.qn, context) ? [] : transitionTests(node, context);
-            case 'Scenario': return scenarioSteps(node, context);
+            case 'Scenario': return node.data.call ? scenarioSteps(node, context) : [];
             case 'Action': return actionSteps(node, context);
             case 'Machine': return machineSteps(node, context);
             case 'Job': return jobSteps(node, context);
@@ -150,6 +151,11 @@ function patchResource(text: string, entity: GraphNode, context: MapContext): st
     const fields = home?.resource ? homeFields(home, context) : fieldsOf(entity, context);
     if (home?.resource) text = constrainRoles(text, home);
     for (const field of fields) {
+        // Ash's builtin `:encrypted` type: the data layer holds only the ciphertext, so nothing filters or sorts by it.
+        if (isSensitive(field)) {
+            text = text.replace(new RegExp(`\\n([ \\t]*)attribute :${lastOf(field.qn)}, [^\\n]* do\\n`), (_, indent: string) =>
+                `\n${indent}attribute :${lastOf(field.qn)}, :encrypted do\n${['constraints keys: {' + keysModule(context) + ', :encryption_keys, []}', 'sensitive? true', 'filterable? false', 'sortable? false'].map(l => `${indent}  ${l}\n`).join('')}`);
+        }
         const value = defaultValue(field, context);
         if (value !== undefined) text = text.replace(new RegExp(`(\\n([ \\t]*)attribute :${lastOf(field.qn)}, [^\\n]* do\\n)`), `$1$2  default ${value}\n`);
         if (typeof field.data.describe === 'string') text = text.replace(new RegExp(`(\\n([ \\t]*)attribute :${lastOf(field.qn)}, [^\\n]* do\\n)`), (_, head: string, indent: string) => `${head}${indent}  description ${elixirString(field.data.describe as string)}\n`);

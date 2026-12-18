@@ -26,6 +26,7 @@ Requires Elixir 1.17 or later and the `igniter_new` archive (`mix archive.instal
 | field types | `:string`, `:integer`, `:decimal`, `:boolean`, `:date`, `:utc_datetime_usec`, `:duration`, `:uuid`; enums and value types by module; lists as arrays |
 | entity field | a `belongs_to` relationship, added after all resources exist |
 | `unique`, `?`, `default` | an identity, `allow_nil?`, `default` |
+| `sensitive` | Ash's builtin `:encrypted` attribute type, keyed by the environment variable `FIELD_ENCRYPTION_KEY` |
 | derived field | a calculation with an Ash expression |
 | `invariant` | a validation built from `compare`, `attribute_equals`, `attribute_in`, `present`, `all`, `any` and `negate` |
 | `action` on an entity | an update action: arguments for inputs, validations for preconditions and guards, `set_attribute` or `atomic_update` changes, and `transition_state` |
