@@ -15,6 +15,7 @@ Prebuilt, open source Appling modules to start an application from. `appling ini
 ```
 library/
   scores.json              estimated usage per module: appling init lists the modules by it
+  catalog.json             category and tags per module: the registry filters and searches by them
   <module>/<version>/      one folder per released version, such as crm/0.1.0
     <module>.appling       the module: module <module> { ... }
 ```

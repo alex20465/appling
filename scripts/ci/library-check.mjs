@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks the library folder: its layout (library/<module>/<version>/<files>.appling, scores.json) and every version of
+// Checks the library folder: its layout (library/<module>/<version>/<files>.appling, scores.json, catalog.json) and every version of
 // every module, validated by the built CLI (packages/cli/out/main.js) in one workspace with the newest version of
 // every other module, since modules import each other (auth.User).
 //
@@ -33,8 +33,10 @@ for (const name of modules) {
         }
     }
 }
-const scores = JSON.parse(readFileSync(join(LIBRARY, 'scores.json'), 'utf8'));
-for (const name of Object.keys(scores).filter(name => !modules.includes(name))) problems.push(`library/scores.json: no module ${name}`);
+for (const file of ['scores.json', 'catalog.json']) {
+    const entries = JSON.parse(readFileSync(join(LIBRARY, file), 'utf8'));
+    for (const name of Object.keys(entries).filter(name => !modules.includes(name))) problems.push(`library/${file}: no module ${name}`);
+}
 
 for (const name of modules) {
     for (const version of versions[name]) {
