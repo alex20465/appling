@@ -68,12 +68,12 @@ module sales {
 
     invariant "total never negative" { total >= 0 }
 
-    policy read { actor.is(Clerk) || actor.is(Customer) }
-    policy read fields total { actor.is(Clerk) || (actor.is(Customer) && status != draft) }
+    policy read { actor.is(Clerk) || actor.is(Buyer) }
+    policy read fields total { actor.is(Clerk) || (actor.is(Buyer) && status != draft) }
   }
 
   role Clerk
-  role Customer
+  role Buyer
 }
 ```
 
