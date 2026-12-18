@@ -183,6 +183,11 @@ test('keywords that are names stay names before a colon and as enum values', asy
         requires { limit > 0 && default != migration }
       }`)).toEqual([]);
     expect(errors(await build({ 'm.appling': 'module migration { }' }))).toEqual([]);
+    // auth names the library's user module and stays the keyword of an interface's authentication
+    expect(errors(await build({
+        'auth.appling': 'module auth {\n  export User\n  entity User {\n    email: String\n  }\n}',
+        'shop.appling': 'module shop {\n  entity Order {\n    buyer: auth.User\n  }\n  action Place on Order {\n  }\n  interface rest Api {\n    auth bearer\n    POST "/orders/{id}/place" -> Place\n  }\n}'
+    }))).toEqual([]);
 });
 
 test('a role holds a condition on the actor, and an actor binds to its entity', async () => {

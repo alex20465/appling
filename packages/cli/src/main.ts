@@ -10,11 +10,13 @@ import {
     recordGeneration, runMigrations, runPlan, workspaceReferences, type Plan, type PlannedInput
 } from '@appling/codegen';
 import { buildGraph, checkScenarios, dependencies, findApplingFiles, Simulator, writeRelease, type Graph, type ResolvedReference } from '@appling/model';
+import { add } from './add.js';
 import { inspect } from './inspect.js';
 import { init } from './init.js';
 
 const USAGE = [
-    'Usage: appling init [folder] [--name <name>] [--agents <claude,codex,opencode,gemini,antigravity>] [--stack <django|ash|go|rust|none>]',
+    'Usage: appling init [folder] [--name <name>] [--agents <claude,codex,opencode,gemini,antigravity>] [--stack <django|ash|go|rust|none>] [--with <module,...>]',
+    '       appling add <module[@version]>...',
     '       appling inspect [folder]',
     '       appling <check|fmt|graph> [files or folders...]',
     '       appling release <version> [files or folders...]',
@@ -24,7 +26,9 @@ const USAGE = [
 ].join('\n');
 
 async function main([command, ...args]: string[]): Promise<number> {
-    if (command === 'init') return init(args);
+    const check = (dir: string) => main(['check', projectRoot(dir)]);
+    if (command === 'init') return init(args, check);
+    if (command === 'add') return add(args, check);
     if (command === 'inspect') return inspect(args);
     const question = command === 'simulate' ? args.slice(0, args[0] === 'reach' ? 3 : 2) : command === 'refs' ? args.slice(0, 1) : [];
     if (!['check', 'fmt', 'graph', 'release', 'generate', 'simulate', 'refs'].includes(command) || ((command === 'release' || command === 'refs') && !args[0])

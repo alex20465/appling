@@ -168,6 +168,7 @@ Configuration and extensions:
 | `STACKS`, `STACK_LABELS`, `Stack` | The stacks by extension package (`django: '@appling/codegen-django'`, `ash`, `go`, `rust`) and their names; also from the browser safe `@appling/codegen/stacks` |
 | `addTarget(root, stack, name)` | Adds the stack's target (`build/<name>`) to `appling.config.json` unless it has one, and its `STACK_LOCAL` files to `.gitignore` |
 | `STACK_LOCAL`, `ignore(root, lines)` | Each stack's local files in a generated project; appends the lines `.gitignore` lacks |
+| `searchLibrary(query?)`, `readLibraryModule(spec, version?)`, `writeLibraryModule(root, release)`, `libraryUrl()` | The [library](../tools/library.md): its modules, the most used first (`LibraryModule[]`); one release of a module (`LibraryRelease`) by a spec such as `crm`, `crm@1.2` or `github:owner/repo/path/crm.appling`; its files written into the `models` folder of the project root, refusing to replace a file; the registry, `APPLING_LIBRARY` or `https://appling.tools/library` |
 | `CodegenExtension` | The extension contract: `name`, `templates` (the folder of its Nunjucks templates), `prerequisites`, `test`, `syncExclude` (paths `--sync` never reads or writes, `**` and `*` globs), `setup`, `steps`, `migrate` |
 | `Step`, `CommandStep`, `TemplateStep`, `TaskStep` | The three step kinds |
 | `MapContext`, `Prerequisite` | What an extension gets per node, and a tool it needs: `name`, `command`, `expect`, `hint` and `needed(graph)`, whether a model needs it (default: every model does) |
@@ -266,7 +267,7 @@ Tools and MCP:
 
 | Export | Purpose |
 |---|---|
-| `MODEL_TOOLS`, `AUTHORING_TOOLS`, `REGISTRY_TOOLS`, `REFERENCE_TOOLS`, `VIEW_TOOLS`, `Tools` | The tool definitions: description, zod input shape and `run(context, input)` |
+| `MODEL_TOOLS`, `AUTHORING_TOOLS`, `REGISTRY_TOOLS`, `REFERENCE_TOOLS`, `VIEW_TOOLS`, `LIBRARY_TOOLS`, `Tools` | The tool definitions: description, zod input shape and `run(context, input)` |
 | `define(definition)` | Types one tool definition by its input shape |
 | `operationSchema` | The zod schema of an edit operation |
 | `ToolContext`, `diskContext(project)` | Where tools read and write: the files on disk |

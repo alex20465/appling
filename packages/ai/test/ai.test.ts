@@ -7,6 +7,8 @@ import { expect, test } from 'vitest';
 import { writeRegistry } from '@appling/codegen';
 import type { Bubble, Show, Status } from '@appling/viz';
 import { createMcpServer, MAX_ATTEMPTS, Project, type VisualHost } from '../src/index.js';
+import { LIBRARY_TOOLS, diskContext } from '../src/tools.js';
+import { serveLibrary } from '../../codegen/test/library-registry.js';
 
 function workspace(): string {
     const root = mkdtempSync(join(tmpdir(), 'appling-ai-'));
@@ -19,7 +21,7 @@ test('the MCP server exposes model and registry tools and the registry prompt', 
     const client = new Client({ name: 'test', version: '1' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([createMcpServer(root).connect(serverTransport), client.connect(clientTransport)]);
-    expect((await client.listTools()).tools.map(t => t.name).sort()).toEqual(['check', 'code_references', 'edit', 'graph_query', 'implementation_status', 'language_reference', 'read_source', 'record_code_references', 'registry_next', 'registry_update', 'run_tests', 'set_icons', 'simulate', 'write_model_file']);
+    expect((await client.listTools()).tools.map(t => t.name).sort()).toEqual(['check', 'code_references', 'edit', 'graph_query', 'implementation_status', 'language_reference', 'library_add', 'library_read', 'library_search', 'read_source', 'record_code_references', 'registry_next', 'registry_update', 'run_tests', 'set_icons', 'simulate', 'write_model_file']);
     const text = async (name: string, args: Record<string, unknown>) => JSON.parse(((await client.callTool({ name, arguments: args })).content as { text: string }[])[0].text);
     expect((await text('language_reference', {})).pages).toContainEqual({ page: 'overview', title: 'Language overview', description: expect.any(String) });
     expect((await text('language_reference', { page: 'domain' })).markdown).toContain('entity');
@@ -44,6 +46,25 @@ test('the MCP server exposes model and registry tools and the registry prompt', 
     expect(readFileSync(join(root, 'models.py'), 'utf8')).not.toContain('step[2]');
     const prompt = await client.getPrompt({ name: 'implement_next_task' });
     expect((prompt.messages[0].content as { text: string }).text).toContain('registry_next');
+});
+
+test('library tools search, read and add modules, which the project then owns', async () => {
+    const registry = await serveLibrary();
+    process.env.APPLING_LIBRARY = registry.url;
+    try {
+        const root = mkdtempSync(join(tmpdir(), 'appling-ai-'));
+        const context = diskContext(new Project(root));
+        expect(await LIBRARY_TOOLS.library_search.run(context, { query: 'cr' })).toMatchObject({ modules: [{ name: 'crm', latest: '0.1.0' }] });
+        expect(await LIBRARY_TOOLS.library_read.run(context, { name: 'todo', version: '0.1' })).toMatchObject({ version: '0.1.0', files: [{ path: 'todo.appling' }] });
+        const todo = await LIBRARY_TOOLS.library_add.run(context, { name: 'todo' }) as { changed: string[], errors: string[] };
+        expect(todo.changed).toEqual([join('models', 'todo.appling')]);
+        expect(todo.errors.join('\n')).toContain("named 'auth.User'");
+        expect(await LIBRARY_TOOLS.library_add.run(context, { name: 'auth' })).toEqual({ ok: true, changed: [join('models', 'auth.appling')], errors: [] });
+        expect(await LIBRARY_TOOLS.library_add.run(context, { name: 'auth' })).toEqual({ error: `${join('models', 'auth.appling')} exists already; auth is not added.` });
+    } finally {
+        delete process.env.APPLING_LIBRARY;
+        registry.server.close();
+    }
 });
 
 test('registry tasks come in order, record attempts and stop after the limit', async () => {

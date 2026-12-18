@@ -19,6 +19,7 @@ node packages/cli/out/main.js graph [paths...]   # semantic graph as JSON
 pnpm test                   # vitest over packages/*/test
 pnpm vitest run packages/lang/test/validation.test.ts -t "name"   # one file, one test
 pnpm vitest run -u          # update snapshots (model, codegen-django, codegen-ash)
+node scripts/ci/library-check.mjs   # library/: layout, scores.json, every module version checked with the newest other modules
 node scripts/bench/check-scaling.mjs [copies...]   # time `check` on N copies of examples/ (catches superlinear validation)
 node scripts/bench/canvas-scaling.mjs [copies...]  # time growTree and layoutTree of the level canvas on N copies of examples/ (catches superlinear layout and routing)
 node scripts/bench/ai-modeling.mjs [--model sonnet] [--runs 1] [--brief name] [--keep]   # a fresh claude -p writes models from scripts/bench/briefs/ with only docs/language; scored by check

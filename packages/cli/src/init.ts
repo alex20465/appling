@@ -3,9 +3,10 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSyn
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { cancel, confirm, intro, isCancel, multiselect, outro, select, text } from '@clack/prompts';
-import { addTarget, CONFIG, ignore, projectRoot, STACKS, type Stack } from '@appling/codegen';
+import { cancel, confirm, intro, isCancel, log, multiselect, outro, select, text } from '@clack/prompts';
+import { addTarget, CONFIG, ignore, projectRoot, searchLibrary, STACKS, type Stack } from '@appling/codegen';
 import { findApplingFiles } from '@appling/model';
+import { fetchModules, placeModules, type Check } from './add.js';
 
 /** Referenced from node_modules, never copied, so updating @appling/ai updates what every agent reads. */
 const RULES = 'node_modules/@appling/ai/rules/appling.md';
@@ -54,16 +55,16 @@ export { STACKS, type Stack };
 
 export type Agent = keyof typeof AGENTS;
 /** `codegen: false` disables code generation in `appling.config.json`; a stack is then ignored. */
-export interface InitOptions { name: string; agents: Agent[]; stack?: Stack; codegen?: boolean }
+export interface InitOptions { name: string; agents: Agent[]; stack?: Stack; codegen?: boolean; /** Library modules to start with, such as crm or crm@1.2. */ modules?: string[] }
 
 const NAME = /^[a-z][a-z0-9_-]*$/;
 const NAME_HINT = 'lower case letters, digits, "-" and "_", starting with a letter';
 
-/** appling init [folder] [--name <name>] [--agents <a,b>] [--stack <stack|none> | --no-codegen]: asks for what the flags leave open. */
-export async function init(args: string[]): Promise<number> {
+/** appling init [folder] [--name <name>] [--agents <a,b>] [--stack <stack|none> | --no-codegen] [--with <a,b>]: asks for what the flags leave open. */
+export async function init(args: string[], check: Check): Promise<number> {
     let flags;
     try {
-        flags = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { name: { type: 'string' }, agents: { type: 'string' }, stack: { type: 'string' }, codegen: { type: 'boolean' } } });
+        flags = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { name: { type: 'string' }, agents: { type: 'string' }, stack: { type: 'string' }, codegen: { type: 'boolean' }, with: { type: 'string' } } });
     } catch (error) {
         console.error((error as Error).message);
         return 2;
@@ -73,7 +74,8 @@ export async function init(args: string[]): Promise<number> {
         name: flags.values.name,
         agents: flags.values.agents?.split(',').map(a => a.trim()),
         stack: flags.values.stack,
-        codegen: flags.values.codegen
+        codegen: flags.values.codegen,
+        modules: flags.values.with?.split(',').map(m => m.trim()).filter(Boolean)
     };
     const invalid = [
         given.name !== undefined && !NAME.test(given.name) && `--name: use ${NAME_HINT}`,
@@ -91,9 +93,11 @@ export async function init(args: string[]): Promise<number> {
         return 2;
     }
     const options = complete
-        ? { name: given.name!, agents: given.agents as Agent[], stack: given.stack === 'none' ? undefined : given.stack as Stack, codegen: given.codegen }
+        ? { name: given.name!, agents: given.agents as Agent[], stack: given.stack === 'none' ? undefined : given.stack as Stack, codegen: given.codegen, modules: given.modules }
         : await ask(dir, given);
     if (!options) return 1;
+    const releases = await fetchModules(options.modules ?? []);
+    if (!releases) return 1;
 
     mkdirSync(dir, { recursive: true });
     if (!existsSync(join(dir, 'package.json'))) writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: options.name, private: true }, null, 2) + '\n');
@@ -110,8 +114,9 @@ export async function init(args: string[]): Promise<number> {
         return 1;
     }
     scaffold(dir, options);
+    const checked = releases.length ? await placeModules(dir, releases, check) : 0;
     console.log(`Appling is set up for ${options.agents.map(a => AGENTS[a].label).join(', ')}. Start your agent in ${relative(process.cwd(), dir) || 'this folder'} and describe the application you want.`);
-    return 0;
+    return checked;
 }
 
 /** Writes the model, the generate target (or disables code generation) and each agent's wiring. Safe to run again: existing settings are kept. */
@@ -133,7 +138,7 @@ export function scaffold(dir: string, { name, agents, stack, codegen }: InitOpti
     }
 }
 
-async function ask(dir: string, given: { name?: string; agents?: string[]; stack?: string; codegen?: boolean }): Promise<InitOptions | undefined> {
+async function ask(dir: string, given: { name?: string; agents?: string[]; stack?: string; codegen?: boolean; modules?: string[] }): Promise<InitOptions | undefined> {
     intro('appling init');
     const name = given.name ?? await text({
         message: 'Project name',
@@ -147,11 +152,13 @@ async function ask(dir: string, given: { name?: string; agents?: string[]; stack
         required: true
     });
     if (isCancel(agents)) return stop();
+    const modules = given.modules ?? await chooseModules();
+    if (!modules) return stop();
     const codegen = given.stack !== undefined || (given.codegen ?? await confirm({ message: 'Generate code from the model?' }));
     if (isCancel(codegen)) return stop();
     if (!codegen) {
         outro('Installing');
-        return { name, agents: agents as Agent[], codegen: false };
+        return { name, agents: agents as Agent[], codegen: false, modules };
     }
     const stack = given.stack ?? await select({
         message: 'Stack to generate the application with',
@@ -159,7 +166,22 @@ async function ask(dir: string, given: { name?: string; agents?: string[]; stack
     });
     if (isCancel(stack)) return stop();
     outro('Installing');
-    return { name, agents: agents as Agent[], stack: stack === 'none' ? undefined : stack as Stack };
+    return { name, agents: agents as Agent[], stack: stack === 'none' ? undefined : stack as Stack, modules };
+}
+
+/** The library's modules to start with, the most used first; none when the library is not reachable, undefined when cancelled. */
+async function chooseModules(): Promise<string[] | undefined> {
+    const modules = await searchLibrary().catch((error: Error) => {
+        log.warn(`${error.message} Starting without library modules.`);
+        return [];
+    });
+    if (!modules.length) return [];
+    const chosen = await multiselect({
+        message: 'Library modules to start with',
+        options: modules.map(m => ({ value: m.name, label: m.name, hint: m.description })),
+        required: false
+    });
+    return isCancel(chosen) ? undefined : chosen;
 }
 
 function stop(): undefined {

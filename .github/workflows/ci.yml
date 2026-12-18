@@ -1,7 +1,8 @@
 name: CI
 
 # Checks every pull request and every push to main: build, the tests,
-# `appling check examples` and that `appling fmt` leaves the examples unchanged. The codegen coverage report plans
+# `appling check examples`, the library modules (scripts/ci/library-check.mjs) and that `appling fmt` leaves the
+# examples and the library unchanged. The codegen coverage report plans
 # every extension over the all-constructs fixture and the examples (scripts/ci/codegen-coverage.mjs), compares a pull
 # request with its base and keeps one sticky comment on it; on main it publishes the badge to the `badges` branch.
 # Compiling the generated projects is codegen-e2e.yml.
@@ -50,6 +51,14 @@ jobs:
         run: |
           node packages/cli/out/main.js fmt examples
           git diff --exit-code -- examples
+
+      - name: Check the library
+        run: node scripts/ci/library-check.mjs
+
+      - name: The library is in canonical form
+        run: |
+          node packages/cli/out/main.js fmt library
+          git diff --exit-code -- library
 
   coverage:
     name: Codegen coverage

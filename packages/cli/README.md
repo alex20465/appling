@@ -27,7 +27,8 @@ npx @appling/cli check models
 ## Usage
 
 ```sh
-appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack> | --no-codegen]
+appling init [folder] [--name <name>] [--agents <agents>] [--stack <stack> | --no-codegen] [--with <modules>]
+appling add <module[@version]>...
 appling inspect [folder]
 appling check [files or folders...]
 appling fmt   [files or folders...]
@@ -46,10 +47,18 @@ All files are loaded as one workspace, so references between modules resolve acr
 
 ### init
 
-Sets up a new project: writes `package.json` if missing, installs `@appling/cli`, `@appling/ai` and the stack's extension, writes a starter module, the generate target (an empty `appling.config.json` with `--stack none`) and the missing `.gitignore` lines (`node_modules/`, `.appling/view.json`, the stack's local files), and connects the chosen coding agents (`claude`, `codex`, `opencode`, `gemini`, `antigravity`) to the Appling MCP server, the `appling` skill and its rules, all referenced from `node_modules`. It asks for what the flags leave open; `--stack` takes `django`, `ash`, `go`, `rust` or `none`, and `--no-codegen` instead disables code generation (`"codegen": { "enabled": false }` in `appling.config.json`).
+Sets up a new project: writes `package.json` if missing, installs `@appling/cli`, `@appling/ai` and the stack's extension, writes a starter module, the generate target (an empty `appling.config.json` with `--stack none`) and the missing `.gitignore` lines (`node_modules/`, `.appling/view.json`, the stack's local files), and connects the chosen coding agents (`claude`, `codex`, `opencode`, `gemini`, `antigravity`) to the Appling MCP server, the `appling` skill and its rules, all referenced from `node_modules`. It asks for what the flags leave open; `--stack` takes `django`, `ash`, `go`, `rust` or `none`, and `--no-codegen` instead disables code generation (`"codegen": { "enabled": false }` in `appling.config.json`). `--with auth,crm` starts with modules of the [Appling library](https://appling.tools/docs/tools/library/); without it, `init` lists them and asks.
 
 ```sh
 npx @appling/cli init todo --name todo --agents claude,codex --stack django
+```
+
+### add
+
+Copies modules of the [Appling library](https://appling.tools/docs/tools/library/) into the `models` folder of the project, which owns them from then on, then checks the model. `crm` is the latest version, `crm@1.2` the newest `1.2.x`, `github:owner/repo/path/crm.appling` a file of a GitHub repository at its newest tag. It never replaces a file. A combination that does not validate, such as `crm` without the `auth` module it imports, stays written and exits with 1. `APPLING_LIBRARY` points to another registry.
+
+```sh
+npx appling add auth crm
 ```
 
 ### inspect

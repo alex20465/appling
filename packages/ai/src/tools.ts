@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { iconOf } from '@appling/viz/icons';
 import { Simulator, UNKNOWN, type EditOperation } from '@appling/model';
+import { readLibraryModule, searchLibrary, writeLibraryModule } from '@appling/codegen';
 import { Project, queryGraph, type Sources } from './project.js';
 import { languageReference } from './prompts.js';
 
@@ -170,5 +171,35 @@ export const VIEW_TOOLS = {
         }
     })
 };
+
+/** Tools for the Appling library: prebuilt modules to start an area of the model from. */
+export const LIBRARY_TOOLS = {
+    library_search: define({
+        description: 'Search the Appling library of prebuilt, open source modules (such as auth for users and log in, crm, shop, todo), the most used first: name, description, latest version. Search it before modeling a common area from scratch.',
+        input: { query: z.string().optional().describe('Text in the name or description, such as "invoice"; empty lists every module') },
+        run: async (_context, input) => attempt(async () => ({ modules: await searchLibrary(input.query) }))
+    }),
+    library_read: define({
+        description: 'Read a library module before adding it: its version, description and Appling source. A name is a library module such as crm, or a file of a GitHub repository such as github:owner/repo/path/crm.appling.',
+        input: { name: z.string(), version: z.string().optional().describe('A version such as 1.2 (the newest 1.2.x), or a git tag for a GitHub file; default: the latest') },
+        run: async (_context, input) => attempt(() => readLibraryModule(input.name, input.version))
+    }),
+    library_add: define({
+        description: 'Add a library module to the workspace: its files are copied into the models folder and owned by the project from then on. Adds nothing over an existing file. Returns the written files and the errors of the workspace with them, such as a module it imports that is missing (add that one too) or a clash with a declaration of the project; resolve them with the person.',
+        input: { name: z.string(), version: z.string().optional() },
+        run: async (context, input) => attempt(async () => {
+            const changed = writeLibraryModule(context.project.root, await readLibraryModule(input.name, input.version));
+            return { ok: true, changed, errors: await context.project.check() };
+        })
+    })
+};
+
+async function attempt<T>(run: () => Promise<T>): Promise<T | { error: string }> {
+    try {
+        return await run();
+    } catch (error) {
+        return { error: (error as Error).message };
+    }
+}
 
 export type Tools = Record<string, ToolDefinition<z.ZodRawShape>>;

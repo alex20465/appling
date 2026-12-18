@@ -21,6 +21,7 @@ It asks for these things:
 |---|---|
 | Project name | The `name` in `package.json`, the starter module and the generate target folder. Lower case letters, digits, `-` and `_`, starting with a letter |
 | Coding agents | The agents to connect, one or several |
+| Library modules | Prebuilt modules of the [library](../tools/library.md) to start with, such as `auth` and `crm`, the most used first; none is fine (`--with`) |
 | Generate code from the model? | Yes asks for the stack. No disables code generation in `appling.config.json` (`--no-codegen`), for a model you keep next to code you write yourself |
 | Stack | The code generation target: Django, Ash, Go or Rust, or decide later |
 

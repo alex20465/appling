@@ -416,7 +416,7 @@ Ident returns string:
     | 'page' | 'timeout' | 'sort' | 'when' | 'create' | 'read' | 'update' | 'delete' | 'per'
     | 'flow' | 'actor' | 'tenant' | 'set' | 'op' | 'human' | 'system' | 'thirdparty' | 'by' | 'asc'
     | 'desc' | 'remove' | 'rename' | 'retype' | 'roles' | 'second' | 'minute' | 'hour' | 'link'
-    | 'core' | 'supporting' | 'peripheral' | 'internal' | 'default' | 'limit' | 'messages' | 'migration' | 'is' | 'does' | 'title' | 'describe' | 'holds' | 'handles' | 'serves' | 'shows'
+    | 'core' | 'supporting' | 'peripheral' | 'internal' | 'default' | 'limit' | 'messages' | 'migration' | 'is' | 'does' | 'title' | 'describe' | 'holds' | 'handles' | 'serves' | 'shows' | 'auth'
     | 'setting' | 'secret' | 'scenario' | 'given' | 'then' | 'fails' | 'refused'
     | 'layout' | 'area' | 'arrange' | 'show' | 'banner' | 'complementary' | 'contentinfo' | 'search' | 'drawer' | 'modal' | 'main' | 'grid' | 'place' | 'span'
     | 'narrow' | 'medium' | 'wide' | 'icons' | 'icon' | 'tabs' | 'left' | 'right' | 'top' | 'bottom';

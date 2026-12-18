@@ -112,6 +112,16 @@ Edits are release aware: once the workspace has a release, renaming, retyping or
 
 In a project that [disables layout support](../reference/configuration.md#layout), `language_reference` has no `layout` page, and `write_model_file` and `edit` refuse a model that adds a layout. `language_reference` serves the pages of this documentation's language section, shipped inside the package, so an assistant that has never seen Appling can learn the syntax before it writes any. `write_model_file` creates new modules, which the edit operations cannot, for example when [deriving a model](#reverse-engineering-skill) from an existing application.
 
+### Library tools
+
+| Tool | Input | Returns |
+|---|---|---|
+| `library_search` | `query?` (string) | `{ modules }`: the [library](library.md)'s modules, the most used first, each with `name`, `description`, `score`, `latest` and `versions`; with a query only those whose name or description contains it |
+| `library_read` | `name` (string: a library module such as `crm`, or `github:owner/repo/path/crm.appling`), `version?` (string: such as `1.2` for the newest `1.2.x`, or a git tag) | `{ name, version, description, files }`, each file with `path` and `content` |
+| `library_add` | `name`, `version?` | `{ ok: true, changed, errors }`: the files written into the `models` folder of the project root and the errors of the workspace with them, as `check` reports them. The project owns the files from then on. `{ error }` when the module cannot be fetched or a file exists already |
+
+The server's instructions tell the assistant to search the library before it models a common area from scratch, such as users and log in, a shop or tasks, to propose the module that fits and to add it once you agree. Unlike `write_model_file`, `library_add` writes a module that does not validate yet, such as `crm` without the `auth` module it imports, and returns the errors to resolve with you.
+
 ### View tools
 
 | Tool | Input | Returns |

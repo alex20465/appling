@@ -66,7 +66,7 @@ source ~/Dev/appling/scripts/make-completion.bash
 
 | Job | Runs |
 |---|---|
-| Build and test | `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm test`, `node packages/cli/out/main.js check examples`, then `fmt examples` followed by `git diff --exit-code` |
+| Build and test | `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm test`, `node packages/cli/out/main.js check examples`, then `fmt examples` followed by `git diff --exit-code`, then `node scripts/ci/library-check.mjs` and `fmt library` followed by `git diff --exit-code` |
 | Codegen coverage | `node scripts/ci/codegen-coverage.mjs` on the pull request and on its base, written to the job summary |
 | Coverage comment | Posts the report as one comment on the pull request and updates it on every push. Pull requests from forks get no write token, so they only get the job summary |
 | Coverage badge | On `main` only: pushes the badge JSON to the `badges` branch, which the README shows through shields.io |

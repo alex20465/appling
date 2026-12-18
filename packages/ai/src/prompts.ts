@@ -27,6 +27,8 @@ export const MCP_INSTRUCTIONS = `This server serves the Appling model of the app
 
 The model is the source of truth for business logic. For any question about what the application does or allows (rules, states and their transitions, which actions exist, who may run them, what an action requires and changes, permissions, flows, the shape of the data), answer from the model first: find elements with graph_query, read them with read_source and ask simulate about behavior instead of reasoning it out. Read the application code only for how something is implemented or when the model does not cover it, and say so when the code and the model disagree. code_references tells where an element is implemented: the declarations marked with an @appling comment.
 
+Before modeling a common area from scratch (users and log in, customers and leads, a shop, tasks and the like), search the Appling library with library_search and propose the module that fits, with what library_read shows of it. Add it with library_add once the person agrees, then work on it like on any other module of the project.
+
 When the person asks for icons on the model's nodes, set them with set_icons (Lucide icon names): they belong to the inspector's canvas and are kept in .appling/view.json, so never write icons into the model or edit that file by hand.`;
 
 /** Added to the instructions of a project whose `appling.config.json` disables layouts. */

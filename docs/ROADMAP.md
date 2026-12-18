@@ -110,3 +110,4 @@ The floating window was removed with decision 7C of #15: the same views, bubbles
 - [x] More targets (Go, Rust) as extensions
 - [x] Simulator (`concept.md` section 5): evaluate expressions, preconditions, effects and transitions against sample data and actors
 - [x] L5 code generation
+- [ ] Concept library: prebuilt, open source modules in `library/<module>/<version>/` (auth, crm, shop, tickets, todo), served by the registry at https://appling.tools/library (a Rust service in the landing site repository: index of the GitHub folder, `github:` files by path, MCP), `appling init --with`, `appling add` and the `library_*` MCP tools. Open: the `/library` page of the landing site

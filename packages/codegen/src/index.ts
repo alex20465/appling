@@ -10,3 +10,4 @@ export * from './report.js';
 export * from './templates.js';
 export * from './layout.js';
 export * from './agents.js';
+export * from './library.js';

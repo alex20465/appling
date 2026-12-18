@@ -232,5 +232,6 @@ export function touchedBy(tool: string, input: Record<string, unknown>, result: 
         return { elements: [operation.op === 'add' ? operation.parent : operation.target], files };
     }
     if (tool === 'write_model_file') return { files: [String(input.path)] };
+    if (tool === 'library_add') return { files };
     return {};
 }
