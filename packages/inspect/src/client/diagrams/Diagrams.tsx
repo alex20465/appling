@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { LayoutCanvas, qualifiedOptions, ScreenCanvas, Select, UseCaseCanvas } from '@appling/viz/canvas';
-import { byRelevance, layoutViews, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
+import { byRelevance, layoutViews, reachedBy, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
 
 /** The views of the model in the order of the rail, each with the question it answers; a new view is one more entry. */
 export const MODEL_VIEWS: { id: ModelView, label: string, question: string, icon: string }[] = [
@@ -18,7 +18,7 @@ interface DiagramProps {
     icons?: Record<string, string>;
     selected?: string;
     onSelect(qn: string): void;
-    /** The actor whose screens the Screens view shows, held by the workspace. */
+    /** The actor whose screens the Screens view shows and whose part the Use cases view draws, held by the workspace. */
     actor?: string;
     onActor?(actor: string): void;
     /** Whether the project has layout support: without it the screens stand in no layout. */
@@ -43,10 +43,13 @@ function hidden(index: GraphIndex, kind: string, level: DiagramProps['level']): 
 
 const WIDEN = <>Nothing here is relevant enough for the level shown. Pick a wider level under <b>Show</b> at the top.</>;
 
-function UseCases({ index, name, level, icons, selected, onSelect }: DiagramProps) {
-    const diagram = useMemo(() => useCaseDiagram(index, level), [index, level]);
-    if (!diagram.useCases.length) return <Empty>{hidden(index, 'UseCase', level) ? WIDEN : <>No use cases yet. Declare a <code>usecase</code> that names the <code>actor</code> who starts it with <code>by</code>.</>}</Empty>;
-    return <UseCaseCanvas diagram={diagram} name={name} icons={icons} selected={selected} onSelect={onSelect} />;
+function UseCases({ index, name, level, icons, selected, onSelect, actor: picked, onActor }: DiagramProps) {
+    const whole = useMemo(() => useCaseDiagram(index, level), [index, level]);
+    const actor = whole.actors.find(a => a.qn === picked)?.qn;
+    // only what the chosen actor reaches is drawn; without one the actors stand alone
+    const diagram = useMemo(() => reachedBy(whole, actor ?? ''), [whole, actor]);
+    if (!whole.useCases.length) return <Empty>{hidden(index, 'UseCase', level) ? WIDEN : <>No use cases yet. Declare a <code>usecase</code> that names the <code>actor</code> who starts it with <code>by</code>.</>}</Empty>;
+    return <UseCaseCanvas diagram={diagram} name={name} icons={icons} selected={selected} actor={actor} onActor={onActor} onSelect={onSelect} />;
 }
 
 function Screens({ index, name, level, selected, onSelect, actor: picked, onActor: setPicked = () => undefined, layouts }: DiagramProps) {

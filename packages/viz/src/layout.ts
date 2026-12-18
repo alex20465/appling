@@ -535,6 +535,19 @@ export interface UseCaseChip extends DiagramElement {
     h: number;
 }
 
+/** A line from a use case to what it includes or its flow offers: the arrow as an SVG path and its label, which stands before the arrow head. */
+export interface UseCaseJoin {
+    from: string;
+    to: string;
+    /** The flow whose pages offer the action; an include has none. */
+    flow?: DiagramElement;
+    path: string;
+    text: string;
+    label: Point;
+    /** Half the width of the label. */
+    half: number;
+}
+
 export interface PlacedUseCases {
     width: number;
     height: number;
@@ -542,18 +555,23 @@ export interface PlacedUseCases {
     boundary: Box;
     actors: UseCaseChip[];
     useCases: (UseCaseChip & { subfunction?: boolean })[];
-    /** A curve from the right edge of the actor to the left edge of the use case. */
+    /** A curve from the right edge of the actor to the left edge of the use case or action. */
     associations: { actor: string, useCase: string, from: Point, to: Point, path: string }[];
-    /** The arrow as an SVG path, and the middle of it, where its label stands. */
-    includes: { from: string, to: string, path: string, label: Point }[];
+    includes: UseCaseJoin[];
+    offers: UseCaseJoin[];
 }
 
 const GOAL_ROW = 100;
+const ACTOR_ROW = 64;
 const SUB_ROW = 72;
-const CASE_GAP = 150;
 const CHIP_HALF = 26;
 /** Room for the cell with the icon and the padding around the name, as on the level canvas. */
 const CHIP_PAD = 48 + 30;
+/** Between the trunks of two use cases that run down beside the same rows. */
+const LANE = 14;
+/** Between a label and the chip its arrow ends at, and between a label and the nearest trunk. */
+const HEAD = 16;
+const LABEL_GAP = 6;
 
 /** Half the width of a chip that fits the longest of the labels. */
 function chipHalf(labels: string[], least: number): number {
@@ -567,49 +585,82 @@ function sCurve([x1, y1]: Point, [x2, y2]: Point): string {
 }
 
 /**
- * Places a use case diagram: the use cases in a column inside the system boundary, an included one right below the
- * one that includes it, the subfunctions in a column to the right beside the use cases that include them, and each
- * actor left of the boundary beside the use cases it starts, so no line runs through another chip.
+ * Places a use case diagram inside the system boundary. What an actor reaches stands in one column: a use case, right
+ * below it what it includes or its flow offers, then the actions actors run on their own. An action only a use case
+ * leads to stands in a column to the right, beside that use case. The actors are a list left of the boundary, in their
+ * order, so no association runs through a chip. A line to a chip of the same column runs down a trunk beside it,
+ * every use case on a trunk of its own, and each label stands before its arrow head, so no two labels meet.
  */
 export function layoutUseCases(diagram: UseCaseDiagram): PlacedUseCases {
-    const goals = diagram.useCases.filter(u => !u.subfunction);
-    const subs = diagram.useCases.filter(u => u.subfunction);
-    const order: typeof goals = [];
-    const visit = (u: typeof goals[number]) => {
+    const joins = [...diagram.includes.map(i => ({ ...i, text: 'include' })), ...diagram.offers.map(o => ({ ...o, text: o.flow.label }))]
+        .map(j => ({ ...j, half: j.text.length * 3.4 + 10 }));
+    const reached = new Set(diagram.associations.map(a => a.useCase));
+    const front = diagram.useCases.filter(u => !u.subfunction || reached.has(u.qn));
+    const back = diagram.useCases.filter(u => !front.includes(u));
+    const order: typeof front = [];
+    const visit = (u: typeof front[number]) => {
         if (order.includes(u)) return;
         order.push(u);
-        diagram.includes.filter(i => i.from === u.qn).forEach(i => { const to = goals.find(g => g.qn === i.to); if (to) visit(to); });
+        joins.filter(j => j.from === u.qn).forEach(j => { const to = front.find(f => f.qn === j.to); if (to) visit(to); });
     };
-    [...goals.filter(g => !diagram.includes.some(i => i.to === g.qn)), ...goals].forEach(visit);
-    const [actorW, goalW, subW] = [chipHalf(diagram.actors.map(a => a.label), 90), chipHalf(goals.map(g => g.label), 110), chipHalf(subs.map(u => u.label), 90)];
+    [...front.filter(f => !f.subfunction && !joins.some(j => j.to === f.qn)), ...front].forEach(visit);
+    /** The first in the column that leads to an action of the right column, which stands beside it. */
+    const beside = (u: typeof front[number]) => back.filter(b => order.find(o => joins.some(j => j.from === o.qn && j.to === b.qn)) === u);
+
+    const [actorW, frontW, backW] = [chipHalf(diagram.actors.map(a => a.label), 90), chipHalf(front.map(f => f.label), 110), chipHalf(back.map(u => u.label), 90)];
     const actorX = MARGIN + actorW;
-    const left = actorX + actorW + 80;
-    const goalX = left + 40 + goalW;
+    // the more an actor reaches, the more room its fan of curves gets
+    const left = actorX + actorW + 80 + Math.min(200, 6 * front.length);
+    const frontX = left + 40 + frontW;
     const top = MARGIN + 24 + 40 + CHIP_HALF;
-    const placedGoals = order.map((g, row) => ({ ...g, x: goalX, y: top + row * GOAL_ROW, w: goalW, h: CHIP_HALF }));
-    const yOf = new Map(placedGoals.map(g => [g.qn, g.y]));
-    const subX = goalX + goalW + CASE_GAP + subW;
-    const placedSubs = spread(subs.map(u => ({ ...u, y: mean(diagram.includes.filter(i => i.to === u.qn).map(i => yOf.get(i.from) ?? top)) })), SUB_ROW, top)
-        .map(u => ({ ...u, x: subX, w: subW, h: CHIP_HALF }));
-    const useCases = [...placedGoals, ...placedSubs];
+    const useCases: PlacedUseCases['useCases'] = [];
+    let y = top;
+    for (const u of order) {
+        const subs = beside(u);
+        useCases.push({ ...u, x: frontX, y, w: frontW, h: CHIP_HALF });
+        subs.forEach((b, i) => useCases.push({ ...b, x: 0, y: y + i * SUB_ROW, w: backW, h: CHIP_HALF }));
+        y += Math.max(u.subfunction ? SUB_ROW : GOAL_ROW, subs.length * SUB_ROW);
+    }
     const at = new Map(useCases.map(u => [u.qn, u]));
-    const includes = diagram.includes.map(i => {
-        const [from, to] = [at.get(i.from)!, at.get(i.to)!];
-        if (from.x !== to.x) {
-            const [start, end]: Point[] = [[from.x + from.w, from.y], [to.x - to.w, to.y]];
-            return { ...i, path: sCurve(start, end), label: [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2] as Point };
+
+    // a trunk per use case that leads to chips of its own column, in the first lane that is free beside its rows
+    const edge = frontX + frontW;
+    const within = joins.filter(j => at.get(j.to)!.x === frontX);
+    const lanes: number[] = [];
+    const laneOf = new Map<string, number>();
+    for (const u of order.filter(o => within.some(j => j.from === o.qn))) {
+        const ys = [at.get(u.qn)!.y, ...within.filter(j => j.from === u.qn).map(j => at.get(j.to)!.y)];
+        const lane = [...lanes, -Infinity].findIndex(end => end < Math.min(...ys));
+        lanes[lane] = Math.max(...ys);
+        laneOf.set(u.qn, lane);
+    }
+    /** The room the labels of the lines into one chip need side by side, for the chip with the most. */
+    const room = (lines: typeof joins) => Math.max(0, ...lines.map(l => lines.filter(o => o.to === l.to).reduce((sum, o) => sum + 2 * o.half + LABEL_GAP, 0)));
+    const stub = HEAD + room(within) + HEAD;
+    const trunks = edge + stub + lanes.length * LANE;
+    const reach = HEAD + room(joins.filter(j => !within.includes(j))) + HEAD;
+    const backX = trunks + 60 + reach + backW;
+    for (const u of useCases) if (u.x === 0) u.x = backX;
+
+    const taken = new Map<string, number>();
+    const placedJoins: UseCaseJoin[] = joins.map(j => {
+        const [from, to] = [at.get(j.from)!, at.get(j.to)!];
+        // a second label of the same chip stands beside the first
+        const before = HEAD + (taken.get(j.to) ?? 0) + j.half;
+        taken.set(j.to, before + j.half + LABEL_GAP - HEAD);
+        if (to.x === backX) {
+            const end = to.x - to.w;
+            return { ...j, path: `${sCurve([edge, from.y], [end - reach, to.y])} H ${end}`, label: [end - before, to.y] };
         }
-        // within the column: out of the right edge and back into it, the label on the middle of the curve
-        const [x, out] = [from.x + from.w, from.x + from.w + 64];
-        const [y1, y2] = [from.y + 10, to.y - 10];
-        return { ...i, path: `M ${x} ${y1} C ${out} ${y1}, ${out} ${y2}, ${x} ${y2}`, label: [x + 48, (y1 + y2) / 2] as Point };
+        const trunk = edge + stub + laneOf.get(j.from)! * LANE;
+        const turn = Math.sign(to.y - from.y) * 8;
+        return { ...j, path: `M ${edge} ${from.y} H ${trunk - 8} Q ${trunk} ${from.y}, ${trunk} ${from.y + turn} V ${to.y - turn} Q ${trunk} ${to.y}, ${trunk - 8} ${to.y} H ${edge}`, label: [edge + before, to.y] };
     });
+
     const bottom = Math.max(top, ...useCases.map(u => u.y + u.h)) + 40;
-    const right = Math.max(subs.length ? subX + subW : goalX + goalW, ...includes.map(i => i.label[0] + 40)) + 40;
+    const right = (back.length ? backX + backW : trunks) + 40;
     const boundary = { x: left, y: MARGIN + 24, width: right - left, height: bottom - MARGIN - 24 };
-    const started = (actor: string) => diagram.associations.filter(a => a.actor === actor).map(a => yOf.get(a.useCase)!).filter(y => y !== undefined);
-    const actors = spread(diagram.actors.map(a => ({ ...a, y: started(a.qn).length ? mean(started(a.qn)) : bottom })), GOAL_ROW, top)
-        .map(a => ({ ...a, x: actorX, w: actorW, h: CHIP_HALF }));
+    const actors = diagram.actors.map((a, row) => ({ ...a, x: actorX, y: top + row * ACTOR_ROW, w: actorW, h: CHIP_HALF }));
     return {
         width: right + MARGIN,
         height: Math.max(bottom, ...actors.map(a => a.y + a.h)) + MARGIN, boundary, actors, useCases,
@@ -618,17 +669,9 @@ export function layoutUseCases(diagram: UseCaseDiagram): PlacedUseCases {
             const [from, to]: Point[] = [[actor.x + actor.w, actor.y], [useCase.x - useCase.w, useCase.y]];
             return { ...a, from, to, path: sCurve(from, to) };
         }),
-        includes
+        includes: placedJoins.filter(j => !j.flow),
+        offers: placedJoins.filter(j => j.flow)
     };
-}
-
-/** Keeps the wished `y` of each item in order, pushing items down until they stand `gap` apart. */
-function spread<T extends { y: number }>(items: T[], gap: number, top: number): T[] {
-    let last = top - gap;
-    return [...items].sort((a, b) => a.y - b.y).map(item => {
-        last = Math.max(item.y, last + gap);
-        return { ...item, y: last };
-    });
 }
 
 const STATE_RANK = 190;

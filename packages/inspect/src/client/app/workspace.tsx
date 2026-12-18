@@ -47,7 +47,7 @@ function useWorkspaceState() {
     const [marked, setMarked] = useState(true);
     /** Whether the task board lies over the canvas. */
     const [board, setBoard] = useState(false);
-    /** The actor of the Screens view, kept here so it outlives a visit to another view. */
+    /** The actor of the Screens and Use cases views, kept here so it outlives a visit to another view. */
     const [actor, setActor] = useState<string>();
 
     const locations = useRef<Snapshot['locations']>({});

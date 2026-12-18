@@ -6,7 +6,7 @@ import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, regionsOf, relations, frameOf, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, reachedBy, regionsOf, relations, frameOf, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
     type Card, type Flow, type TreeNode
 } from '../src/views.js';
 
@@ -568,32 +568,39 @@ const SHOP = `module shop {
 }
 `;
 
-test('the use case diagram draws the declared actors, who starts which use case, and «include» of what the steps call', async () => {
+test('the use case diagram draws who starts which use case and runs which action, «include» of what the steps call and what a flow offers', async () => {
     const diagram = useCaseDiagram(await indexOf({ 'shop.appling': SHOP }));
     expect(diagram.actors.map(a => a.label).sort()).toEqual(['Clerk', 'Customer', 'Robot']);
-    // the actions the steps call follow the use cases as subfunctions; a query a step calls is no use case
+    // the actions follow the use cases; a query a step calls is no use case
     expect(diagram.useCases.map(u => `${u.label}${u.subfunction ? ' (subfunction)' : ''}`).sort()).toEqual(['Audit', 'Checkout', 'Notify', 'Pay (subfunction)', 'Refund (subfunction)']);
-    // a role after `by` associates the actors that hold it, an actor only itself
-    expect(diagram.associations).toEqual(expect.arrayContaining([{ actor: 'shop.Customer', useCase: 'shop.Checkout' }, { actor: 'shop.Clerk', useCase: 'shop.Audit' }, { actor: 'shop.Robot', useCase: 'shop.Notify' }]));
-    expect(diagram.associations).toHaveLength(3);
+    // a role after `by` associates the actors that hold it, an actor only itself; an actor also runs the actions its pages offer it
+    expect(diagram.associations).toEqual(expect.arrayContaining([
+        { actor: 'shop.Customer', useCase: 'shop.Checkout' }, { actor: 'shop.Clerk', useCase: 'shop.Audit' }, { actor: 'shop.Robot', useCase: 'shop.Notify' },
+        { actor: 'shop.Customer', useCase: 'shop.Pay' }, { actor: 'shop.Clerk', useCase: 'shop.Refund' }
+    ]));
+    expect(diagram.associations).toHaveLength(5);
     expect(diagram.includes).toEqual(expect.arrayContaining([
         { from: 'shop.Checkout', to: 'shop.Pay' }, { from: 'shop.Checkout', to: 'shop.Notify' }, { from: 'shop.Notify', to: 'shop.Refund' }
     ]));
     expect(diagram.includes).toHaveLength(3);
+    // the pages of the flow offer Pay, which a step calls already, and Refund, which the customer who starts Checkout may not run
+    expect(diagram.offers).toEqual([]);
 
     const placed = layoutUseCases(diagram);
     const at = (qn: string) => placed.useCases.find(u => u.qn === qn)!;
-    // an included use case stands right below the one that includes it, subfunctions to the right
-    expect(at('shop.Notify').y - at('shop.Checkout').y).toBe(100);
-    expect(at('shop.Pay').x).toBeGreaterThan(at('shop.Checkout').x);
+    // what a use case includes stands below it in the same column, since an actor reaches it too
+    expect(at('shop.Pay').y - at('shop.Checkout').y).toBe(100);
+    expect(at('shop.Notify').y).toBeGreaterThan(at('shop.Pay').y);
+    expect(new Set(placed.useCases.map(u => u.x)).size).toBe(1);
     for (const u of placed.useCases) {
         expect(u.x - u.w).toBeGreaterThan(placed.boundary.x);
         expect(u.x + u.w).toBeLessThan(placed.boundary.x + placed.boundary.width);
         expect(u.y + u.h).toBeLessThan(placed.boundary.y + placed.boundary.height);
     }
     for (const a of placed.actors) expect(a.x + a.w).toBeLessThan(placed.boundary.x);
-    // an actor stands beside the use case it starts, and its curve runs through no other chip
-    expect(placed.actors.find(a => a.qn === 'shop.Customer')!.y).toBe(at('shop.Checkout').y);
+    // the actors are a list from the top, in their order, and their curves run through no chip
+    expect(placed.actors.map(a => a.y - placed.actors[0].y)).toEqual([0, 64, 128]);
+    expect(placed.actors[0].y).toBe(at('shop.Checkout').y);
     for (const line of placed.associations) for (const u of placed.useCases.filter(u => u.qn !== line.useCase)) {
         const [[x1, y1], [x2, y2]] = [line.from, line.to];
         for (const t of [0.25, 0.5, 0.75, 0.95]) {
@@ -604,6 +611,31 @@ test('the use case diagram draws the declared actors, who starts which use case,
             expect(Math.abs(x - u.x) < u.w && Math.abs(y - u.y) < u.h, `${line.actor} to ${line.useCase} through ${u.qn}`).toBe(false);
         }
     }
+});
+
+test('a flow offers the actions of its pages with its use case, an actor that reaches nothing is left out, and no two labels meet', async () => {
+    const diagram = useCaseDiagram(await indexOf({ ...examples(), 'idle.appling': 'module idle {\n  actor human Bystander\n}\n' }));
+    expect(diagram.actors.map(a => a.qn).sort()).toEqual(['crm.Employee', 'sales.Shopper']);
+    // Convert calls Win itself; its flow leads over pages that also offer Contact and Lose to the employee who starts it
+    expect(diagram.offers.map(o => `${o.from} ${o.flow.label} ${o.to}`).sort()).toEqual(['crm.Convert ConvertFlow crm.Contact', 'crm.Convert ConvertFlow crm.Lose']);
+    expect(diagram.associations).toContainEqual({ actor: 'crm.Employee', useCase: 'crm.Lose' });
+    expect(diagram.associations).not.toContainEqual({ actor: 'sales.Shopper', useCase: 'sales.Cancel' });
+
+    // of one actor only what it starts or runs and what that includes or offers is left, beside every actor
+    const shopper = reachedBy(diagram, 'sales.Shopper');
+    expect(shopper.actors).toEqual(diagram.actors);
+    expect(shopper.useCases.map(u => u.qn).sort()).toEqual(['sales.Checkout', 'sales.PlaceOrder']);
+    expect(shopper.associations.every(a => a.actor === 'sales.Shopper')).toBe(true);
+    expect(shopper.includes).toEqual([{ from: 'sales.Checkout', to: 'sales.PlaceOrder' }]);
+    expect(reachedBy(diagram, 'crm.Employee').offers).toEqual(diagram.offers);
+    expect(reachedBy(diagram, '').useCases).toEqual([]);
+
+    const placed = layoutUseCases(diagram);
+    const labels = [...placed.includes, ...placed.offers];
+    expect(labels.map(l => l.text)).toEqual(expect.arrayContaining(['include', 'ConvertFlow']));
+    // Contact is included by FollowUp and offered by the flow of Convert: its two labels stand side by side
+    for (const a of labels) for (const b of labels) if (a !== b && a.label[1] === b.label[1]) expect(Math.abs(a.label[0] - b.label[0])).toBeGreaterThanOrEqual(a.half + b.half);
+    for (const l of labels) for (const u of placed.useCases) expect(Math.abs(l.label[0] - u.x) < u.w + l.half && Math.abs(l.label[1] - u.y) < u.h, `${l.text} of ${l.to} on ${u.qn}`).toBe(false);
 });
 
 test('a state diagram stands the initial state on top under its pseudostate and keeps the states apart', async () => {

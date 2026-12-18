@@ -702,28 +702,66 @@ export interface DiagramElement {
 
 /** A UML use case diagram of the whole application, in one system boundary. */
 export interface UseCaseDiagram {
+    /** The actors that start a use case or run an action; an actor that does neither is left out. */
     actors: DiagramElement[];
-    /** The use cases, then the actions their steps call as subfunctions. */
+    /** The use cases, then the actions (`subfunction`): those a step calls, a flow offers or an actor runs itself. */
     useCases: (DiagramElement & { subfunction?: boolean })[];
-    /** An actor starts a use case: one of the use case's policies names the actor or one of its roles. */
+    /**
+     * An actor starts a use case (one of its policies names the actor or one of its roles), or runs an action itself:
+     * one of its pages offers the action and the simulator does not refuse it.
+     */
     associations: { actor: string, useCase: string }[];
     /** A step of a use case calls another use case or an action, which it always runs. */
     includes: { from: string, to: string }[];
+    /** A page of a use case's flow offers an action that an actor who starts the use case may run and no step calls. */
+    offers: { from: string, to: string, flow: DiagramElement }[];
 }
 
 export function useCaseDiagram(index: GraphIndex, level?: RelevanceLevel): UseCaseDiagram {
     const element = (node: GraphNode) => ({ qn: node.qn, label: shortName(node.qn, index) });
-    const useCases = byRelevance(index, 'UseCase').filter(u => relevantFor(index, u.qn, level));
-    // an actor that starts a drawn use case is drawn whatever its own relevance
-    const starts = new Set(useCases.flatMap(useCase => startedBy(index, useCase.qn)));
-    const actors = byRelevance(index, 'Actor').filter(a => starts.has(a.qn) || relevantFor(index, a.qn, level));
-    const associations = useCases.flatMap(useCase => startedBy(index, useCase.qn).map(actor => ({ actor, useCase: useCase.qn })));
+    const drawn = (qn: string) => relevantFor(index, qn, level);
+    const useCases = byRelevance(index, 'UseCase').filter(u => drawn(u.qn));
+    const starts = useCases.flatMap(useCase => startedBy(index, useCase.qn).map(actor => ({ actor, useCase: useCase.qn })));
     // a call step always runs what it calls; a handler or the timeout of an await only in a special case
     const calls = (useCase: GraphNode) => ((useCase.data.steps as StepData[] | undefined) ?? []).flatMap(step => step.$type === 'CallStep' ? [step.call!.target] : [])
-        .filter(target => target !== useCase.qn && ['UseCase', 'Action'].includes(index.nodes.get(target)?.kind ?? '') && relevantFor(index, target, level));
+        .filter(target => target !== useCase.qn && ['UseCase', 'Action'].includes(index.nodes.get(target)?.kind ?? '') && drawn(target));
     const includes = useCases.flatMap(useCase => [...new Set(calls(useCase))].map(to => ({ from: useCase.qn, to })));
-    const subfunctions = [...new Set(includes.map(i => i.to))].map(qn => index.nodes.get(qn)!).filter(n => n.kind === 'Action');
-    return { actors: actors.map(element), useCases: [...useCases.map(element), ...subfunctions.map(n => ({ ...element(n), subfunction: true }))], associations, includes };
+    const runs = byRelevance(index, 'Actor').flatMap(actor => offered(index, actor.qn).filter(action => drawn(action.qn)).map(action => ({ actor: actor.qn, useCase: action.qn })));
+    const offers = byRelevance(index, 'Flow').flatMap(flow => {
+        const from = flow.data.usecase as string;
+        const starters = starts.filter(s => s.useCase === from).map(s => s.actor);
+        const onPages = new Set((flow.data.pages as string[]).flatMap(page => pageActions(index.nodes.get(page)!)));
+        return [...onPages].filter(to => !includes.some(i => i.from === from && i.to === to) && runs.some(r => r.useCase === to && starters.includes(r.actor)))
+            .map(to => ({ from, to, flow: element(flow) }));
+    });
+    const associations = [...starts, ...runs];
+    // an actor that starts a drawn use case is drawn whatever its own relevance
+    const actors = byRelevance(index, 'Actor').filter(a => associations.some(s => s.actor === a.qn));
+    const actions = [...new Set([...includes, ...offers].map(i => i.to).concat(runs.map(r => r.useCase)))].map(qn => index.nodes.get(qn)!).filter(n => n.kind === 'Action');
+    return { actors: actors.map(element), useCases: [...useCases.map(element), ...actions.map(n => ({ ...element(n), subfunction: true }))], associations, includes, offers };
+}
+
+/** The part of a use case diagram one actor reaches: what it starts or runs and what that includes or offers, beside every actor. */
+export function reachedBy(diagram: UseCaseDiagram, actor: string): UseCaseDiagram {
+    const associations = diagram.associations.filter(a => a.actor === actor);
+    const reached = new Set(associations.map(a => a.useCase));
+    for (let size = 0; size !== reached.size;) {
+        size = reached.size;
+        for (const join of [...diagram.includes, ...diagram.offers]) if (reached.has(join.from)) reached.add(join.to);
+    }
+    return {
+        actors: diagram.actors,
+        useCases: diagram.useCases.filter(u => reached.has(u.qn)),
+        associations,
+        includes: diagram.includes.filter(i => reached.has(i.from)),
+        offers: diagram.offers.filter(o => reached.has(o.from))
+    };
+}
+
+/** The actions a page offers: those of its lists and details and the ones its forms submit. */
+function pageActions(page: GraphNode): string[] {
+    const components = (page.data.components ?? []) as { actions?: string[], submits?: string }[];
+    return [...new Set(components.flatMap(c => [...(c.actions ?? []), ...(c.submits ? [c.submits] : [])]))];
 }
 
 /** The declarations of a kind, the most relevant first. */
@@ -810,6 +848,17 @@ export function layoutViews(index: GraphIndex): LayoutView[] {
     }));
 }
 
+/**
+ * The regions a page stands in on one screen size: those of its layout, or without a layout the siders and footers of
+ * the others. A sider or a footer holds the navigations of every layout's, so a navigation keeps its place from page to page.
+ */
+export function frameOf(layouts: LayoutView[], layout?: LayoutView, size?: ScreenSize): LayoutRegion[] {
+    const framing = (r: LayoutRegion) => r.kind === 'sider' || r.kind === 'footer';
+    const others = layouts.filter(l => l !== layout).flatMap(l => l.regions).filter(framing);
+    const own = layout ? regionsOf(layout, size) : others.filter((r, i) => others.findIndex(o => o.kind === r.kind) === i);
+    return own.map(r => framing(r) ? { ...r, menus: [...new Set([...r.menus, ...others.filter(o => o.kind === r.kind).flatMap(o => o.menus)])] } : r);
+}
+
 interface ComponentData {
     $type: 'ListView' | 'DetailView' | 'FormView';
     query?: string;
@@ -831,17 +880,6 @@ export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLe
     const layoutOf = (page: string) => layouts.find(l => l.pages.some(p => p.qn === page));
     const parts = (page: GraphNode) => ((page.data.components ?? []) as ComponentData[]).map((c, i): ScreenPart => ({
         kind: partKind(c.$type), span: layoutOf(page.qn)?.pages.find(p => p.qn === page.qn)!.parts[i].span,
-/**
- * The regions a page stands in on one screen size: those of its layout, or without a layout the siders and footers of
- * the others. A sider or a footer holds the navigations of every layout's, so a navigation keeps its place from page to page.
- */
-export function frameOf(layouts: LayoutView[], layout?: LayoutView, size?: ScreenSize): LayoutRegion[] {
-    const framing = (r: LayoutRegion) => r.kind === 'sider' || r.kind === 'footer';
-    const others = layouts.filter(l => l !== layout).flatMap(l => l.regions).filter(framing);
-    const own = layout ? regionsOf(layout, size) : others.filter((r, i) => others.findIndex(o => o.kind === r.kind) === i);
-    return own.map(r => framing(r) ? { ...r, menus: [...new Set([...r.menus, ...others.filter(o => o.kind === r.kind).flatMap(o => o.menus)])] } : r);
-}
-
         query: c.query, projection: c.projection, submits: c.submits,
         fields: (c.submits ? index.children(c.submits).filter(m => m.kind === 'Param') : c.picks?.length ? c.picks.map(p => index.nodes.get(p)!) : index.children(c.projection ?? '').filter(m => m.kind === 'ProjectionField'))
             .map(m => localName(m.qn, index)),
@@ -1150,9 +1188,7 @@ export function abilities(index: GraphIndex, access: Access[]): Map<string, Abil
             group.push(entry);
             continue;
         }
-        const components = (node.data.components ?? []) as { actions?: string[], submits?: string }[];
-        const offered = [...new Set(components.flatMap(c => [...(c.actions ?? []), ...(c.submits ? [c.submits] : [])]))];
-        group.push({ ...entry, offers: offered.map(a => byTarget.get(a)).filter(a => a !== undefined) });
+        group.push({ ...entry, offers: pageActions(node).map(a => byTarget.get(a)).filter(a => a !== undefined) });
     }
     return new Map([...groups].filter(([, entries]) => entries.length));
 }

@@ -43,14 +43,14 @@ interface CanvasProps {
     onOpenFile?(file: string, line: number): void;
 }
 
-interface Camera {
+export interface Camera {
     x: number;
     y: number;
     k: number;
 }
 
 /** The camera zoomed by a factor, within its limits, around a point of the canvas that stays where it is. */
-function scaled(c: Camera, factor: number, px: number, py: number): Camera {
+export function scaled(c: Camera, factor: number, px: number, py: number): Camera {
     const k = Math.min(2.5, Math.max(0.15, c.k * factor));
     return { k, x: px - (px - c.x) * (k / c.k), y: py - (py - c.y) * (k / c.k) };
 }

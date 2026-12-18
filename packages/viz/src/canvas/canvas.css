@@ -232,19 +232,22 @@ button.card-row:hover { background: var(--appling-surface-hover); }
 @media (pointer: coarse) { .tool-group button { min-width: 38px; height: 38px; } }
 
 /* The use case diagram: UML notation, actors left of one system boundary. */
-.flow.usecases { overflow: hidden; cursor: grab; touch-action: none; }
+.flow.usecases { overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
 .flow.usecases.panning { cursor: grabbing; }
-.usecases svg { margin: 24px auto; }
+.usecases svg { position: absolute; left: 0; top: 0; margin: 0; transform-origin: 0 0; }
 .uc-boundary { fill: color-mix(in srgb, var(--appling-rust) 4%, transparent); stroke: var(--appling-rust); stroke-width: 1; stroke-dasharray: 6 4; }
 .usecases .uc-system { fill: var(--appling-rust); font: 600 12px var(--appling-font-mono); }
 .uc-association { fill: none; stroke: color-mix(in srgb, var(--appling-layer-experience) 62%, var(--appling-surface)); stroke-width: 1.5; transition: stroke 200ms, stroke-width 200ms; }
 .uc-association.lit { stroke: var(--appling-layer-experience); stroke-width: 2.5; }
-.uc-include path { fill: none; stroke: color-mix(in srgb, var(--appling-layer-behavior) 55%, var(--appling-surface)); stroke-width: 1.5; stroke-dasharray: 5 4; transition: stroke 200ms; }
-.usecases marker path { fill: color-mix(in srgb, var(--appling-layer-behavior) 55%, var(--appling-surface)); }
-.uc-include rect { fill: var(--appling-surface-raised); stroke: color-mix(in srgb, var(--appling-layer-behavior) 40%, var(--appling-surface)); }
-.usecases .uc-include text { fill: var(--appling-ink-muted); font: 600 9px var(--appling-font-mono); text-anchor: middle; text-transform: uppercase; letter-spacing: 0.1em; }
-.uc-include.lit path { stroke: var(--appling-layer-behavior); stroke-width: 2; }
-.uc-include.lit rect { stroke: var(--appling-layer-behavior); }
+.uc-join { --join: var(--appling-layer-behavior); fill: none; stroke: color-mix(in srgb, var(--join) 55%, var(--appling-surface)); stroke-width: 1.5; stroke-dasharray: 5 4; transition: stroke 200ms; }
+.uc-join.offer, .uc-label.offer, .usecases marker.offer { --join: var(--appling-layer-experience); }
+.usecases marker { --join: var(--appling-layer-behavior); }
+.usecases marker path { fill: color-mix(in srgb, var(--join) 55%, var(--appling-surface)); }
+.uc-label { --join: var(--appling-layer-behavior); }
+.uc-label rect { fill: var(--appling-surface-raised); stroke: color-mix(in srgb, var(--join) 40%, var(--appling-surface)); }
+.usecases .uc-label text { fill: var(--appling-ink-muted); font: 600 9px var(--appling-font-mono); text-anchor: middle; text-transform: uppercase; letter-spacing: 0.1em; }
+.uc-join.lit { stroke: var(--join); stroke-width: 2; }
+.uc-label.lit rect { stroke: var(--join); }
 .uc-chip { cursor: pointer; outline: none; }
 .uc-chip .ring { fill: color-mix(in srgb, var(--layer) 14%, var(--appling-surface-elevated)); stroke: var(--layer); stroke-width: 1.5; transition: stroke-width 120ms; }
 .uc-chip .cell { fill: color-mix(in srgb, var(--layer) 38%, transparent); }
@@ -253,6 +256,8 @@ button.card-row:hover { background: var(--appling-surface-hover); }
 .uc-chip .name { fill: var(--appling-ink); font: 600 13px var(--appling-font-sans); }
 .uc-chip .kind { fill: var(--layer); font: 600 9px var(--appling-font-mono); text-transform: uppercase; letter-spacing: 0.1em; }
 .uc-chip:hover .ring, .uc-chip:focus-visible .ring { stroke-width: 3; }
+.uc-chip.idle .ring, .uc-chip.idle .cell { opacity: 0.55; }
+.usecases .uc-hint { fill: var(--appling-ink-muted); font: 13px var(--appling-font-sans); text-anchor: start; dominant-baseline: middle; }
 .uc-chip.selected .ring { stroke: var(--appling-ink); stroke-width: 3; }
 
 /* The state diagram: UML states with room around them. */
@@ -298,10 +303,10 @@ button.card-row:hover { background: var(--appling-surface-hover); }
 .mock-account { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .mock-avatar { display: grid; place-items: center; width: 28px; height: 28px; color: var(--appling-surface); font-size: 11px; font-weight: 700; }
 
+.mock-content { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .mock-page { display: grid; gap: 16px; align-content: start; flex: 1; min-width: 0; padding: 24px; }
 .mock-inner { display: flex; gap: 16px; min-width: 0; }
 .mock-parts { display: grid; grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr)); gap: 16px; align-content: start; flex: 1; min-width: 0; }
-.mock-content { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .mock-body-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--appling-line-strong); }
 .mock-body-tabs button { padding: 8px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--appling-ink-muted); }
 .mock-body-tabs button:hover { color: var(--appling-ink); }
