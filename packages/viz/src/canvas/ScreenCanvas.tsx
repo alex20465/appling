@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { regionsOf, type LayoutRegion, type MenuItem, type Screen, type ScreenFlow, type ScreenPart, type ScreenSize } from '../views.js';
+import { frameOf, type LayoutRegion, type MenuItem, type Screen, type ScreenFlow, type ScreenPart, type ScreenSize } from '../views.js';
 import { Glyph } from './Glyph.js';
 import { qualifiedOptions, Select } from './Select.js';
 import { Menu } from '@base-ui/react/menu';
@@ -75,7 +75,7 @@ function MockWindow({ flow, name, screen, size, selected, account, go, onSelect 
     const levels: MenuItem[] = [];
     for (let at = active; at?.children.length; at = at.children.find(child => child.page === screen?.qn || pagesOf(child).includes(screen?.qn ?? ''))) levels.push(at);
     const layout = flow.layouts.find(l => l.qn === screen?.layout);
-    const regions = layout ? regionsOf(layout, size) : [];
+    const regions = frameOf(flow.layouts, layout, size);
     const region = (kind: LayoutRegion['kind']) => regions.find(r => r.kind === kind);
     const itemsOf = (r?: { menus: string[] }) => flow.menus.filter(menu => menu.qn && r?.menus.includes(menu.qn)).flatMap(menu => menu.items);
     // a menu no region holds stays in the app bar, so every page stays in reach
@@ -96,6 +96,15 @@ function MockWindow({ flow, name, screen, size, selected, account, go, onSelect 
         <nav key={kind} className={`mock-body-${kind}`} aria-label={kind === 'tabs' ? 'Tabs' : 'Section navigation'}>{links(itemsOf(p))}</nav>
     ));
     const columns = region('main')?.columns;
+    // the sub navigation stands below the bar or beside the sider, whichever holds its main item
+    const inBar = !active || top.includes(active);
+    const subnav = levels.map((level, depth) => (
+        <nav key={level.page} className={`mock-subnav${depth ? ' deep' : ''}`} aria-label={`${level.label} navigation`}>
+            {[...(depth ? [] : [level]), ...level.children].map(item => (
+                <button key={`${item.label} ${item.page}`} aria-current={item.page === screen?.qn || (item !== level && pagesOf(item).includes(screen?.qn ?? '')) ? 'page' : undefined} onClick={() => go(item.page)}>{item.label}</button>
+            ))}
+        </nav>
+    ));
     return (
         <div className={`mock-window${layout && size ? ` ${size}` : ''}`}>
             <header className="mock-appbar">
@@ -104,20 +113,17 @@ function MockWindow({ flow, name, screen, size, selected, account, go, onSelect 
                 <nav className="mock-nav" aria-label="Main navigation">{links(top)}</nav>
                 {account}
             </header>
-            {levels.map((level, depth) => (
-                <nav key={level.page} className={`mock-subnav${depth ? ' deep' : ''}`} aria-label={`${level.label} navigation`}>
-                    {[...(depth ? [] : [level]), ...level.children].map(item => (
-                        <button key={`${item.label} ${item.page}`} aria-current={item.page === screen?.qn || (item !== level && pagesOf(item).includes(screen?.qn ?? '')) ? 'page' : undefined} onClick={() => go(item.page)}>{item.label}</button>
-                    ))}
-                </nav>
-            ))}
+            {inBar && subnav}
             <div className="mock-body">
                 {sider && (!sider.drawer || drawer) && (
                     <nav className={`mock-sider${sider.drawer ? ' drawer' : ''}${sider.icons && !sider.drawer ? ' icons' : ''}`} aria-label="Side navigation">
                         {links(itemsOf(sider), sider.icons && !sider.drawer)}
                     </nav>
                 )}
-                {screen && <Page key={screen.qn} screen={screen} columns={columns} tabs={part('tabs')} sider={part('sider')} mark={mark} go={go} onSelect={onSelect} />}
+                <div className="mock-content">
+                    {!inBar && subnav}
+                    {screen && <Page key={screen.qn} screen={screen} columns={columns} tabs={part('tabs')} sider={part('sider')} mark={mark} go={go} onSelect={onSelect} />}
+                </div>
             </div>
             {region('footer') && <footer className="mock-foot">{links(itemsOf(region('footer')))}</footer>}
         </div>

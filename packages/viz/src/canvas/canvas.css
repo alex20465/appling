@@ -301,6 +301,7 @@ button.card-row:hover { background: var(--appling-surface-hover); }
 .mock-page { display: grid; gap: 16px; align-content: start; flex: 1; min-width: 0; padding: 24px; }
 .mock-inner { display: flex; gap: 16px; min-width: 0; }
 .mock-parts { display: grid; grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr)); gap: 16px; align-content: start; flex: 1; min-width: 0; }
+.mock-content { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .mock-body-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--appling-line-strong); }
 .mock-body-tabs button { padding: 8px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--appling-ink-muted); }
 .mock-body-tabs button:hover { color: var(--appling-ink); }

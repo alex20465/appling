@@ -6,7 +6,7 @@ import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, regionsOf, relations, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, regionsOf, relations, frameOf, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
     type Card, type Flow, type TreeNode
 } from '../src/views.js';
 
@@ -788,4 +788,30 @@ test('a layout arranges the pages no other layout names, places their components
     expect(framed().layouts.length).toBe(3);
     expect(framed(false).layouts).toEqual([]);
     expect(framed(false).screens.every(s => s.layout === undefined && s.parts.every(p => p.span === undefined))).toBe(true);
+});
+
+test('a navigation keeps its region on a page without a layout and on a page of another layout', async () => {
+    const index = await indexOf({
+        'shop.appling': FRAMED,
+        'staff.appling': `module staff {
+  page Team route "/team" { }
+  page Rota route "/rota" { }
+  navigation People { "Team" -> Team }
+  layout Desk for Rota {
+    area menu as navigation icons { navigation People }
+    area page as main
+    area legal as contentinfo { navigation People }
+  }
+}
+`
+    });
+    const layouts = layoutViews(index);
+    const of = (qn?: string, size?: 'narrow') => frameOf(layouts, layouts.find(l => l.qn === qn), size).map(r => [r.kind, r.drawer ?? false, r.icons ?? false, r.menus]);
+    // staff.Team has no layout: the first sider and footer of the layouts, with the navigations of all of them
+    expect(of()).toEqual([['sider', false, true, ['shop.Main', 'staff.People']], ['footer', false, false, ['staff.People']]]);
+    expect(of('shop.Shell')).toEqual([['header', false, false, []], ['sider', false, false, ['shop.Main', 'staff.People']], ['main', false, false, []]]);
+    expect(of('shop.Shell', 'narrow')[1]).toEqual(['sider', true, false, ['shop.Main', 'staff.People']]);
+    expect(of('staff.Desk')).toEqual([['sider', false, true, ['staff.People', 'shop.Main']], ['footer', false, false, ['staff.People']], ['main', false, false, []]]);
+    // a layout without a sider gets none
+    expect(of('shop.Bare')).toEqual([['main', false, false, []]]);
 });

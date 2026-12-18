@@ -831,6 +831,17 @@ export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLe
     const layoutOf = (page: string) => layouts.find(l => l.pages.some(p => p.qn === page));
     const parts = (page: GraphNode) => ((page.data.components ?? []) as ComponentData[]).map((c, i): ScreenPart => ({
         kind: partKind(c.$type), span: layoutOf(page.qn)?.pages.find(p => p.qn === page.qn)!.parts[i].span,
+/**
+ * The regions a page stands in on one screen size: those of its layout, or without a layout the siders and footers of
+ * the others. A sider or a footer holds the navigations of every layout's, so a navigation keeps its place from page to page.
+ */
+export function frameOf(layouts: LayoutView[], layout?: LayoutView, size?: ScreenSize): LayoutRegion[] {
+    const framing = (r: LayoutRegion) => r.kind === 'sider' || r.kind === 'footer';
+    const others = layouts.filter(l => l !== layout).flatMap(l => l.regions).filter(framing);
+    const own = layout ? regionsOf(layout, size) : others.filter((r, i) => others.findIndex(o => o.kind === r.kind) === i);
+    return own.map(r => framing(r) ? { ...r, menus: [...new Set([...r.menus, ...others.filter(o => o.kind === r.kind).flatMap(o => o.menus)])] } : r);
+}
+
         query: c.query, projection: c.projection, submits: c.submits,
         fields: (c.submits ? index.children(c.submits).filter(m => m.kind === 'Param') : c.picks?.length ? c.picks.map(p => index.nodes.get(p)!) : index.children(c.projection ?? '').filter(m => m.kind === 'ProjectionField'))
             .map(m => localName(m.qn, index)),
