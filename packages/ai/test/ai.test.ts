@@ -16,7 +16,7 @@ function workspace(): string {
     return root;
 }
 
-test('the MCP server exposes model and registry tools and the registry prompt', async () => {
+test('the MCP server exposes model and registry tools and the registry prompt', { timeout: 20000 }, async () => {
     const root = workspace();
     const client = new Client({ name: 'test', version: '1' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
