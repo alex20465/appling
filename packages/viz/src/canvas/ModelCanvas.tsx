@@ -7,6 +7,7 @@ import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, imp
 import { BubbleView, LooseBubbles, memberOf, type BubbleStep } from './Bubble.js';
 import { iconFor, iconOf, type Icon } from '../icons.js';
 import { Checkbox } from '@base-ui/react/checkbox';
+import { Drawer } from '@base-ui/react/drawer';
 import { Popover } from '@base-ui/react/popover';
 import { Switch } from '@base-ui/react/switch';
 import { Toggle } from '@base-ui/react/toggle';
@@ -49,9 +50,12 @@ interface Camera {
     k: number;
 }
 
+/** The farthest zoom: a phone stays where the names on the chips can still be read. */
+const least = () => matchMedia(PHONE).matches ? 0.6 : 0.15;
+
 /** The camera zoomed by a factor, within its limits, around a point of the canvas that stays where it is. */
 function scaled(c: Camera, factor: number, px: number, py: number): Camera {
-    const k = Math.min(2.5, Math.max(0.15, c.k * factor));
+    const k = Math.min(2.5, Math.max(least(), c.k * factor));
     return { k, x: px - (px - c.x) * (k / c.k), y: py - (py - c.y) * (k / c.k) };
 }
 
@@ -106,6 +110,8 @@ const VISIT = 1600;
 const FOLLOW_KEY = 'appling.canvas.follow';
 /** The zoom a visited declaration is framed at, close enough to read its chip at a glance. */
 const CLOSE = 1.5;
+/** The widths at which the canvas is laid out for a phone (canvas.css). */
+const PHONE = '(max-width: 720px)';
 
 /** How long a folded node takes to shrink back into the node it hangs from (`.leaving` in canvas.css). */
 const FOLD = 380;
@@ -188,6 +194,12 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const [unfolded, setUnfolded] = useState(start.unfolded);
     const [trail, setTrail] = useState(start.trail);
     const [fitting, setFitting] = useState(true);
+    /** Whether the drawer with the tools of the canvas is open, which a phone has for its toolbar. */
+    const [tools, setTools] = useState(false);
+    /** The node a press on a phone selected, kept in the middle of the canvas while the inspector's sheet takes its room. */
+    const centred = useRef<string>(undefined);
+    /** Counts the presses, so one on the node that is current already centres it again. */
+    const [pressed, setPressed] = useState(0);
     /** The node whose children just grew, to bring into view once they are placed. */
     const [follow, setFollow] = useState<{ id: string, close?: boolean } | undefined>(start.last ? { id: start.last } : undefined);
 
@@ -289,7 +301,10 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         setUnfolded(next);
         if (found) {
             setCurrent(found.id);
-            setFollow({ id: found.id, close: visited.current === chosen });
+            // a phone centres it, unless a press on the canvas itself led here (it closes the inspectors right of the first)
+            const phone = matchMedia(PHONE).matches;
+            centred.current = phone && !drag.current ? found.id : undefined;
+            if (!phone) setFollow({ id: found.id, close: visited.current === chosen });
         }
     }, [selected, settings.lens, settings.relevance, settings.hidden]);
 
@@ -315,7 +330,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         const ys = nodes.flatMap(p => [p.y - radius(p.node) - 16, p.y + radius(p.node) + (p.node.type === 'seed' ? 80 : 24)]);
         const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
         const [width, height] = [element.clientWidth - RAIL, element.clientHeight - 80];
-        const k = Math.min(most, (width / (right - left)) * 0.94, (height / (bottom - top)) * 0.94);
+        const k = Math.max(matchMedia(PHONE).matches ? least() : 0, Math.min(most, (width / (right - left)) * 0.94, (height / (bottom - top)) * 0.94));
         move({ k, x: RAIL + width / 2 - ((left + right) / 2) * k, y: 30 + height / 2 - ((top + bottom) / 2) * k });
     }, []);
 
@@ -326,6 +341,14 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         setFitting(false);
         fit();
     }, [fitting, fit]);
+
+    useEffect(() => {
+        const node = centred.current && byId.get(centred.current);
+        if (!node || !size.width) return;
+        // a declaration comes as close as its chip is readable at, or stays as close as it is
+        const k = node.node.type === 'element' ? Math.max(seen.current.k, Math.min(1, (size.width - 32) / (2 * WIDE.element))) : seen.current.k;
+        move({ k, x: size.width / 2 - node.x * k, y: size.height / 2 - node.y * k });
+    }, [current, pressed, size.width, size.height]);
 
     /**
      * After a node grew or folded, keep it and its children in view: pan to them, and zoom out only when they do not fit.
@@ -380,6 +403,8 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const press = (node: TreeNode) => {
         if (drag.current?.moved) return;
         setCurrent(node.id);
+        centred.current = matchMedia(PHONE).matches ? node.id : undefined;
+        setPressed(pressed + 1);
         onSelect(node.qn!);
         if (node.type !== 'module' || node.count === 0) return wave([{ id: node.id, kind: 'touch' }]);
         setFollow({ id: node.id });
@@ -393,6 +418,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     /** A click on a level button unfolds what the declaration leads to on that level, or folds it again; the other levels of that side stay as they are. */
     const grow = (node: TreeNode, side: Side, level: number) => {
         if (drag.current?.moved) return;
+        centred.current = undefined;
         setCurrent(node.id);
         setFollow({ id: node.id });
         const choices = node.choices![side]!;
@@ -501,6 +527,29 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         );
     }, [placed, drawing, routed, joined, fresh, extent, reach, byId, bands, entry, delays, ripples, current, chosen, related, settings.icons, marks, claimed, implemented, onPress, onGrow]);
 
+    /** The filter and the view settings, in their panels of the toolbar and in the drawer of a phone. */
+    const filters = (
+        <>
+            <div>
+                <b>Relevance</b>
+                <ToggleGroup aria-label="Relevance" value={[settings.relevance ?? 'internal']} onValueChange={([level]) => { if (level) onSettings({ ...settings, relevance: level }); }}>
+                    {RELEVANCE.map(([level, label, hint]) => <Toggle key={level} value={level} title={hint}>{label}</Toggle>)}
+                </ToggleGroup>
+            </div>
+            {LEVELS.map(({ lens, level }) => (
+                <div key={lens} role="group" aria-label={LENSES[lens].label}>
+                    <b>L{level} {LENSES[lens].label}</b>
+                    {LENSES[lens].kinds.map(kind => (
+                        <Toggle key={kind} className="kind" pressed={!hidden.includes(kind)} title={`${hidden.includes(kind) ? 'Show' : 'Hide'} the ${plural(kind).toLowerCase()}`} onPressedChange={shown => onSettings({ ...settings, hidden: shown ? hidden.filter(k => k !== kind) : [...hidden, kind] })}>
+                            {plural(kind)} <small>{counts.get(kind)?.length ?? 0}</small>
+                        </Toggle>
+                    ))}
+                </div>
+            ))}
+        </>
+    );
+    const sounds = <label><span><b>Sound</b><small>Soft sounds when the model unfolds, folds or changes</small></span><Switch.Root className="switch" checked={sound} onCheckedChange={on => { setSound(on); setSoundOn(on); if (on) play('unfold', { count: 3, gesture: true }); }}><Switch.Thumb /></Switch.Root></label>;
+
     return (
         <div
             className="tree-canvas"
@@ -528,6 +577,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                 const [dx, dy] = [event.clientX - start.x, event.clientY - start.y];
                 if (!start.moved && Math.hypot(dx, dy) < 4) return;
                 start.moved = true;
+                centred.current = undefined;
                 drag.current = { x: event.clientX, y: event.clientY, moved: true };
                 cancelAnimationFrame(glide.current!);
                 setCamera(c => ({ ...c, x: c.x + dx, y: c.y + dy }));
@@ -575,28 +625,29 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                 <div className="tool-group">
                     {buttons.map(b => <Toggle key={b.label} className="labelled" pressed={!!b.pressed} onPressedChange={b.run}>{b.icon && <Glyph name={b.icon} />}{b.label}</Toggle>)}
                     <Panel tip="Filter by relevance and kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
-                        <div>
-                            <b>Relevance</b>
-                            <ToggleGroup aria-label="Relevance" value={[settings.relevance ?? 'internal']} onValueChange={([level]) => { if (level) onSettings({ ...settings, relevance: level }); }}>
-                                {RELEVANCE.map(([level, label, hint]) => <Toggle key={level} value={level} title={hint}>{label}</Toggle>)}
-                            </ToggleGroup>
-                        </div>
-                        {LEVELS.map(({ lens, level }) => (
-                            <div key={lens} role="group" aria-label={LENSES[lens].label}>
-                                <b>L{level} {LENSES[lens].label}</b>
-                                {LENSES[lens].kinds.map(kind => (
-                                    <Toggle key={kind} className="kind" pressed={!hidden.includes(kind)} title={`${hidden.includes(kind) ? 'Show' : 'Hide'} the ${plural(kind).toLowerCase()}`} onPressedChange={shown => onSettings({ ...settings, hidden: shown ? hidden.filter(k => k !== kind) : [...hidden, kind] })}>
-                                        {plural(kind)} <small>{counts.get(kind)?.length ?? 0}</small>
-                                    </Toggle>
-                                ))}
-                            </div>
-                        ))}
+                        {filters}
                     </Panel>
                     <Panel tip="Legend" popup="tree-legend" label="Legend" trigger={<button aria-label="Legend"><Glyph name="info" /></button>}><Legend /></Panel>
                     <Panel tip="View settings" popup="tree-settings" label="View settings" trigger={<button aria-label="View settings"><Glyph name="sliders-horizontal" /></button>}>
-                        <label><span><b>Sound</b><small>Soft sounds when the model unfolds, folds or changes</small></span><Switch.Root className="switch" checked={sound} onCheckedChange={on => { setSound(on); setSoundOn(on); if (on) play('unfold', { count: 3, gesture: true }); }}><Switch.Thumb /></Switch.Root></label>
+                        {sounds}
                     </Panel>
                 </div>
+                <Drawer.Root open={tools} onOpenChange={setTools} swipeDirection="right">
+                    <Drawer.Trigger className="tool-group tools-toggle" aria-label="Canvas tools"><Glyph name="sliders-horizontal" size={18} />{filtered > 0 && <span className="count">{filtered}</span>}</Drawer.Trigger>
+                    <Drawer.Portal>
+                        <Drawer.Backdrop className="tools-backdrop" />
+                        <Drawer.Viewport className="tools-viewport">
+                        <Drawer.Popup className="tools-drawer" aria-label="Canvas tools">
+                            <header><Drawer.Title>Filter</Drawer.Title><Drawer.Close className="tools-close" aria-label="Close the tools">×</Drawer.Close></header>
+                            <div className="tree-filter">{filters}</div>
+                            <h2>View settings</h2>
+                            <div className="tree-settings">{sounds}</div>
+                            <h2>Legend</h2>
+                            <div className="tree-legend"><Legend /></div>
+                        </Drawer.Popup>
+                        </Drawer.Viewport>
+                    </Drawer.Portal>
+                </Drawer.Root>
             </div>
         </div>
     );

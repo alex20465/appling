@@ -16,6 +16,9 @@ const ROOM = 280;
 /** How long a drawer takes to slide in or out (`--drawer-motion` in inspector.css), with a margin. */
 const MOTION = 420;
 
+/** The width up to which the drawers are pages of a sheet (the phone block of inspector.css). */
+const PHONE = '(max-width: 720px)';
+
 /** The items plus the ones that just went, marked as leaving for as long as they take to slide out. */
 function useLingering<T extends { key: string }>(items: T[]): (T & { leaving?: boolean })[] {
     const [gone, setGone] = useState<T[]>([]);
@@ -84,6 +87,22 @@ export function Workbench({ children }: { children: ReactNode }) {
         });
         return () => cancelAnimationFrame(frame);
     }, [stack, w.chain.map(entry => entry.raw).join(' ')]);
+    // on a phone the drawers are pages: the inspector the stack rests at is the one the canvas shows
+    useEffect(() => {
+        if (!stack) return;
+        let rest: ReturnType<typeof setTimeout>;
+        const paged = () => {
+            clearTimeout(rest);
+            rest = setTimeout(() => {
+                if (!matchMedia(PHONE).matches) return;
+                const middle = stack.getBoundingClientRect().left + stack.clientWidth / 2;
+                const on = [...stack.querySelectorAll<HTMLElement>('.inspector-drawer')].find(drawer => { const box = drawer.getBoundingClientRect(); return box.left <= middle && middle < box.right; });
+                if (on) latest.current.page(Number(on.dataset.at));
+            }, 120);
+        };
+        stack.addEventListener('scroll', paged);
+        return () => { clearTimeout(rest); stack.removeEventListener('scroll', paged); };
+    }, [stack]);
     /**
      * A drawer closes by its own controls. A press on the canvas closes every drawer but the first inspector, one on another drawer, a
      * toolbar or the header closes nothing, and Escape closes only the drawer at the right end.

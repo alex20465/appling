@@ -20,3 +20,7 @@
 .task-line .claim { padding: 0 6px; border: 1.5px solid; border-radius: 10px; font-size: 11px; }
 .task-missing { font-size: 12px; color: var(--appling-ink-soft); }
 .task-meta { font-size: 11px; }
+/* A phone: the board is a sheet over the whole canvas and its tools. */
+@media (max-width: 720px) {
+    .task-board { z-index: 4; left: 12px; bottom: 12px; width: auto; }
+}
