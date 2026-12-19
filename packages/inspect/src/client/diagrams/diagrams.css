@@ -20,4 +20,9 @@
 .diagram-empty { margin: 64px auto; max-width: 480px; padding: 0 16px; text-align: center; color: var(--appling-ink-muted); }
 @media (max-width: 720px) {
     .diagram-drawer { min-width: 100vw; height: 100%; border-left: 0; pointer-events: auto; }
+    /* the drawer is as wide as the phone and its diagram scrolls in it, so the close button stays in reach */
+    .diagram-drawer:not([data-starting-style], [data-ending-style]) { width: 100vw; }
+    .diagram-drawer > * { min-width: 0; }
+    .diagram-drawer header { flex-wrap: wrap; }
+    .diagram-drawer .flow { overflow: auto; }
 }

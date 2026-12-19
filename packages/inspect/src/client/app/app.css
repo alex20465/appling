@@ -1,4 +1,4 @@
-.app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
 .foot { display: flex; justify-content: flex-end; padding: 3px 16px; border-top: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
 .foot .sponsor { font-size: 11px; color: var(--appling-ink-muted); white-space: nowrap; }
 .foot .sponsor a { color: var(--appling-ink); }
@@ -34,11 +34,21 @@
 .bar .relevance-pick ~ .ok, .bar .relevance-pick ~ .errors { margin-left: 12px; }
 /* A phone: the bar keeps only the name and the state, the view rail is a bar at the bottom. */
 @media (max-width: 720px) {
-    .bar > .muted { display: none; }
+    .bar > .muted, .search kbd, .relevance-pick .select-label, .foot { display: none; }
+    .bar { gap: 8px; padding: 8px 10px; }
+    .search, .search input { flex: 1; min-width: 0; }
     .canvas-area { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
     .workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-    .view-rail { grid-row: 2; flex-direction: row; justify-content: space-around; padding: 4px 8px; border-right: 0; border-top: 1px solid var(--appling-line); }
-    .view-rail button[data-pressed]::before { left: 8px; right: 8px; top: auto; bottom: -4px; width: auto; height: 3px; border-radius: 2px 2px 0 0; }
+    /* the views as a tab bar: plain icons, the one on screen bright on a pill */
+    .view-rail { grid-row: 2; flex-direction: row; justify-content: space-around; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-right: 0; background: var(--appling-surface); }
+    .view-rail button { width: 72px; height: 52px; border-radius: 999px; }
+    .view-rail .glyph { width: 24px; height: 24px; }
+    .view-rail button[data-pressed] { background: color-mix(in srgb, var(--appling-ink) 12%, transparent); color: var(--appling-ink); }
+    .view-rail button[data-pressed]::before { display: none; }
     .canvas-area { grid-template-rows: minmax(0, 1fr) auto auto; }
     .canvas-area:has(> .inspector-space) { --sider: 0px; }
+}
+/* A narrow phone: the mark stands for the name, which leaves the search its room. */
+@media (max-width: 420px) {
+    .bar > strong { display: none; }
 }

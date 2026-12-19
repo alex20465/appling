@@ -135,8 +135,9 @@
 .levels button { position: absolute; z-index: 1; left: 0; padding: 0; border: 0; border-radius: 0; background: none; color: color-mix(in srgb, var(--appling-rust) 55%, transparent); font: 700 22px var(--appling-font-mono); letter-spacing: -0.02em; cursor: pointer; transition: color 160ms; }
 .levels button:hover, .levels button:focus-visible { z-index: 2; color: var(--appling-rust); outline: none; }
 .levels button.active { color: var(--appling-rust); }
-.tree-bottom { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center; font: 11px var(--appling-font-mono); color: var(--appling-ink-muted); }
-.tool-group { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); }
+/* the tools wrap into rows where the canvas is narrower than they are, and only they take presses */
+.tree-bottom { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; pointer-events: none; font: 11px var(--appling-font-mono); color: var(--appling-ink-muted); }
+.tool-group { pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--appling-surface-raised); box-shadow: 0 6px 18px var(--appling-shadow); }
 .tool-group button { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--appling-ink-soft); font: inherit; cursor: pointer; transition: background 140ms, color 140ms; }
 .tool-group button.labelled { padding: 0 9px; letter-spacing: 0.04em; }
 .tool-group button:hover, .tool-group button:focus-visible { background: color-mix(in srgb, var(--appling-ink) 9%, transparent); color: var(--appling-ink); outline: none; }
@@ -149,7 +150,7 @@
 .tool-group .check[data-checked] { border-color: var(--appling-leaf); background: var(--appling-leaf); }
 .tool-group .check:focus-visible { outline: 2px solid var(--appling-leaf); outline-offset: 2px; }
 .tool-group .zoom { min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
-.tree-filter { width: 400px; max-width: calc(100vw - 24px); display: grid; gap: 8px; padding: 10px; border: 1px solid var(--appling-line-strong); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 10px 28px var(--appling-shadow); font-family: var(--appling-font-sans); }
+.tree-filter { width: 400px; max-width: calc(100vw - 24px); max-height: var(--available-height, 70vh); overflow: auto; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--appling-line-strong); border-radius: 10px; background: var(--appling-surface-raised); box-shadow: 0 10px 28px var(--appling-shadow); font-family: var(--appling-font-sans); }
 .tree-filter > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .tree-filter b { flex: none; width: 96px; color: var(--appling-ink); font: 600 11px var(--appling-font-sans); }
 .tree-filter button { padding: 3px 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--appling-ink) 6%, transparent); color: var(--appling-ink-muted); font: 11.5px var(--appling-font-sans); cursor: pointer; transition: background 140ms, color 140ms; }
@@ -230,6 +231,27 @@ button.card-row:hover { background: var(--appling-surface-hover); }
 
 /* fingers need larger targets than a pointer */
 @media (pointer: coarse) { .tool-group button { min-width: 38px; height: 38px; } }
+/* a phone: the toolbar is one button that opens a drawer at the right with the filter, the view settings and the legend */
+.tools-toggle, .tools-viewport, .tools-backdrop { display: none; }
+@media (max-width: 720px) {
+    .tree-bottom > :not(.tools-toggle) { display: none; }
+    .tools-toggle { display: flex; justify-content: center; gap: 4px; min-width: 44px; height: 44px; color: var(--appling-ink-soft); }
+    .tools-toggle .count { min-width: 16px; padding: 0 5px; border-radius: 999px; background: var(--appling-rust); color: var(--appling-surface); font: 700 10px/16px var(--appling-font-mono); }
+    .tools-backdrop { display: block; position: fixed; z-index: 40; inset: 0; background: color-mix(in srgb, var(--appling-surface) 70%, transparent); transition: opacity 240ms ease; }
+    .tools-backdrop[data-starting-style], .tools-backdrop[data-ending-style] { opacity: 0; }
+    .tools-viewport { display: flex; justify-content: flex-end; position: fixed; z-index: 41; inset: 0; }
+    .tools-drawer { width: min(340px, 88vw); overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 24px; border-left: 1px solid var(--appling-line); background: var(--appling-surface-raised); box-shadow: -12px 0 28px var(--appling-shadow); outline: none; color: var(--appling-ink-muted); font: 12.5px var(--appling-font-sans); transform: translateX(var(--drawer-swipe-movement-x, 0px)); transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .tools-drawer[data-starting-style], .tools-drawer[data-ending-style] { transform: translateX(100%); }
+    .tools-drawer[data-swiping] { transition: none; }
+    .tools-drawer header { display: flex; align-items: center; justify-content: space-between; }
+    .tools-drawer h2 { margin: 20px 0 8px; font: 600 11px var(--appling-font-sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--appling-ink-muted); }
+    .tools-drawer header h2 { margin: 8px 0; }
+    .tools-close { width: 36px; height: 36px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--appling-ink) 9%, transparent); color: var(--appling-ink-soft); font-size: 24px; line-height: 1; }
+    .tools-drawer :is(.tree-filter, .tree-settings, .tree-legend) { width: auto; max-width: none; max-height: none; overflow: visible; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+    .tools-drawer .tree-filter button { padding: 7px 12px; font-size: 12.5px; }
+    .tools-drawer .tree-filter b { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .tools-drawer, .tools-backdrop { transition: none; } }
 
 /* The use case diagram: UML notation, actors left of one system boundary. */
 .flow.usecases { overflow: hidden; cursor: grab; touch-action: none; user-select: none; }

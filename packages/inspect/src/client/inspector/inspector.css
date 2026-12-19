@@ -66,9 +66,16 @@
 @media (prefers-reduced-motion: reduce) { .inspector-drawer { transition: none; } }
 /* A phone: the inspector is a sheet over the bottom of the canvas. */
 @media (max-width: 720px) {
-    .inspector-space { display: none; }
+    /* the sheet keeps a row free under it as the inspector keeps a column on a desktop, so the canvas ends where the sheet starts */
+    .canvas-area { --sheet: 50vh; }
+    /* the canvas above the sheet shows the element of the inspector on screen, so nothing dims it */
+    .drawer-backdrop { display: none; }
+    .inspector-space { grid-area: 2 / 1; width: auto; height: var(--sheet); }
     .drawer-stack { left: 0; right: 0; bottom: var(--tab); max-width: none; align-items: flex-end; pointer-events: none; }
-    .inspector-drawer { width: 100vw; max-height: 55vh; pointer-events: auto; }
+    .inspector-drawer { width: 100vw; height: var(--sheet); pointer-events: auto; }
+    /* the drawers are a carousel: the stack comes to rest on one of them */
+    .drawer-stack { scroll-snap-type: x mandatory; }
+    .inspector-drawer, .diagram-drawer { scroll-snap-align: end; }
     .inspector { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--appling-line); }
 }
 /* the members stand first and read like the model text: the name, its type, its modifiers, then the kind at the right */

@@ -131,6 +131,18 @@ function useWorkspaceState() {
         return { raw, qn, anchor: qn === raw ? undefined : raw };
     }).filter(entry => index?.nodes.has(entry.qn));
     const diagrams = (search.diagrams ?? []).filter(at => at < chain.length && index && hasDiagram(index, chain[at].qn));
+    /** The inspector a phone has on screen, where the drawers are pages: the canvas shows its element. It holds for the chain it was set in. */
+    const [paged, setPaged] = useState<{ chain: string, at: number }>();
+    const pages = chain.map(entry => entry.raw).join(' ');
+    const onPage = (paged?.chain === pages && chain[paged.at]?.qn) || element;
+    const page = (at: number) => {
+        if (!chain[at] || chain[at].qn === onPage) return;
+        // the level canvas draws it, as for a link; the view stays
+        const next = revealSettings(index!, view, chain[at].qn);
+        setView(next);
+        saveView(next);
+        setPaged({ chain: pages, at });
+    };
     const selectedChange = element ? canvasChanges?.changes.find(c => c.qn === element) : undefined;
 
     /** A changed element the host's panels ask for: its text diff in the host's diff view (#12). */
@@ -276,7 +288,7 @@ function useWorkspaceState() {
     const name = decodeURIComponent(snapshot.root).split('/').pop() ?? 'model';
     return {
         snapshot, index, canvasIndex, canvasChanges, view, views, modelView, name, release, pending, steps, sessions, sessionMarks, openTasks,
-        selected, element, anchor, selectedChange, inspecting, chain, diagrams, board, watched, watching, agentViews, step,
+        selected, element, onPage, page, anchor, selectedChange, inspecting, chain, diagrams, board, watched, watching, agentViews, step,
         actor, setActor, select, open, close, collapse, toggleDiagram, setSelected, setBoard, setStep, watch, find, showView, openSource, openFile,
         changeView: (next: ViewSettings) => { setView(next); saveView(next); }
     };
