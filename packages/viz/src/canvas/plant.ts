@@ -50,7 +50,7 @@ export function pathOf(points: Point[]): string {
 
 /**
  * When each node starts to sprout, in ms. A node drawn before keeps its time; a new one waits for the node it grows
- * from when that is new too, and for its more relevant siblings, so a plant grows generation by generation.
+ * from when that is new too, and for its higher scoring siblings, so a plant grows generation by generation.
  */
 export function sproutDelays(placed: Placed[], before: Map<string, number>): Map<string, number> {
     const delays = new Map<string, number>();

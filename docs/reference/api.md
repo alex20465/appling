@@ -128,8 +128,8 @@ console.log(result.ok ? result.edits : result.errors);
 | `subAnchors(qns)`, `isAnchorAddress(name)`, `anchorOwner(name)` | The sub-anchors of the elements of `qualifiedNames(models)` with their AST nodes; whether a name is an address; the element an address belongs to (`@appling/model/anchors`, browser safe) |
 | `rollupState(states)`, `lineMarks(locations, texts, states)` | One state for several, and the mark of each model line that declares an element, by file URI (`LineMark`) |
 | `ImplementationState`, `TaskEntry`, `GenerationRecord` | The implementation types |
-| `relevance(graph)` | The [relevance](../language/relevance.md) of every module and top level declaration, from 0 to 1, by qualified name |
-| `relevanceLevel(score)`, `RELEVANCE_LEVELS`, `RelevanceLevel` | The level a score falls in, and the score range of each level |
+| `tierScores(graph)` | The [tier](../language/tier.md) of every module and top level declaration, from 0 to 1, by qualified name |
+| `tierOf(score)`, `TIERS`, `Tier` | The level a score falls in, and the score range of each level |
 | `diffGraphs(before, after)` | The model diff of two graphs as a `GraphDiff`: every `ElementChange` (`added`, `changed` or `removed`, by qualified name, with the properties and outgoing edges that differ), the lists of added, changed and removed names and `renamed`. Elements match by qualified name; the migration steps only the graph after has map old names to new ones, so a recorded rename is one change |
 | `withRemoved(before, after, diff)` | The graph after with the removed elements of a diff put back under their parents, with their edges, so a canvas can draw them where they were |
 | `migrationRenames(before, after)` | The function that maps a qualified name of the graph before to its name after through the new migration steps; undefined for a removed one |
@@ -139,7 +139,7 @@ console.log(result.ok ? result.edits : result.errors);
 | `scenarioCall(node)`, `scenarioSteps(node)`, `coveredByScenarios(graph)` | What a scenario's first `when` runs (`target`, `args`), every step with its `data` and `props` (none for a story), and the actions, use cases and transitions the scenarios cover |
 | `findApplingFiles(path)` | The `.appling` files at a path, searching folders recursively and skipping hidden folders and `node_modules` |
 
-`@appling/model/graph`, `@appling/model/edit`, `@appling/model/simulator`, `@appling/model/relevance`, `@appling/model/diff`, `@appling/model/anchors` and `@appling/model/implementation` export the graph, the edit operations, the simulator, the relevance functions, the model diff, the sub-anchors and the implementation states without the file system functions of the rest of the package, so a browser bundle can import them.
+`@appling/model/graph`, `@appling/model/edit`, `@appling/model/simulator`, `@appling/model/tier`, `@appling/model/diff`, `@appling/model/anchors` and `@appling/model/implementation` export the graph, the edit operations, the simulator, the tier functions, the model diff, the sub-anchors and the implementation states without the file system functions of the rest of the package, so a browser bundle can import them.
 
 ## Code generation: @appling/codegen
 
@@ -293,7 +293,7 @@ The root export (also `@appling/viz/protocol`) has the types the [visual tools](
 
 | Export | Purpose |
 |---|---|
-| `GraphIndex` | The graph with children, parents and lineage by qualified name, and `relevanceOf(qn)`, the relevance of the declaration an element belongs to |
+| `GraphIndex` | The graph with children, parents and lineage by qualified name, and `scoreOf(qn)`, the score of the declaration an element belongs to |
 | `growTree(index, settings, unfolded, name?, trail?)` | The pyramid from the entry level `settings.lens` as a `TreeNode`: the seed holds the modules, a module its declarations of the entry level, a declaration the declarations of higher levels that rest on it (`side: 'up'`) and those of lower levels it rests on (`side: 'down'`), each with its `level`; the seed and a module unfold with their id in `unfolded`, a side of a declaration with its `sideId`; away from the entry level a branch keeps its side; a declaration is drawn once, and a node whose unfolded side also leads to one drawn before lists it in `links` (`open` lists the unfolded sides); a node id in `trail` shows only its children in `unfolded` or `trail` |
 | `sideId(id, side)`, `Side` | The id in `unfolded` that opens one side of a declaration: `<id>^up` or `<id>^down` |
 | `linked(index, qn, side)`, `peers(index, qn)`, `levelOf(kind)` | The declarations one step up or down from a declaration, a role, actor or tenant leading through the pages and interfaces that expose what its policies name; the declarations of its own level it belongs together with; the level of a kind, 1 to 5, none for scenarios and migrations |
@@ -304,9 +304,9 @@ The root export (also `@appling/viz/protocol`) has the types the [visual tools](
 | `sessionMarks(index, marks)`, `SessionMark` | The declarations that the elements claimed or highlighted by agent sessions belong to, each with the first session's mark |
 | `implementationMarks(index, states)`, `IMPLEMENTATION_LABELS` | The implementation state the canvas draws per declaration (its own and its members' rolled up) and per module (that of its declarations); the words for each state |
 | `revealPath(index, settings, qn)` | The node ids to unfold so that an element's declaration shows in its module |
-| `revealSettings(index, settings, qn)` | The view settings under which the pyramid draws an element's declaration: the level of its kind as the entry level, down to its relevance |
+| `revealSettings(index, settings, qn)` | The view settings under which the pyramid draws an element's declaration: the level of its kind as the entry level, down to its tier |
 | `search(index, text, limit?)` | The elements whose name or qualified name contains the text, the best match first |
-| `LENSES`, `Lens` | The levels L1 to L5 (`domain`, `behavior`, `application`, `interfaces`, `access`) with their label, their question and their kinds |
+| `LENSES`, `Lens` | The levels L1 to L5 (`domain`, `behavior`, `application`, `interfaces`, `access`) with their label, what they are about and their kinds |
 | `cardView(index, view, focus)` | The `action` or `event` view of the focused elements as `Card`s: a title, a tag and sections of rows, each row selecting an element |
 | `flowView(index, view, focus)` | The `machine` or `usecase` view as a `Flow`: nodes for the states or steps, edges for the transitions or the step order |
 | `processView(index, qn)`, `Process`, `layoutProcess(process)` | A use case as a BPMN process: its steps as service tasks, call activities, manual tasks and message events, each with the error handlers and the timeout that branch off it (`ProcessBranch`); placed from left to right in one pool as `PlacedProcess` (`shapes`, `flows`, the `pool` and the view `box`) |
@@ -315,12 +315,12 @@ The root export (also `@appling/viz/protocol`) has the types the [visual tools](
 | `screenFlow(index, actor, level?, framed?)`, `ScreenFlow`, `Screen`, `ScreenPart`, `ScreenMenu` | The mockup of one actor (without layouts when `framed` is `false`): the pages it may read or act on, each component with its fields and only the actions the actor may run, the page a list row opens, the navigations as menus cut to those pages, and the steps of the flows of the use cases it starts |
 | `layoutViews(index)`, `regionsOf(layout, size?)`, `LayoutView`, `LayoutRegion`, `LayoutPage`, `ScreenSize` | Every layout: the regions of its classic frame (its first `banner`, `navigation` and `contentinfo` area and its `main`) as declared and per screen size it changes, and its pages with the columns each component spans. `frameOf(layouts, layout?, size?)` gives the regions a page stands in: those of its layout, or without one the siders and footers of the others, a sider or footer always with the navigations of every layout's, so a navigation keeps its place from page to page. `ScreenFlow.layouts` holds them, `Screen.layout` names the layout of a page and `ScreenPart.span` its columns. `LayoutCanvas` (`layouts`, `selected`, `onSelect`) draws them as wireframes |
 | `layoutStates(flow)` | A machine's `Flow` placed as a UML state diagram, top down from the initial state to the states nothing leaves: one curve per pair of states, a trigger from many states or into many states as a bundle beside its target (`bundle`), transitions that lead back marked `back`, and the initial pseudostate (`PlacedFlow.initial`) |
-| `byRelevance(index, kind)` | The declarations of a kind, the most relevant first |
+| `byScore(index, kind)` | The declarations of a kind, the highest score first |
 | `VIEW_KINDS`, `ViewKind`, `anchorOf(index, qn, drawn)` | The element kinds each view draws; the innermost of an element and its ancestors that a view draws |
 | `relations`, `entityActions`, `actionSummary`, `memberText`, `kindLabel`, `elementAt` | The relations and summaries the inspector shows |
 | `abilities(index, access)`, `policyText(index, qn)` | What an actor may do (from `Simulator.access`), grouped as actions, pages with the actions they offer, use cases, queries and entity data; a policy as one line, such as `Order policy[read]: actor.is(crm.Clerk)` |
 | `plural(kind)`, `LAYERS`, `LAYER_LABELS` | A kind in the plural (`Entities`, `Use cases`); the six layers and their names |
-| `ViewSettings`, `DEFAULT_VIEW`, `relevantFor(index, qn, level?)` | The canvas options, the entry level (`lens`) and the least relevance level the views draw (`relevance`, everything when unset, which is the default) included; whether a declaration reaches that level |
+| `ViewSettings`, `DEFAULT_VIEW`, `inTier(index, qn, level?)` | The canvas options, the entry level (`lens`) and the lowest tier the views draw (`tier`, everything when unset, which is the default) included; whether a declaration reaches that level |
 
 `@appling/viz/icons` exports `iconOf(name)`, the shapes (`Icon`) of a [Lucide](https://lucide.dev/icons) icon by its name, such as `shopping-cart`, undefined when there is none, and `iconFor(icons, qn, kind)`, the icon of a node from those settings with the kind's own as the default; `ViewSettings.icons` maps nodes to icon names.
 

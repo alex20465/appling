@@ -39,7 +39,7 @@ Synthetic clicks hide bugs. To claim a click works or is fixed, press like a per
 Cover the flows touched by the task, or all of them for a general review:
 
 1. Load: no console errors, the canvas draws the module tree, nothing is clipped or overlapping.
-2. Canvas: pan, zoom, unfold a module and a declaration; the camera follows; circles sized by relevance.
+2. Canvas: pan, zoom, unfold a module and a declaration; the camera follows; circles sized by tier.
 3. Inspector: select a node; the inspector floats over the right of the canvas, its links select the next element, **×** closes it.
 4. Live marks: change a `.appling` file outside the inspector; the canvas marks the change against the base commit without moving the camera.
 5. Task board: **Tasks** opens the board over the canvas with pending, in progress and done, or a sensible empty state.

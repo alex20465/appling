@@ -25,7 +25,7 @@ The last five are the annotations, one per level. Treat every clause like a doc 
 
 ## Writing one
 
-Write the clause and a string after the head of a declaration (name, signature, `relevance`) and before its body, or at the end of a declaration without a body. `title`, a short string, comes first, an annotation last:
+Write the clause and a string after the head of a declaration (name, signature, `tier`) and before its body, or at the end of a declaration without a body. `title`, a short string, comes first, an annotation last:
 
 ```appling check
 module accounts {

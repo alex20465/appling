@@ -44,15 +44,15 @@ These are not layers. They apply across all layers.
 - Actors declare typed fields, such as the account a human user acts for, and may be bound to the entity that stores them (`actor human Employee is User`), whose fields they then read too. In expressions, `actor.is(Operator)` tests the actor or one of its roles and `actor.field` reads a field declared by at least one actor or its entity. The field is null for actors that do not declare it.
 - A role may hold a condition on the actor (`role Operator { actor.active }`) that reads only `actor`, `tenant` and `now`. `actor.is(Role)` means the actor carries the role and the condition holds. Conditions on the guarded record stay in policies; named entity conditions are derived Bool fields; what a role may do is derived from the policies, not written in the role.
 
-**Relevance**
-- How much a module or top level declaration matters to the business, from 0 to 1. The graph computes it from what uses a declaration and what it uses; a declared level, on the declaration or inherited from its module, maps it into a fixed range, so a person's judgment of the business wins over connectivity.
-- The levels, from the view of a domain expert:
+**Tier**
+- How much a module or top level declaration matters to the business, from 0 to 1. The graph computes it from what uses a declaration and what it uses; a declared tier, on the declaration or inherited from its module, maps it into a fixed range, so a person's judgment of the business wins over connectivity.
+- The tiers, from the view of a domain expert:
   - `core`: what they name when they describe the business in a sentence or two.
   - `supporting`: what the business needs around the core, such as a table that links two important records, or a history.
   - `peripheral`: minor business housekeeping.
   - `internal`: what no domain expert would name at all, such as tables for API keys, webhook events and job state, or fields for internal tokens. It exists in the data, so the model holds it, but it is not business logic.
-- Entities and their fields carry a level, so all persisted data stays in the model without hiding the business.
-- Every view shows only `core` by default. A person switches the other levels on one by one.
+- Entities and their fields carry a tier, so all persisted data stays in the model without hiding the business.
+- Every view shows only `core` by default. A person switches the other tiers on one by one.
 
 **Expression language**
 - A small, typed, side-effect-free language used for constraints, policies, guards, derived fields, and filters.
@@ -165,9 +165,9 @@ Allowed references form a directed acyclic graph:
 
 ## 4. Interactive Visualization
 
-The visualization serves a domain expert who needs to understand the business logic. It draws little and lets the person ask for detail. It starts with what is `core` (2.1) and leaves every other relevance level off until asked for:
+The visualization serves a domain expert who needs to understand the business logic. It draws little and lets the person ask for detail. It starts with what is `core` (2.1) and leaves every other tier off until asked for:
 
-- **Model tree:** one lens at a time (domain, behavior, application, interfaces, access) grows as a tree from a seed: modules, then the lens's declarations, then on each unfold the declarations that use the unfolded one, grouped by kind. Nothing is drawn until asked for. Each circle says what it is (name, kind, one fact); its relevance sets its size and its place in the row. Secondary entities, such as join records marked `entity link`, are hidden until asked for. Fields, invariants and policies are never drawn in the tree.
+- **Model tree:** one lens at a time (domain, behavior, application, interfaces, access) grows as a tree from a seed: modules, then the lens's declarations, then on each unfold the declarations that use the unfolded one, grouped by kind. Nothing is drawn until asked for. Each circle says what it is (name, kind, one fact); its tier sets its size and its place in the row. Secondary entities, such as join records marked `entity link`, are hidden until asked for. Fields, invariants and policies are never drawn in the tree.
 - **Diagrams:** three views a domain expert already reads. The use case diagram joins every use case to the actors that start it. The state diagram of a machine runs top down, the start states on top and the end states at the bottom, whatever connects most. The screens of one actor follow the nested navigation and group what each page offers.
 - **Search:** every element of every layer, filtered by layer, as the way into behavior, application logic, interfaces and pages.
 - **Inspector:** the selected element in detail: its members, and the declarations that use it and that it uses, grouped by layer. For an entity this shows its behavior, queries, use cases, endpoints and pages in one place.
@@ -235,7 +235,7 @@ Three consequences:
 
 - **Reachable is not the test, deciding is.** A function that only other code calls is not a use case, and neither is a function a generic admin console happens to expose. A use case decides something: it changes what is true for the business, such as a quote that is now sent, accepted or expired.
 - **One actor, many doors.** The same person reaching the same use case through a page, an API key or an MCP tool is one actor and one use case, exposed by several interfaces.
-- **Data is kept, behavior is chosen.** All persisted data is in the model, classified by relevance (2.1), because the data is a fact. Behavior is in the model only when it passes the test above.
+- **Data is kept, behavior is chosen.** All persisted data is in the model, classified by tier (2.1), because the data is a fact. Behavior is in the model only when it passes the test above.
 
 ### 8.2 What the language contains
 

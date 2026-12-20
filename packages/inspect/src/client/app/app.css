@@ -1,7 +1,4 @@
-.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
-.foot { display: flex; justify-content: flex-end; padding: 3px 16px; border-top: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
-.foot .sponsor { font-size: 11px; color: var(--appling-ink-muted); white-space: nowrap; }
-.foot .sponsor a { color: var(--appling-ink); }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 .bar { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border-bottom: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
 .bar .muted { font: 12px var(--appling-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .ok, .bar .errors { position: relative; margin-left: auto; display: flex; align-items: center; gap: 5px; font: 600 12px var(--appling-font-mono); cursor: default; outline: none; }
@@ -29,12 +26,12 @@
 /* the portal's own box takes no cell of the grid */
 .drawer-portal { display: contents; }
 .canvas-area:has(> .inspector-space) { --sider: var(--inspector); }
-.search ~ .relevance-pick { margin-left: 0; }
-.relevance-pick { margin-left: auto; }
-.bar .relevance-pick ~ .ok, .bar .relevance-pick ~ .errors { margin-left: 12px; }
+.search ~ .tier-pick { margin-left: 0; }
+.tier-pick { margin-left: auto; }
+.bar .tier-pick ~ .ok, .bar .tier-pick ~ .errors { margin-left: 12px; }
 /* A phone: the bar keeps only the name and the state, the view rail is a bar at the bottom. */
 @media (max-width: 720px) {
-    .bar > .muted, .search kbd, .relevance-pick .select-label, .foot { display: none; }
+    .bar > .muted, .search kbd, .tier-pick .select-label { display: none; }
     .bar { gap: 8px; padding: 8px 10px; }
     .search, .search input { flex: 1; min-width: 0; }
     .canvas-area { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }

@@ -26,9 +26,9 @@
       "types": "./out/simulator.d.ts",
       "default": "./out/simulator.js"
     },
-    "./relevance": {
-      "types": "./out/relevance.d.ts",
-      "default": "./out/relevance.js"
+    "./tier": {
+      "types": "./out/tier.d.ts",
+      "default": "./out/tier.js"
     },
     "./diff": {
       "types": "./out/diff.d.ts",

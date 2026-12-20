@@ -210,10 +210,10 @@ test('the search finds every element by its name, and its settings draw what it 
     const anchor = index.graph.anchors![0];
     expect(search(index, anchor.address, 50).map(n => n.qn)).toContain(anchor.address);
     expect(found('step[1]')[0]).toMatch(/#step\[1\]$/);
-    const settings = revealSettings(index, { ...DOMAIN, relevance: 'core' }, 'sales.PlaceOrder.EmptyOrder');
+    const settings = revealSettings(index, { ...DOMAIN, tier: 'core' }, 'sales.PlaceOrder.EmptyOrder');
     expect(settings.lens).toBe('behavior');
     expect(revealPath(index, settings, 'sales.PlaceOrder.EmptyOrder')).toEqual(['~', '~/sales']);
-    const drawn = (qn: string) => JSON.stringify(growTree(index, revealSettings(index, { ...DOMAIN, relevance: 'core' }, qn), new Set(revealPath(index, revealSettings(index, { ...DOMAIN, relevance: 'core' }, qn), qn)))).includes(`"qn":"${index.declaration(qn)}"`);
+    const drawn = (qn: string) => JSON.stringify(growTree(index, revealSettings(index, { ...DOMAIN, tier: 'core' }, qn), new Set(revealPath(index, revealSettings(index, { ...DOMAIN, tier: 'core' }, qn), qn)))).includes(`"qn":"${index.declaration(qn)}"`);
     for (const node of index.graph.nodes.filter(n => lensOf(index.nodes.get(index.declaration(n.qn))!.kind))) expect(drawn(node.qn), node.qn).toBe(true);
     expect(revealSettings(index, DOMAIN, 'sales')).toEqual(DOMAIN);
     const hidden = { ...DOMAIN, hidden: ['Enum', 'Role'] };
@@ -486,7 +486,7 @@ test('however far the pyramid unfolds, every level keeps its band, no nodes over
     }
 }, 30_000);
 
-test('equally relevant nodes stand in the order of their names, whatever the order of the source', async () => {
+test('nodes of equal score stand in the order of their names, whatever the order of the source', async () => {
     const module = (members: string[]) => `module m {\n${members.map(name => `  entity ${name} {\n    label: String\n  }\n`).join('')}}\n`;
     const labels = async (members: string[]) => growTree(await indexOf({ 'm.appling': module(members) }), DOMAIN, new Set(['~', '~/m'])).children![0].children!.map(c => c.label);
     expect(await labels(['Cherry', 'Apple', 'Banana'])).toEqual(['Apple', 'Banana', 'Cherry']);
@@ -734,15 +734,15 @@ test('a page nothing leads to stands below the page its route lies under', async
     expect(flow.menus).toHaveLength(1);
 });
 
-test('the views draw down to a relevance level, and everything without one', async () => {
+test('the views draw down to a tier, and everything without one', async () => {
     const index = await indexOf({ 'app.appling': ADMIN });
     expect(useCaseDiagram(index).useCases.map(u => u.label)).toEqual(expect.arrayContaining(['Onboard', 'Rotate']));
     const core = useCaseDiagram(index, 'core');
     expect(core.useCases.map(u => u.label)).toEqual(['Onboard']);
-    // the actor that starts a drawn use case is drawn whatever its own relevance
+    // the actor that starts a drawn use case is drawn whatever its own tier
     expect(core.associations).toEqual([{ actor: 'app.Admin', useCase: 'app.Onboard' }]);
     expect(screenFlow(index, 'app.Admin', 'core').screens.map(s => s.label)).not.toContain('AdminTokens');
-    const entities = (relevance?: 'core') => growTree(index, { ...DOMAIN, relevance }, new Set(['~', '~/app'])).children![0].children!.map(c => c.label);
+    const entities = (tier?: 'core') => growTree(index, { ...DOMAIN, tier }, new Set(['~', '~/app'])).children![0].children!.map(c => c.label);
     expect(entities()).toEqual(['User', 'Token']);
     expect(entities('core')).toEqual(['User']);
 });

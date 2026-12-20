@@ -53,7 +53,7 @@ For each thing you find, ask how a domain expert would put it:
 - Write what happens inside as plain steps in the words of a domain expert: `step "hold the rooms"`, `step "send the proposal to the guest"`. Leave out technical steps.
 - The rules and effects of the decision go into one `action` the use case calls with `step Send(quote)`: `input`, `requires ... else <Error>`, `effect`, `errors`, with a policy for the same actors. Write no other actions.
 
-**Data** is kept in full. Every table becomes an `entity`, because the data is a fact; relevance (below) separates the business from the rest.
+**Data** is kept in full. Every table becomes an `entity`, because the data is a fact; the tier (below) separates the business from the rest.
 
 ## 3. Map to Appling
 
@@ -82,11 +82,11 @@ Access needs care, because a policy that reads well can still let the wrong acto
 - **Write ownership as a condition of the grant**, such as `actor.is(Operator) && this == actor.operator`.
 - **Follow nested writes.** When a decision also creates or updates related records, add those writes to the action's `effect`, so the policies of the related entities apply too.
 
-Keep each concept in the layer that owns it, reference other modules only through what they `export`, and write expressions in Appling's CEL subset. Appling is a new language, so do not write it from memory: call `language_reference` for the list of pages, read `overview` first, then the page of each layer before you write it (`domain`, `behavior`, `application`, `interfaces`, `experience`, `access`, `expressions`, `modules`, `relevance`).
+Keep each concept in the layer that owns it, reference other modules only through what they `export`, and write expressions in Appling's CEL subset. Appling is a new language, so do not write it from memory: call `language_reference` for the list of pages, read `overview` first, then the page of each layer before you write it (`domain`, `behavior`, `application`, `interfaces`, `experience`, `access`, `expressions`, `modules`, `tier`).
 
-Mark relevance on everything (`language_reference` page `relevance`), because people look at `core` first and switch the rest on. A business record left outside `core` disappears among the many unimportant elements of `supporting`.
+Mark the tier on everything (`language_reference` page `tier`), because people look at `core` first and switch the rest on. A business record left outside `core` disappears among the many unimportant elements of `supporting`.
 
-Nobody tells you what the core is: judge it yourself from the overall picture of the application, as a domain expert of its kind of business would. Read the domain the code serves, its data model, how much behavior and how many screens each part has. Documents that describe the product to customers (a landing page, a README, a pitch, a SPEC) are no evidence for relevance: they show what is published or planned, and an important feature that is not released yet appears in none of them.
+Nobody tells you what the core is: judge it yourself from the overall picture of the application, as a domain expert of its kind of business would. Read the domain the code serves, its data model, how much behavior and how many screens each part has. Documents that describe the product to customers (a landing page, a README, a pitch, a SPEC) are no evidence for tier: they show what is published or planned, and an important feature that is not released yet appears in none of them.
 
 - `core` on the business logic of the application: the records, use cases and machines that a domain expert counts as the business itself, such as the invoice of accounting software, the quote of a quoting tool, or the reservation of a booking system. A part with its own records, rules, state machine and screens is core even when no document mentions it.
 - `supporting` on what the business needs around the core: a table that links two important records, a history or audit log, an enum or value type of a core record.

@@ -88,11 +88,11 @@ Each declaration belongs to exactly one layer. The keyword decides the layer: an
 | Layer | Describes | Keywords | Page |
 |---|---|---|---|
 | Cross cutting | Structure and identity | `module`, `export`, `role`, `actor`, `tenant`, `migration` | [modules](modules.md), [access](access.md), [migrations](migrations.md) |
-| L1 Domain | What exists | `enum`, `value`, `entity` with fields, `invariant`, `policy` | [domain](domain.md) |
-| L2 Behavior | What can happen | `event`, `action`, `machine`, `job` | [behavior](behavior.md) |
-| L3 Application | How capabilities are organized | `query`, `projection`, `external`, `usecase` | [application](application.md) |
-| L4 Interfaces | How programs reach them | `interface <protocol>` with endpoints | [interfaces](interfaces.md) |
-| L5 Experience | What people see | `page` with `list`, `detail`, `form`; `navigation`, `flow`, `messages` | [experience](experience.md) |
+| L1 Domain | Data and rules | `enum`, `value`, `entity` with fields, `invariant`, `policy` | [domain](domain.md) |
+| L2 Behavior | Actions and events | `event`, `action`, `machine`, `job` | [behavior](behavior.md) |
+| L3 Application | Use cases and queries | `query`, `projection`, `external`, `usecase` | [application](application.md) |
+| L4 Interfaces | APIs | `interface <protocol>` with endpoints | [interfaces](interfaces.md) |
+| L5 Experience | Pages and navigation | `page` with `list`, `detail`, `form`; `navigation`, `flow`, `messages` | [experience](experience.md) |
 
 A `scenario` sits outside the five layers: it is an example of behavior that may reference anything its module sees, checked by `appling check` and generated as a test. See [scenarios](scenarios.md).
 
@@ -175,7 +175,7 @@ Other unnamed parts, such as preconditions, sort clauses, use case steps, page c
 | Page | Covers |
 |---|---|
 | [Modules](modules.md) | `module`, nested modules, `export`, references across modules and files |
-| [Relevance](relevance.md) | `core`, `supporting`, `peripheral`, `internal` and the computed relevance score |
+| [Tier](tier.md) | `core`, `supporting`, `peripheral`, `internal` and the computed score |
 | [Descriptions](descriptions.md) | `describe`, the annotations `holds`, `does`, `handles`, `serves`, `shows`, text blocks, `@Name` |
 | [Access](access.md) | `role`, `actor`, `tenant`, policies, `actor.is(...)`, narrowing |
 | [Domain](domain.md) | `enum`, `value`, `entity`, field types and modifiers, `invariant`, `policy` |

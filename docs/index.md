@@ -64,11 +64,11 @@ Each concept is defined once, in the layer that owns it. References only point d
 | Layer | Describes | Declarations |
 |---|---|---|
 | Cross cutting | Modules, identity and access, evolution | `module`, `role`, `actor`, `tenant`, `migration` |
-| L1 Domain | What exists | `enum`, `value`, `entity`, `invariant`, `policy` |
-| L2 Behavior | What can happen | `event`, `action`, `machine`, `job` |
-| L3 Application | How capabilities are organized | `query`, `projection`, `external`, `usecase` |
-| L4 Interfaces | How programs reach them | `interface` |
-| L5 Experience | How people reach them | `page`, `navigation`, `flow`, `messages` |
+| L1 Domain | Data and rules | `enum`, `value`, `entity`, `invariant`, `policy` |
+| L2 Behavior | Actions and events | `event`, `action`, `machine`, `job` |
+| L3 Application | Use cases and queries | `query`, `projection`, `external`, `usecase` |
+| L4 Interfaces | APIs | `interface` |
+| L5 Experience | Pages and navigation | `page`, `navigation`, `flow`, `messages` |
 
 ## What you can do with it
 

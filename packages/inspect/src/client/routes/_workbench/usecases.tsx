@@ -5,6 +5,6 @@ import { Diagram } from '../../diagrams/Diagrams.js';
 export const Route = createFileRoute('/_workbench/usecases')({
     component: function View() {
         const w = useWorkspace();
-        return <Diagram view="usecases" index={w.index} name={w.name} level={w.view.relevance} icons={w.view.icons} selected={w.element} onSelect={w.select} actor={w.actor} onActor={w.setActor} />;
+        return <Diagram view="usecases" index={w.index} name={w.name} level={w.view.tier} icons={w.view.icons} selected={w.element} onSelect={w.select} actor={w.actor} onActor={w.setActor} />;
     }
 });

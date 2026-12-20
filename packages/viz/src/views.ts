@@ -1,21 +1,21 @@
 import type { Access, Graph, GraphNode, TypeData } from '@appling/model';
 import { annotationOf } from '@appling/lang/layers';
-import { relevance, relevanceLevel, RELEVANCE_LEVELS, type RelevanceLevel } from '@appling/model/relevance';
+import { tierScores, tierOf, TIERS, type Tier } from '@appling/model/tier';
 import { Simulator } from '@appling/model/simulator';
 import { rollupState, type ImplementationState } from '@appling/model/implementation';
 import { layoutsOf, regionsOf, type BodyPart, type LayoutRegion, type ModelLayout, type ScreenSize } from '@appling/model/layout';
 
 export { regionsOf, type BodyPart, type LayoutRegion, type ScreenSize };
 
-/** The levels of the pyramid, L1 first: each answers one question and is one band of the canvas. */
+/** The levels of the pyramid, L1 first: each with what it is about and one band of the canvas. */
 export type Lens = 'domain' | 'behavior' | 'application' | 'interfaces' | 'access';
 
-export const LENSES: Record<Lens, { label: string, question: string, kinds: string[] }> = {
-    domain: { label: 'Domain', question: 'What exists?', kinds: ['Entity', 'ValueType', 'Enum'] },
-    behavior: { label: 'Behavior', question: 'What can happen?', kinds: ['Action', 'Event', 'Machine', 'Job'] },
-    application: { label: 'Application', question: 'How is it exposed?', kinds: ['Query', 'Projection', 'External', 'UseCase'] },
-    interfaces: { label: 'Interfaces', question: 'What is exposed and where?', kinds: ['Interface', 'Page', 'Navigation', 'Flow', 'Messages'] },
-    access: { label: 'Access', question: 'Who can do what?', kinds: ['Role', 'Actor', 'Tenant'] }
+export const LENSES: Record<Lens, { label: string, about: string, kinds: string[] }> = {
+    domain: { label: 'Domain', about: 'Data and rules', kinds: ['Entity', 'ValueType', 'Enum'] },
+    behavior: { label: 'Behavior', about: 'Actions and events', kinds: ['Action', 'Event', 'Machine', 'Job'] },
+    application: { label: 'Application', about: 'Use cases and queries', kinds: ['Query', 'Projection', 'External', 'UseCase'] },
+    interfaces: { label: 'Interfaces', about: 'Pages and APIs', kinds: ['Interface', 'Page', 'Navigation', 'Flow', 'Messages'] },
+    access: { label: 'Access', about: 'Roles and permissions', kinds: ['Role', 'Actor', 'Tenant'] }
 };
 
 /** The level of a kind, 1 to 5; none for kinds outside the pyramid, such as scenarios and migrations. */
@@ -36,8 +36,8 @@ export interface ViewSettings {
     icons?: Record<string, string>;
     /** The view of the model the inspector shows; the level canvas when unset. */
     view?: ModelView;
-    /** The least relevance level the views draw: `core` alone, or down to this level; everything when unset. */
-    relevance?: RelevanceLevel;
+    /** The lowest tier the views draw: `core` alone, or down to this level; everything when unset. */
+    tier?: Tier;
     /** The kinds of declarations the level canvas leaves out, such as `Enum` or `Role`. */
     hidden?: string[];
 }
@@ -47,9 +47,9 @@ export type ModelView = 'levels' | 'usecases' | 'screens' | 'layout';
 
 export const DEFAULT_VIEW: ViewSettings = { lens: 'domain' };
 
-/** Whether a declaration is relevant enough for the views: its score reaches the level they draw down to. */
-export function relevantFor(index: GraphIndex, qn: string, level?: RelevanceLevel): boolean {
-    return !level || index.relevanceOf(qn) >= RELEVANCE_LEVELS[level][0];
+/** Whether a declaration is in the tiers the views draw: its score reaches the tier they draw down to. */
+export function inTier(index: GraphIndex, qn: string, level?: Tier): boolean {
+    return !level || index.scoreOf(qn) >= TIERS[level][0];
 }
 
 /**
@@ -78,8 +78,8 @@ export interface TreeNode {
     down?: number;
     /** Per side: the levels it leads to, each unfolded on its own (`levelId`). */
     choices?: Partial<Record<Side, LevelChoice[]>>;
-    /** From 0 to 1, how much it matters to the application (`relevance` in `@appling/model`). */
-    relevance: number;
+    /** From 0 to 1, how much it matters to the application (`tierScores` in `@appling/model`). */
+    score: number;
     /** The annotation of an element, the work its code has to do that the model does not state: its keyword and text. */
     note?: { keyword: string, text: string };
     /** The sides that are unfolded. */
@@ -194,14 +194,14 @@ export function peers(index: GraphIndex, qn: string): string[] {
  * trail. Away from the entry level a branch keeps its direction, so every level stands in its own band.
  */
 export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Set<string>, name = 'model', trail = new Set<string>()): TreeNode {
-    // what an agent shows on a trail is drawn whatever its relevance
-    const shown = (n: GraphNode) => trail.size > 0 || relevantFor(index, n.qn, settings.relevance) && !settings.hidden?.includes(n.kind);
+    // what an agent shows on a trail is drawn whatever its tier
+    const shown = (n: GraphNode) => trail.size > 0 || inTier(index, n.qn, settings.tier) && !settings.hidden?.includes(n.kind);
     const { declarations, empty } = topsOf(index);
     const roots = declarations.filter(n => LENSES[settings.lens].kinds.includes(n.kind) && shown(n));
     const modules = [...new Set([...roots.map(n => n.module), ...empty])];
     const byModule = Map.groupBy(roots, n => n.module);
-    // the nearest level first, then by kind, the most relevant first, by name among equals
-    const order = (nodes: GraphNode[], side?: Side) => [...nodes].sort((a, b) => (levelOf(a.kind)! - levelOf(b.kind)!) * (side === 'down' ? -1 : 1) || rank(a.kind) - rank(b.kind) || index.relevanceOf(b.qn) - index.relevanceOf(a.qn) || a.qn.localeCompare(b.qn));
+    // the nearest level first, then by kind, the highest score first, by name among equals
+    const order = (nodes: GraphNode[], side?: Side) => [...nodes].sort((a, b) => (levelOf(a.kind)! - levelOf(b.kind)!) * (side === 'down' ? -1 : 1) || rank(a.kind) - rank(b.kind) || index.scoreOf(b.qn) - index.scoreOf(a.qn) || a.qn.localeCompare(b.qn));
     const open = (id: string) => unfolded.has(id) || trail.has(id);
     /** What the node with this key shows of these children: all when unfolded, on a trail only those unfolded or on it. */
     const kept = <T>(key: string, items: T[], idOf: (item: T) => string) => unfolded.has(key) ? items : items.filter(item => open(idOf(item)) || SIDES.some(side => open(sideId(idOf(item), side))));
@@ -224,7 +224,7 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
         });
         const count = (s: Side) => sides.find(x => x.side === s)?.nodes.length ?? 0;
         const label = titleOf(node) ?? (node.module === module ? localName(node.qn, index) : node.qn);
-        const tree: TreeNode = { id, type: 'element', qn: node.qn, kind: node.kind, layer: node.layer, level: levelOf(node.kind), side, label, fact: factOf(index, node), count: count('up') + count('down'), up: count('up'), down: count('down'), relevance: index.relevanceOf(node.qn), note: annotationOf(node) };
+        const tree: TreeNode = { id, type: 'element', qn: node.qn, kind: node.kind, layer: node.layer, level: levelOf(node.kind), side, label, fact: factOf(index, node), count: count('up') + count('down'), up: count('up'), down: count('down'), score: index.scoreOf(node.qn), note: annotationOf(node) };
         if (sides.some(s => s.choices)) tree.choices = Object.fromEntries(sides.filter(s => s.choices).map(s => [s.side, s.choices]));
         const unfolding = sides.filter(s => s.nodes.length && open(sideId(id, s.side))).map(s => ({ side: s.side, nodes: kept(sideId(id, s.side), s.nodes, n => `${id}/${n.qn}`) }));
         const links = unfolding.flatMap(s => s.nodes.filter(n => drawn.has(n.qn)).map(n => n.qn));
@@ -234,11 +234,11 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
         if (children.length) tree.children = children;
         return tree;
     };
-    const seed: TreeNode = { id: '~', type: 'seed', label: name, fact: `${modules.length} module${modules.length === 1 ? '' : 's'}`, count: modules.length, relevance: 1 };
-    if (open(seed.id)) seed.children = kept(seed.id, modules.sort((a, b) => index.relevanceOf(b) - index.relevanceOf(a) || a.localeCompare(b)), module => `~/${module}`).map(module => {
+    const seed: TreeNode = { id: '~', type: 'seed', label: name, fact: `${modules.length} module${modules.length === 1 ? '' : 's'}`, count: modules.length, score: 1 };
+    if (open(seed.id)) seed.children = kept(seed.id, modules.sort((a, b) => index.scoreOf(b) - index.scoreOf(a) || a.localeCompare(b)), module => `~/${module}`).map(module => {
         const members = order(byModule.get(module) ?? []);
         const id = `~/${module}`;
-        const tree: TreeNode = { id, type: 'module', qn: module, label: titleOf(index.nodes.get(module)) ?? module, fact: members.length ? `${members.length} declaration${members.length === 1 ? '' : 's'}` : empty.includes(module) ? 'empty' : '', count: members.length, relevance: index.relevanceOf(module) };
+        const tree: TreeNode = { id, type: 'module', qn: module, label: titleOf(index.nodes.get(module)) ?? module, fact: members.length ? `${members.length} declaration${members.length === 1 ? '' : 's'}` : empty.includes(module) ? 'empty' : '', count: members.length, score: index.scoreOf(module) };
         const inside = open(id) ? elements(kept(id, members, n => `${id}/${n.qn}`), id, module) : [];
         if (inside.length) tree.children = inside;
         return tree;
@@ -309,15 +309,15 @@ export function revealPath(index: GraphIndex, settings: ViewSettings, qn: string
 
 /**
  * The settings under which the pyramid draws the declaration of an element: the level of its kind as the entry level,
- * drawn down to its relevance, with its kind not hidden. A module or a kind without a level keeps the settings.
+ * drawn down to its tier, with its kind not hidden. A module or a kind without a level keeps the settings.
  */
 export function revealSettings(index: GraphIndex, settings: ViewSettings, qn: string): ViewSettings {
     const node = index.nodes.get(index.declaration(qn));
     const lens = lensOf(node?.kind ?? '');
     if (!node || !lens) return settings;
-    const relevance = relevantFor(index, node.qn, settings.relevance) ? settings.relevance : relevanceLevel(index.relevanceOf(node.qn));
+    const tier = inTier(index, node.qn, settings.tier) ? settings.tier : tierOf(index.scoreOf(node.qn));
     const hidden = settings.hidden?.includes(node.kind) ? { hidden: settings.hidden.filter(kind => kind !== node.kind) } : {};
-    return { ...settings, ...hidden, lens, relevance };
+    return { ...settings, ...hidden, lens, tier };
 }
 
 /** What the search finds: an element, or a declaring line that is none (a step, a message…) by its sub-anchor address. */
@@ -363,13 +363,13 @@ function termRank(item: Searchable, term: string): number | undefined {
 
 /**
  * The elements and declaring lines that every term of the text matches, in any order, such as `action order`: the
- * best first by the sum of `termRank`; among equals a declaration before its members, then the most relevant.
+ * best first by the sum of `termRank`; among equals a declaration before its members, then the highest score.
  */
 export function search(index: GraphIndex, text: string, limit = 12): Found[] {
     const terms = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return [];
     const depth = (found: Found) => index.lineage(found.parent ?? '').length;
-    const relevance = (found: Found) => index.relevanceOf(index.nodes.has(found.qn) ? found.qn : found.parent!);
+    const score = (found: Found) => index.scoreOf(index.nodes.has(found.qn) ? found.qn : found.parent!);
     return searchIndex(index)
         .flatMap(item => {
             let rank = 0;
@@ -380,7 +380,7 @@ export function search(index: GraphIndex, text: string, limit = 12): Found[] {
             }
             return [{ found: item.found, rank }];
         })
-        .sort((a, b) => a.rank - b.rank || depth(a.found) - depth(b.found) || relevance(b.found) - relevance(a.found) || a.found.qn.localeCompare(b.found.qn))
+        .sort((a, b) => a.rank - b.rank || depth(a.found) - depth(b.found) || score(b.found) - score(a.found) || a.found.qn.localeCompare(b.found.qn))
         .slice(0, limit)
         .map(({ found }) => found);
 }
@@ -454,7 +454,7 @@ const KIND_LABELS: Record<string, string> = { ErrorDecl: 'error', UseCase: 'usec
 
 export class GraphIndex {
     readonly nodes: Map<string, GraphNode>;
-    private readonly relevance: Map<string, number>;
+    private readonly scores: Map<string, number>;
     private readonly childrenOf = new Map<string, GraphNode[]>();
     private readonly parentOf = new Map<string, string>();
     private readonly declarations = new Map<string, string>();
@@ -462,7 +462,7 @@ export class GraphIndex {
 
     constructor(readonly graph: Graph) {
         this.nodes = new Map(graph.nodes.map(n => [n.qn, n]));
-        this.relevance = relevance(graph);
+        this.scores = tierScores(graph);
         for (const edge of graph.edges.filter(e => e.kind === 'contains')) {
             this.childrenOf.set(edge.from, this.childrenOf.get(edge.from) ?? []).get(edge.from)!.push(this.nodes.get(edge.to)!);
             this.parentOf.set(edge.to, edge.from);
@@ -474,9 +474,9 @@ export class GraphIndex {
         return this.simulated ??= new Simulator(this.graph);
     }
 
-    /** The relevance of the declaration an element belongs to, or of a module. */
-    relevanceOf(qn: string): number {
-        return this.relevance.get(this.declaration(qn)) ?? 0;
+    /** The score of the declaration an element belongs to, or of a module. */
+    scoreOf(qn: string): number {
+        return this.scores.get(this.declaration(qn)) ?? 0;
     }
 
     children(qn: string): GraphNode[] {
@@ -717,17 +717,17 @@ export interface UseCaseDiagram {
     offers: { from: string, to: string, flow: DiagramElement }[];
 }
 
-export function useCaseDiagram(index: GraphIndex, level?: RelevanceLevel): UseCaseDiagram {
+export function useCaseDiagram(index: GraphIndex, level?: Tier): UseCaseDiagram {
     const element = (node: GraphNode) => ({ qn: node.qn, label: shortName(node.qn, index) });
-    const drawn = (qn: string) => relevantFor(index, qn, level);
-    const useCases = byRelevance(index, 'UseCase').filter(u => drawn(u.qn));
+    const drawn = (qn: string) => inTier(index, qn, level);
+    const useCases = byScore(index, 'UseCase').filter(u => drawn(u.qn));
     const starts = useCases.flatMap(useCase => startedBy(index, useCase.qn).map(actor => ({ actor, useCase: useCase.qn })));
     // a call step always runs what it calls; a handler or the timeout of an await only in a special case
     const calls = (useCase: GraphNode) => ((useCase.data.steps as StepData[] | undefined) ?? []).flatMap(step => step.$type === 'CallStep' ? [step.call!.target] : [])
         .filter(target => target !== useCase.qn && ['UseCase', 'Action'].includes(index.nodes.get(target)?.kind ?? '') && drawn(target));
     const includes = useCases.flatMap(useCase => [...new Set(calls(useCase))].map(to => ({ from: useCase.qn, to })));
-    const runs = byRelevance(index, 'Actor').flatMap(actor => offered(index, actor.qn).filter(action => drawn(action.qn)).map(action => ({ actor: actor.qn, useCase: action.qn })));
-    const offers = byRelevance(index, 'Flow').flatMap(flow => {
+    const runs = byScore(index, 'Actor').flatMap(actor => offered(index, actor.qn).filter(action => drawn(action.qn)).map(action => ({ actor: actor.qn, useCase: action.qn })));
+    const offers = byScore(index, 'Flow').flatMap(flow => {
         const from = flow.data.usecase as string;
         const starters = starts.filter(s => s.useCase === from).map(s => s.actor);
         const onPages = new Set((flow.data.pages as string[]).flatMap(page => pageActions(index.nodes.get(page)!)));
@@ -735,8 +735,8 @@ export function useCaseDiagram(index: GraphIndex, level?: RelevanceLevel): UseCa
             .map(to => ({ from, to, flow: element(flow) }));
     });
     const associations = [...starts, ...runs];
-    // an actor that starts a drawn use case is drawn whatever its own relevance
-    const actors = byRelevance(index, 'Actor').filter(a => associations.some(s => s.actor === a.qn));
+    // an actor that starts a drawn use case is drawn whatever its own tier
+    const actors = byScore(index, 'Actor').filter(a => associations.some(s => s.actor === a.qn));
     const actions = [...new Set([...includes, ...offers].map(i => i.to).concat(runs.map(r => r.useCase)))].map(qn => index.nodes.get(qn)!).filter(n => n.kind === 'Action');
     return { actors: actors.map(element), useCases: [...useCases.map(element), ...actions.map(n => ({ ...element(n), subfunction: true }))], associations, includes, offers };
 }
@@ -764,10 +764,10 @@ function pageActions(page: GraphNode): string[] {
     return [...new Set(components.flatMap(c => [...(c.actions ?? []), ...(c.submits ? [c.submits] : [])]))];
 }
 
-/** The declarations of a kind, the most relevant first. */
-export function byRelevance(index: GraphIndex, kind: string): GraphNode[] {
+/** The declarations of a kind, the highest score first. */
+export function byScore(index: GraphIndex, kind: string): GraphNode[] {
     return index.graph.nodes.filter(n => n.kind === kind)
-        .sort((a, b) => index.relevanceOf(b.qn) - index.relevanceOf(a.qn) || a.qn.localeCompare(b.qn));
+        .sort((a, b) => index.scoreOf(b.qn) - index.scoreOf(a.qn) || a.qn.localeCompare(b.qn));
 }
 
 /** The actors that start a use case: its `by` or one of its policies names the actor or one of its roles. */
@@ -775,7 +775,7 @@ function startedBy(index: GraphIndex, useCase: string): string[] {
     const named = new Set(index.graph.edges
         .filter(e => e.kind === 'uses' && index.parent(e.from) === useCase && index.nodes.get(e.from)!.kind === 'Policy')
         .map(e => e.to));
-    return byRelevance(index, 'Actor').filter(a => [a.qn, ...(a.data.roles as string[] | undefined) ?? []].some(qn => named.has(qn))).map(a => a.qn);
+    return byScore(index, 'Actor').filter(a => [a.qn, ...(a.data.roles as string[] | undefined) ?? []].some(qn => named.has(qn))).map(a => a.qn);
 }
 
 export interface MenuItem {
@@ -873,7 +873,7 @@ interface ComponentData {
  * with only the actions it may run, the navigations cut to those pages, the page a list row opens, and the steps of
  * the flows of the use cases it starts.
  */
-export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLevel, framed = true): ScreenFlow {
+export function screenFlow(index: GraphIndex, actor: string, level?: Tier, framed = true): ScreenFlow {
     const access = new Map(index.simulator.access(actor).filter(a => !a.operation).map(a => [a.target, a.verdict]));
     const may = (qn: string) => (access.get(qn) ?? 'no') !== 'no';
     const layouts = framed ? layoutViews(index) : [];
@@ -883,9 +883,9 @@ export function screenFlow(index: GraphIndex, actor: string, level?: RelevanceLe
         query: c.query, projection: c.projection, submits: c.submits,
         fields: (c.submits ? index.children(c.submits).filter(m => m.kind === 'Param') : c.picks?.length ? c.picks.map(p => index.nodes.get(p)!) : index.children(c.projection ?? '').filter(m => m.kind === 'ProjectionField'))
             .map(m => localName(m.qn, index)),
-        actions: (c.actions ?? []).filter(may).sort((a, b) => index.relevanceOf(b) - index.relevanceOf(a))
+        actions: (c.actions ?? []).filter(may).sort((a, b) => index.scoreOf(b) - index.scoreOf(a))
     })).filter(part => part.kind !== 'form' || may(part.submits!));
-    const pages = index.graph.nodes.filter(n => n.kind === 'Page' && relevantFor(index, n.qn, level)).map(page => ({ page, parts: parts(page) }))
+    const pages = index.graph.nodes.filter(n => n.kind === 'Page' && inTier(index, n.qn, level)).map(page => ({ page, parts: parts(page) }))
         .filter(({ page, parts }) => may(page.qn) || parts.some(p => p.actions.length || p.kind === 'form'));
     const shown = new Set(pages.map(p => p.page.qn));
     const flows = index.graph.nodes.filter(n => n.kind === 'Flow' && startedBy(index, String(n.data.usecase)).includes(actor));

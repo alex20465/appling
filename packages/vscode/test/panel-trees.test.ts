@@ -17,7 +17,7 @@ beforeAll(async () => {
     cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
     ide = await startInspectProcess(root, { main: join(import.meta.dirname, '../../inspect/out/server/main.js') });
     const snapshot = await (await fetch(`${ide.url}/api/snapshot`)).json();
-    base = { snapshot, sessions: [], view: { lens: 'domain', relevance: 'core', hidden: ['Enum'] }, modelView: 'levels', review: { on: false, rev: 'HEAD', marked: true, revisions: [] } };
+    base = { snapshot, sessions: [], view: { lens: 'domain', tier: 'core', hidden: ['Enum'] }, modelView: 'levels', review: { on: false, rev: 'HEAD', marked: true, revisions: [] } };
     index = new GraphIndex(snapshot.graph);
 }, 60000);
 afterAll(() => ide?.close());
@@ -66,9 +66,9 @@ test('a project lists its views, then its modules split by level down to the mem
 
 test('the filters list every property with its values, ticked as the view settings say', () => {
     const tree = filterTree(base, index);
-    expect(tree.map(n => n.label)).toEqual(['Relevance', 'L1 Domain', 'L2 Behavior', 'L3 Application', 'L4 Interfaces', 'L5 Access']);
+    expect(tree.map(n => n.label)).toEqual(['Tier', 'L1 Domain', 'L2 Behavior', 'L3 Application', 'L4 Interfaces', 'L5 Access']);
     expect(tree[0].children!.filter(n => n.checked).map(n => n.label)).toEqual(['Core']);
-    expect(tree[0].children![1].run).toEqual({ type: 'action', action: { type: 'filter', relevance: 'supporting' } });
+    expect(tree[0].children![1].run).toEqual({ type: 'action', action: { type: 'filter', tier: 'supporting' } });
     const kinds = tree[1].children!;
     expect(kinds.map(n => [n.label, n.checked])).toEqual([['entity', true], ['value', true], ['enum', false]]);
     expect(kinds[0].run).toEqual({ type: 'action', action: { type: 'filter', hidden: ['Enum', 'Entity'] } });

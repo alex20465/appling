@@ -1,6 +1,6 @@
 {
   "lens": "behavior",
-  "relevance": "supporting",
+  "tier": "supporting",
   "linkEntities": false,
   "view": "screens",
   "hidden": []

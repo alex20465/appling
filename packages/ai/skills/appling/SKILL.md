@@ -22,7 +22,7 @@ Before you answer or change anything, find out where the project stands:
 
 ## 2. Learn the language
 
-Appling is a new language, so never write it from memory. Call `language_reference` without a page for the list, read `overview` first, then the page of each layer before you write it (`domain`, `behavior`, `application`, `interfaces`, `experience`, `layout`, `access`, `expressions`, `modules`, `relevance`, `descriptions`).
+Appling is a new language, so never write it from memory. Call `language_reference` without a page for the list, read `overview` first, then the page of each layer before you write it (`domain`, `behavior`, `application`, `interfaces`, `experience`, `layout`, `access`, `expressions`, `modules`, `tier`, `descriptions`).
 
 ## 3. Design a new application
 
@@ -36,7 +36,7 @@ A request such as "I want to design a todo app" is a modeling task. The draft is
 5. Call `check` after each file and fix every error before you go on.
 6. Show each module as you finish it. The canvas already marks every declaration you add; draw a machine with the `machine` view of `visualize` and explain the decisions with `visual_bubble`.
 7. Verify the behavior with `simulate`: every state reachable (`reach`), the right actors allowed (`actors`), no invariant at risk (`risks`), and an action on a sample record (`run`).
-8. Mark what the business runs on as `core` (page `relevance`).
+8. Mark what the business runs on as `core` (page `tier`).
 
 While only the model exists, apply model changes directly, without asking first.
 

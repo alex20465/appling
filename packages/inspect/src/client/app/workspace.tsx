@@ -260,7 +260,7 @@ function useWorkspaceState() {
             case 'reveal': return reveal(action.qn);
             case 'show': return showView(action.view);
             case 'filter': {
-                const next = { ...view, relevance: action.relevance ?? view.relevance, hidden: action.hidden ?? view.hidden };
+                const next = { ...view, tier: action.tier ?? view.tier, hidden: action.hidden ?? view.hidden };
                 setView(next);
                 return void saveView(next);
             }

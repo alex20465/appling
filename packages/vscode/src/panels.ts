@@ -56,7 +56,7 @@ export class Panels implements Disposable {
             this.view, this.changed, filters,
             filters.onDidChangeCheckboxState(event => {
                 for (const [node] of event.items) if (node.run) void this.run(node.run);
-                // a tick the filter does not take, such as on the relevance already set, goes back
+                // a tick the filter does not take, such as on the tier already set, goes back
                 this.changed.fire();
             }),
             workspace.registerTextDocumentContentProvider(BASELINE, baseline),

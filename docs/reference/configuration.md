@@ -118,14 +118,14 @@ Next to your models, in the workspace folder:
 ```json
 {
   "lens": "domain",
-  "relevance": "core"
+  "tier": "core"
 }
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
 | `lens` | `domain` | The entry level the pyramid starts from: `domain` (L1), `behavior` (L2), `application` (L3), `interfaces` (L4) or `access` (L5) |
-| `relevance` | `core` | How far down the views draw by [relevance](../language/relevance.md): `core`, `supporting`, `peripheral` or `internal` (everything) |
+| `tier` | `core` | How far down the views draw by [tier](../language/tier.md): `core`, `supporting`, `peripheral` or `internal` (everything) |
 | `hidden` | none | The kinds of declarations the model canvas leaves out, such as `["Enum", "Role"]` |
 
 ### Releases

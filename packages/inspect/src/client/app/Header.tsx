@@ -4,7 +4,7 @@ import { Search } from '../search/Search.js';
 import { useWorkspace } from './workspace.js';
 
 /** How much of the model the views draw, from what the business runs on down to everything. */
-const RELEVANCE_OPTIONS = [
+const TIER_OPTIONS = [
     { value: 'core', label: 'Core', hint: 'what the business runs on' },
     { value: 'supporting', label: 'Supporting', hint: 'and what it needs' },
     { value: 'peripheral', label: 'Peripheral', hint: 'and housekeeping' },
@@ -26,7 +26,7 @@ export function Header() {
                 </button>
             )}
             <Search index={index} onPick={find} />
-            <Select className="relevance-pick" value={view.relevance ?? 'internal'} options={RELEVANCE_OPTIONS} label="Show" showLabel align="end" onChange={level => changeView({ ...view, relevance: level as ViewSettings['relevance'] })} />
+            <Select className="tier-pick" value={view.tier ?? 'internal'} options={TIER_OPTIONS} label="Show" showLabel align="end" onChange={level => changeView({ ...view, tier: level as ViewSettings['tier'] })} />
             <Tip side="bottom" text={errors.length ? <><b>{errors.length} error(s)</b>{errors.slice(0, 5).map((error, i) => <span key={i}>{error}</span>)}</> : <b>The model is valid</b>}>
                 <span className={errors.length ? 'errors' : 'ok'} role="status" tabIndex={0} aria-label={errors.length ? `${errors.length} error(s)` : 'The model is valid'}>
                     <Glyph name={errors.length ? 'triangle-alert' : 'circle-check'} />{errors.length || ''}

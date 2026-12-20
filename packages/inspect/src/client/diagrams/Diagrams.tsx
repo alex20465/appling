@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { LayoutCanvas, qualifiedOptions, ScreenCanvas, Select, UseCaseCanvas } from '@appling/viz/canvas';
-import { byRelevance, layoutViews, reachedBy, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
+import { byScore, layoutViews, reachedBy, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
 
 /** The views of the model in the order of the rail, each with the question it answers; a new view is one more entry. */
 export const MODEL_VIEWS: { id: ModelView, label: string, question: string, icon: string }[] = [
@@ -13,8 +13,8 @@ export const MODEL_VIEWS: { id: ModelView, label: string, question: string, icon
 interface DiagramProps {
     index: GraphIndex;
     name: string;
-    /** The least relevance level the view draws. */
-    level?: ViewSettings['relevance'];
+    /** The lowest tier the view draws. */
+    level?: ViewSettings['tier'];
     icons?: Record<string, string>;
     selected?: string;
     onSelect(qn: string): void;
@@ -36,12 +36,12 @@ function Empty({ children }: { children: ReactNode }) {
     return <p className="diagram-empty">{children}</p>;
 }
 
-/** Why a view is empty: nothing of that kind is declared, or nothing of it is relevant enough for the level shown. */
+/** Why a view is empty: nothing of that kind is declared, or nothing of it is in the tier shown. */
 function hidden(index: GraphIndex, kind: string, level: DiagramProps['level']): boolean {
     return !!level && level !== 'internal' && index.graph.nodes.some(n => n.kind === kind);
 }
 
-const WIDEN = <>Nothing here is relevant enough for the level shown. Pick a wider level under <b>Show</b> at the top.</>;
+const WIDEN = <>Nothing here is in the tier shown. Pick a wider tier under <b>Show</b> at the top.</>;
 
 function UseCases({ index, name, level, icons, selected, onSelect, actor: picked, onActor }: DiagramProps) {
     const whole = useMemo(() => useCaseDiagram(index, level), [index, level]);
@@ -53,7 +53,7 @@ function UseCases({ index, name, level, icons, selected, onSelect, actor: picked
 }
 
 function Screens({ index, name, level, selected, onSelect, actor: picked, onActor: setPicked = () => undefined, layouts }: DiagramProps) {
-    const actors = useMemo(() => byRelevance(index, 'Actor'), [index]);
+    const actors = useMemo(() => byScore(index, 'Actor'), [index]);
     const actor = actors.find(a => a.qn === picked) ?? actors[0];
     const flow = useMemo(() => actor && screenFlow(index, actor.qn, level, layouts), [index, actor, level, layouts]);
     if (!actor || !flow) return <Empty>No actors yet. Declare an <code>actor</code> to see the screens it reaches.</Empty>;

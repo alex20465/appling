@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, createElement } from 'react';
 import { FRAME, ROW, bandsOf, layoutTree, type Placed } from '../layout.js';
-import { relevanceLevel } from '@appling/model/relevance';
+import { tierOf } from '@appling/model/tier';
 import type { Bubble } from '../protocol.js';
 import type { ImplementationState } from '@appling/model/implementation';
 import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, plural, levelId, peers, revealPath, revealSettings, sideId, trailOf, updatedDeclarations, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
@@ -59,7 +59,7 @@ export function scaled(c: Camera, factor: number, px: number, py: number): Camer
     return { k, x: px - (px - c.x) * (k / c.k), y: py - (py - c.y) * (k / c.k) };
 }
 
-/** Half the height of the chip of each node type: every node of a type has one size, relevance shows in its outline. */
+/** Half the height of the chip of each node type: every node of a type has one size, the tier shows in its outline. */
 const HALF: Record<TreeNode['type'], number> = { seed: 34, module: 26, element: 48 };
 /** Half the height of the head of an element's chip, with its icon and texts; its level buttons stand below it. */
 const HEAD = 26;
@@ -126,8 +126,8 @@ interface Ripple {
 }
 
 /** The levels from the top of the pyramid down, each with its number. */
-/** How much of the model the canvas draws, by relevance: the level, its label and what it adds. */
-const RELEVANCE = [['core', 'Core', 'What the business runs on'], ['supporting', 'Supporting', 'And what it needs'], ['peripheral', 'Peripheral', 'And housekeeping'], ['internal', 'Everything', 'And internals']] as const;
+/** How much of the model the canvas draws, by tier: the tier, its label and what it adds. */
+const TIER_CHOICES = [['core', 'Core', 'What the business runs on'], ['supporting', 'Supporting', 'And what it needs'], ['peripheral', 'Peripheral', 'And housekeeping'], ['internal', 'Everything', 'And internals']] as const;
 
 const LEVELS = (Object.keys(LENSES) as Lens[]).map((lens, i) => ({ lens, level: i + 1 })).reverse();
 /** What the level rail takes on the left of the canvas. */
@@ -204,8 +204,8 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const [follow, setFollow] = useState<{ id: string, close?: boolean } | undefined>(start.last ? { id: start.last } : undefined);
 
     const hidden = settings.hidden ?? [];
-    /** How many filters hold something back: the hidden kinds and a relevance below everything. */
-    const filtered = hidden.length + ((settings.relevance ?? 'internal') === 'internal' ? 0 : 1);
+    /** How many filters hold something back: the hidden kinds and a tier below everything. */
+    const filtered = hidden.length + ((settings.tier ?? 'internal') === 'internal' ? 0 : 1);
     const tree = useMemo(() => growTree(index, settings, unfolded, name, trail), [index, settings, unfolded, name, trail]);
     const entry = LEVELS.find(l => l.lens === settings.lens)!.level;
     const placed = useMemo(() => layoutTree(tree, entry), [tree, entry]);
@@ -306,7 +306,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
             centred.current = phone && !drag.current ? found.id : undefined;
             if (!phone) setFollow({ id: found.id, close: visited.current === chosen });
         }
-    }, [selected, settings.lens, settings.relevance, settings.hidden]);
+    }, [selected, settings.lens, settings.tier, settings.hidden]);
 
     /** Moves the camera there smoothly, so the eye can follow; a pan or zoom by hand stops it. */
     const move = useCallback((to: Camera) => {
@@ -443,7 +443,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         if (shown) {
             setCurrent(shown.node.id);
             setFollow({ id: shown.node.id, close: true });
-        } else if (reveal.lens !== settings.lens || reveal.relevance !== settings.relevance || reveal.hidden !== settings.hidden) onSettings(reveal);
+        } else if (reveal.lens !== settings.lens || reveal.tier !== settings.tier || reveal.hidden !== settings.hidden) onSettings(reveal);
         onSelect(qn);
     };
 
@@ -531,9 +531,9 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const filters = (
         <>
             <div>
-                <b>Relevance</b>
-                <ToggleGroup aria-label="Relevance" value={[settings.relevance ?? 'internal']} onValueChange={([level]) => { if (level) onSettings({ ...settings, relevance: level }); }}>
-                    {RELEVANCE.map(([level, label, hint]) => <Toggle key={level} value={level} title={hint}>{label}</Toggle>)}
+                <b>Tier</b>
+                <ToggleGroup aria-label="Tier" value={[settings.tier ?? 'internal']} onValueChange={([level]) => { if (level) onSettings({ ...settings, tier: level }); }}>
+                    {TIER_CHOICES.map(([level, label, hint]) => <Toggle key={level} value={level} title={hint}>{label}</Toggle>)}
                 </ToggleGroup>
             </div>
             {LEVELS.map(({ lens, level }) => (
@@ -602,8 +602,8 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
             <LooseBubbles bubbles={anchored.filter(a => !a.anchor).map(a => a.bubble)} step={step} onOpenFile={onOpenFile} />
             <nav className="levels" aria-label="Entry level">
                 {LEVELS.map(({ lens, level }) => (
-                    <Tip key={lens} side="right" text={<><b>{LENSES[lens].question}</b>{LENSES[lens].label} · {LENSES[lens].kinds.reduce((all, kind) => all + (counts.get(kind)?.length ?? 0), 0)} declarations</>}>
-                    <button className={lens === settings.lens ? 'active' : ''} style={{ top: camera.y + (bands.get(level)!.top + bands.get(level)!.bottom) / 2 * camera.k - block / 2, width: block, height: block, fontSize: block * 0.36 }} aria-pressed={lens === settings.lens} aria-label={`L${level} ${LENSES[lens].label}: ${LENSES[lens].question}`} onClick={() => onSettings({ ...settings, lens })}>
+                    <Tip key={lens} side="right" text={<><b>{LENSES[lens].about}</b>{LENSES[lens].label} · {LENSES[lens].kinds.reduce((all, kind) => all + (counts.get(kind)?.length ?? 0), 0)} declarations</>}>
+                    <button className={lens === settings.lens ? 'active' : ''} style={{ top: camera.y + (bands.get(level)!.top + bands.get(level)!.bottom) / 2 * camera.k - block / 2, width: block, height: block, fontSize: block * 0.36 }} aria-pressed={lens === settings.lens} aria-label={`L${level} ${LENSES[lens].label}: ${LENSES[lens].about}`} onClick={() => onSettings({ ...settings, lens })}>
                         L{level}
                     </button>
                     </Tip>
@@ -624,7 +624,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                 </Tip>
                 <div className="tool-group">
                     {buttons.map(b => <Toggle key={b.label} className="labelled" pressed={!!b.pressed} onPressedChange={b.run}>{b.icon && <Glyph name={b.icon} />}{b.label}</Toggle>)}
-                    <Panel tip="Filter by relevance and kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
+                    <Panel tip="Filter by tier and kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
                         {filters}
                     </Panel>
                     <Panel tip="Legend" popup="tree-legend" label="Legend" trigger={<button aria-label="Legend"><Glyph name="info" /></button>}><Legend /></Panel>
@@ -662,7 +662,7 @@ const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current
     const from = parent?.node.type === 'element' ? parent.y + (node.side === 'down' ? r : -r) - y : 0;
     const sprout = { animationDelay: `${delay}ms`, '--from-x': `${parent ? parent.x - x : 0}px`, '--from-y': `${from}px` } as React.CSSProperties;
     const framed = node.type === 'module' && !!node.children;
-    const classes = ['tree-item', node.type, relevanceLevel(node.relevance), node.layer && `layer-${node.layer}`, current && 'current', chosen && 'chosen', related && 'related', dim && 'dim', framed && 'open', implementation && `code-${implementation}`, leaving && 'leaving', grown && 'grown', mark];
+    const classes = ['tree-item', node.type, tierOf(node.score), node.layer && `layer-${node.layer}`, current && 'current', chosen && 'chosen', related && 'related', dim && 'dim', framed && 'open', implementation && `code-${implementation}`, leaving && 'leaving', grown && 'grown', mark];
     /** From far an element is its outline and its cell: texts, icon and buttons would be too small to read. */
     const bare = far && node.type === 'element';
     const change = mark?.split(' ').find(c => c in CHANGE_LETTERS);
@@ -699,7 +699,7 @@ const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current
                 </g>
             ) : (
                 <g className="grow" style={sprout}>
-                    <title>{node.qn}{node.type === 'element' ? `\n${kindLabel(node.kind!)}, ${relevanceLevel(node.relevance)}` : ''}{node.fact ? `\n${node.fact}` : ''}{session ? `\nClaimed by ${session.label}` : ''}{implementation ? `\nCode: ${IMPLEMENTATION_LABELS[implementation]}` : ''}</title>
+                    <title>{node.qn}{node.type === 'element' ? `\n${kindLabel(node.kind!)}, ${tierOf(node.score)}` : ''}{node.fact ? `\n${node.fact}` : ''}{session ? `\nClaimed by ${session.label}` : ''}{implementation ? `\nCode: ${IMPLEMENTATION_LABELS[implementation]}` : ''}</title>
                     {session && <rect className="session-ring" x={-w - 5} y={-r - 5} width={2 * w + 10} height={2 * r + 10} rx={CORNER + 5} style={{ stroke: session.color }}><title>{`Claimed by ${session.label}`}</title></rect>}
                     {change && <rect className="change-halo" x={-w - 8} y={-r - 8} width={2 * w + 16} height={2 * r + 16} rx={CORNER + 8} />}
                     <path className="ring" d={outline(node)} />
@@ -783,7 +783,7 @@ function Legend() {
             </ul>
             <h4>Levels</h4>
             <ul>
-                {LEVELS.map(({ lens, level }) => <li key={lens}><b>L{level}</b> {LENSES[lens].label}: {LENSES[lens].question}</li>)}
+                {LEVELS.map(({ lens, level }) => <li key={lens}><b>L{level}</b> {LENSES[lens].label}: {LENSES[lens].about}</li>)}
             </ul>
             <h4>Pyramid</h4>
             <ul>
@@ -792,7 +792,7 @@ function Legend() {
                 <li><span className="legend-glyph">┄</span>dashed outline: belongs to the selected one on its own level</li>
                 <li><svg width="18" height="18" viewBox="-9 -9 18 18"><circle className="legend-ring session" r={7} /></svg>ring in a session's colour: claimed by that agent session</li>
                 <li><svg width="18" height="18" viewBox="-9 -9 18 18"><g className="note-badge"><circle r={8} /><g transform="translate(-5 -5) scale(0.42)">{NOTE.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g></g></svg>note: an annotation, work the code has to do that the model does not state</li>
-                <li><span className="legend-glyph">▭</span>bolder outline: more relevant; faded: peripheral</li>
+                <li><span className="legend-glyph">▭</span>bolder outline: core; faded: peripheral</li>
             </ul>
         </>
     );

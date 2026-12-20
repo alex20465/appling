@@ -148,7 +148,7 @@ function Page({ screen, columns = 1, tabs, sider, mark, go, onSelect }: PageProp
     const button = (action: string, primary = false) => (
         <button key={action} className={`mock-button${primary ? ' primary' : ''}${mark(action)}`} title={`action ${action}`} onClick={event => { event.stopPropagation(); onSelect(action); }}>{human(action.split('.').at(-1)!)}</button>
     );
-    /** The most relevant actions as buttons, the others behind a menu. */
+    /** The highest scoring actions as buttons, the others behind a menu. */
     const actions = (list: string[], shown: number) => list.length <= shown + 1 ? list.map(a => button(a)) : [
         ...list.slice(0, shown).map(a => button(a)),
         <Menu.Root key="more" modal={false}>

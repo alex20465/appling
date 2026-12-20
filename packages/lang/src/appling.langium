@@ -6,7 +6,7 @@ entry Model:
 // Cross cutting
 
 Module:
-    'module' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? '{'
+    'module' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? '{'
         (exports+=Export | members+=Member)*
     '}';
 
@@ -24,46 +24,46 @@ Member:
 
 // The condition says when an actor counts as the role; it reads only actor, tenant and now.
 Role:
-    'role' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('{' condition=Expr '}')?;
+    'role' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('{' condition=Expr '}')?;
 
 // `is` binds the actor to the entity that stores it, such as the user.
 Actor:
     'actor' kind=('human' | 'system' | 'thirdparty') name=Ident ('is' entity=[Entity:QualifiedName])?
-    ('roles' roles+=[Role:QualifiedName] (',' roles+=[Role:QualifiedName])*)? relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?
+    ('roles' roles+=[Role:QualifiedName] (',' roles+=[Role:QualifiedName])*)? tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?
     ('{' fields+=Field* '}')?;
 
 Tenant:
-    'tenant' name=Ident 'on' entity=[Entity:QualifiedName] relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?;
+    'tenant' name=Ident 'on' entity=[Entity:QualifiedName] tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?;
 
 // `('title' title=STRING)?` names an element for people, such as "Integrations" for a page; `('describe' describe=
 // (TEXT_BLOCK | STRING))?` says in plain text what it is and is for; the top
 // level declarations also take the annotation of their level, the work their code has to do: `holds` (L1), `does`
 // (L2), `handles` (L3), `serves` (L4), `shows` (L5). `@Name` inside names an element (appling-does.ts). Both follow
-// the head (name, signature, relevance) and come before the body, at the end without one. Kept inline in every
+// the head (name, signature, tier) and come before the body, at the end without one. Kept inline in every
 // rule so `set` finds its keyword.
 
-// How much a declaration matters to what the application does; a module's level applies to its members.
-Relevance returns string:
+// How much a declaration matters to what the application does; a module's tier applies to its members.
+Tier returns string:
     'core' | 'supporting' | 'peripheral' | 'internal';
 
 // L1 Domain
 
 Enum:
-    'enum' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('holds' holds=(TEXT_BLOCK | STRING))? '{' literals+=EnumLiteral* '}';
+    'enum' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('holds' holds=(TEXT_BLOCK | STRING))? '{' literals+=EnumLiteral* '}';
 
 EnumLiteral:
     name=Ident ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?;
 
 ValueType:
-    'value' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('holds' holds=(TEXT_BLOCK | STRING))? '{' fields+=Field* '}';
+    'value' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('holds' holds=(TEXT_BLOCK | STRING))? '{' fields+=Field* '}';
 
 Entity:
-    'entity' link?='link'? name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('holds' holds=(TEXT_BLOCK | STRING))? '{'
+    'entity' link?='link'? name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('holds' holds=(TEXT_BLOCK | STRING))? '{'
         (fields+=Field | invariants+=Invariant | policies+=Policy)*
     '}';
 
 Field:
-    name=Ident ':' type=TypeRef modifiers+=FieldModifier* relevance=Relevance?
+    name=Ident ':' type=TypeRef modifiers+=FieldModifier* tier=Tier?
     ('default' default=Expr)? ('=' derived=Expr)? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?;
 
 FieldModifier returns string:
@@ -91,10 +91,10 @@ Operation returns string:
 // L2 Behavior
 
 Event:
-    'event' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))? '{' fields+=Field* '}';
+    'event' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))? '{' fields+=Field* '}';
 
 Action:
-    'action' name=Ident ('on' entity=[Entity:QualifiedName])? relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))? '{'
+    'action' name=Ident ('on' entity=[Entity:QualifiedName])? tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))? '{'
         ('input' '{' inputs+=Param* '}')?
         preconditions+=Precondition*
         ('effect' '{' effects+=Effect* '}')?
@@ -141,7 +141,7 @@ DeleteEffect:
     'delete' (self?='self' | target=Expr);
 
 Machine:
-    'machine' name=Ident 'on' field=[Field:QualifiedName] relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))? '{' transitions+=Transition* '}';
+    'machine' name=Ident 'on' field=[Field:QualifiedName] tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))? '{' transitions+=Transition* '}';
 
 Transition:
     'transition' from+=Ident (',' from+=Ident)* '->' to=Ident
@@ -151,12 +151,12 @@ Transition:
 
 Job:
     'job' name=Ident ('every' schedule=STRING | 'on' event=[Event:QualifiedName])
-    'run' action=[Action:QualifiedName] ('where' '{' filter=Expr '}')? relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))?;
+    'run' action=[Action:QualifiedName] ('where' '{' filter=Expr '}')? tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('does' does=(TEXT_BLOCK | STRING))?;
 
 // L3 Application
 
 Query:
-    'query' name=Ident 'from' entity=[Entity:QualifiedName] relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{'
+    'query' name=Ident 'from' entity=[Entity:QualifiedName] tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{'
         ('input' '{' inputs+=Param* '}')?
         ('where' '{' filter=Expr '}')?
         ('sort' sorts+=Sort (',' sorts+=Sort)*)?
@@ -168,7 +168,7 @@ Sort:
     field=[Field:Ident] direction=('asc' | 'desc')?;
 
 Projection:
-    'projection' name=Ident 'from' source=[ProjectionSource:QualifiedName] relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{'
+    'projection' name=Ident 'from' source=[ProjectionSource:QualifiedName] tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{'
         fields+=ProjectionField*
     '}';
 
@@ -178,7 +178,7 @@ ProjectionField:
     name=Ident ('=' value=Expr)? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))?;
 
 External:
-    'external' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{' (operations+=ExternalOperation | keys+=ExternalKey)* '}';
+    'external' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{' (operations+=ExternalOperation | keys+=ExternalKey)* '}';
 
 // What the vendor behind an external needs: a typed setting or secret, never its value.
 ExternalKey:
@@ -193,7 +193,7 @@ ExternalOperation:
 // `by` names who starts the use case: actors, or roles where one actor holds different permissions.
 UseCase:
     'usecase' name=Ident ('(' (params+=Param (',' params+=Param)*)? ')')?
-    ('by' by+=[Principal:QualifiedName] (',' by+=[Principal:QualifiedName])*)? relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{'
+    ('by' by+=[Principal:QualifiedName] (',' by+=[Principal:QualifiedName])*)? tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('handles' handles=(TEXT_BLOCK | STRING))? '{'
         (steps+=Step | policies+=Policy)*
     '}';
 
@@ -223,7 +223,7 @@ type Callable = Action | Query | UseCase | ExternalOperation;
 // L4 Interfaces
 
 Interface:
-    'interface' protocol=Ident name=Ident ('from' source=[External:QualifiedName])? relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('serves' serves=(TEXT_BLOCK | STRING))? '{'
+    'interface' protocol=Ident name=Ident ('from' source=[External:QualifiedName])? tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('serves' serves=(TEXT_BLOCK | STRING))? '{'
         ('auth' auth=Ident ('from' authBy=[External:QualifiedName])?)?
         ('limit' rateLimit=NUMBER 'per' rateUnit=('second' | 'minute' | 'hour'))?
         ('cors' origins+=STRING (',' origins+=STRING)*)?
@@ -239,7 +239,7 @@ type Exposable = Query | Action | UseCase;
 // L5 Experience
 
 Page:
-    'page' name=Ident 'route' route=STRING relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))? '{' components+=Component* '}';
+    'page' name=Ident 'route' route=STRING tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))? '{' components+=Component* '}';
 
 Component:
     ListView | DetailView | FormView;
@@ -260,17 +260,17 @@ FormView:
 type Submittable = Action | UseCase;
 
 Navigation:
-    'navigation' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))? '{' items+=NavItem* '}';
+    'navigation' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))? '{' items+=NavItem* '}';
 
 NavItem:
     label=STRING ('icon' icon=STRING)? '->' page=[Page:QualifiedName] ('{' children+=NavItem* '}')?;
 
 Flow:
-    'flow' name=Ident 'for' usecase=[UseCase:QualifiedName] relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))?
+    'flow' name=Ident 'for' usecase=[UseCase:QualifiedName] tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))?
     '{' pages+=[Page:QualifiedName] ('->' pages+=[Page:QualifiedName])* '}';
 
 Messages:
-    'messages' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))? '{' entries+=Message* '}';
+    'messages' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? ('shows' shows=(TEXT_BLOCK | STRING))? '{' entries+=Message* '}';
 
 Message:
     key=QualifiedName '=' text=STRING;
@@ -341,7 +341,7 @@ MigrationStep:
 // story the model does not cover yet.
 
 Scenario:
-    'scenario' name=Ident relevance=Relevance? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? '{'
+    'scenario' name=Ident tier=Tier? ('title' title=STRING)? ('describe' describe=(TEXT_BLOCK | STRING))? '{'
         ('given' '{' fixtures+=Fixture* '}')?
         actor=ScenarioActor?
         ('when' call=Call ScenarioThen steps+=ScenarioStep*)?
