@@ -1,5 +1,15 @@
 # @appling/cli
 
+## 0.3.10
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.3.1
+  - @appling/inspect@0.4.0
+  - @appling/lang@0.6.0
+  - @appling/model@0.3.0
+
 ## 0.3.9
 
 ### Patch Changes

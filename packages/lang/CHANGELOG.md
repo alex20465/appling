@@ -1,5 +1,11 @@
 # @appling/lang
 
+## 0.6.0
+
+### Minor Changes
+
+- Relevance is now called tier: the property of a declaration is `tier` (`props.tier` in the graph), `@appling/model/relevance` is `@appling/model/tier` with `tierScores`, `tierOf`, `TIERS` and `Tier`, the views take `ViewSettings.tier` with `scoreOf`, `byScore` and `inTier`, `.appling/view.json` and the filter action use the key `tier`, and the language reference page is `tier`.
+
 ## 0.5.4
 
 ### Patch Changes

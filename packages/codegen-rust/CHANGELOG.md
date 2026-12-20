@@ -1,5 +1,13 @@
 # @appling/codegen-rust
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.3.1
+  - @appling/model@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

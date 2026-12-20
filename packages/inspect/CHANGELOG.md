@@ -1,5 +1,24 @@
 # @appling/ide
 
+## 0.4.0
+
+### Minor Changes
+
+- Relevance is now called tier: the property of a declaration is `tier` (`props.tier` in the graph), `@appling/model/relevance` is `@appling/model/tier` with `tierScores`, `tierOf`, `TIERS` and `Tier`, the views take `ViewSettings.tier` with `scoreOf`, `byScore` and `inTier`, `.appling/view.json` and the filter action use the key `tier`, and the language reference page is `tier`.
+
+### Patch Changes
+
+- The inspector works on a phone: the header, the task board and the diagram drawer fit a narrow screen, the views are a tab bar at the bottom, the inspector is a sheet that keeps the canvas free above it, stacked inspectors are pages to swipe between and the canvas moves to the element of the page on screen, the canvas tools are one button that opens a drawer with the filter, the view settings and the legend, a tapped chip comes into the middle of the canvas at a readable size, and the canvas never zooms out further than its names can be read at.
+
+- Removes the sponsored by Techthos.net footer of the inspector.
+
+- Updated dependencies:
+  - @appling/ai@0.4.0
+  - @appling/codegen@0.3.1
+  - @appling/lang@0.6.0
+  - @appling/model@0.3.0
+  - @appling/viz@0.7.0
+
 ## 0.3.0
 
 ### Minor Changes

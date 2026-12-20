@@ -1,5 +1,23 @@
 # appling-vscode
 
+## 0.4.0
+
+### Minor Changes
+
+- The use case diagram matches what actors do: an actor is joined to the actions its pages offer it, a flow joins its use case to the actions of its pages, actors that reach nothing are left out, and the include lines run on trunks with labels that no longer overlap. The actors stand as a list, and the diagram draws only what the actor you click reaches (reachedBy, the actor and onActor props of UseCaseCanvas). The diagram zooms with the wheel and the zoom buttons and opens fitted into view. useCaseDiagram returns offers, layoutUseCases the offers and a label per line.
+
+- Relevance is now called tier: the property of a declaration is `tier` (`props.tier` in the graph), `@appling/model/relevance` is `@appling/model/tier` with `tierScores`, `tierOf`, `TIERS` and `Tier`, the views take `ViewSettings.tier` with `scoreOf`, `byScore` and `inTier`, `.appling/view.json` and the filter action use the key `tier`, and the language reference page is `tier`.
+
+- The levels of the canvas carry a noun phrase instead of a question (Data and rules, Actions and events, Use cases and queries, Pages and APIs, Roles and permissions); `LENSES` holds it as `about` instead of `question`.
+
+### Patch Changes
+
+- The Screens mockup keeps every navigation in its region on all pages: a sider or footer holds the navigations of every layout, and a page without a layout stands between them. The sub navigation of an entry in the sider stands beside the sider, above the page, not below the app bar.
+
+- The inspector works on a phone: the header, the task board and the diagram drawer fit a narrow screen, the views are a tab bar at the bottom, the inspector is a sheet that keeps the canvas free above it, stacked inspectors are pages to swipe between and the canvas moves to the element of the page on screen, the canvas tools are one button that opens a drawer with the filter, the view settings and the legend, a tapped chip comes into the middle of the canvas at a readable size, and the canvas never zooms out further than its names can be read at.
+
+- Removes the sponsored by Techthos.net footer of the inspector.
+
 ## 0.3.0
 
 ### Minor Changes

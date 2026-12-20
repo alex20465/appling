@@ -46,6 +46,10 @@
     - 2026-12-18-ai-library-tools
     - 2026-12-18-ai-remove-agents-and-ipc
     - 2026-12-18-ai-skill-navigation-by-module
+"@appling/ai@0.4.0":
+  dir: packages/ai
+  intents:
+    - 2026-12-20-model-relevance-is-tier
 "@appling/cli@0.2.0":
   dir: packages/cli
   intents:
@@ -287,6 +291,12 @@
   dir: packages/inspect
   intents:
     - 2026-12-18-inspect-remove-shared-sessions
+"@appling/inspect@0.4.0":
+  dir: packages/inspect
+  intents:
+    - 2026-12-19-inspect-phone-layout
+    - 2026-12-20-inspect-remove-sponsor-footer
+    - 2026-12-20-model-relevance-is-tier
 "@appling/lang@0.2.0":
   dir: packages/lang
   intents:
@@ -347,6 +357,10 @@
     - 2026-12-18-lang-auth-as-name
     - 2026-12-18-lang-journeys-stories-file
     - 2026-12-18-lang-sensitive-fields
+"@appling/lang@0.6.0":
+  dir: packages/lang
+  intents:
+    - 2026-12-20-model-relevance-is-tier
 "@appling/model@0.1.1":
   dir: packages/model
   intents:
@@ -393,6 +407,10 @@
   intents:
     - 2026-12-18-model-journeys
     - 2026-12-18-model-remove-dead-exports
+"@appling/model@0.3.0":
+  dir: packages/model
+  intents:
+    - 2026-12-20-model-relevance-is-tier
 "@appling/viz@0.1.1":
   dir: packages/viz
   intents:
@@ -452,6 +470,14 @@
   dir: packages/viz
   intents:
     - 2026-12-18-viz-remove-dead-exports
+"@appling/viz@0.7.0":
+  dir: packages/viz
+  intents:
+    - 2026-12-18-viz-navigation-keeps-its-region
+    - 2026-12-18-viz-use-case-diagram-matches-behavior
+    - 2026-12-19-inspect-phone-layout
+    - 2026-12-20-model-relevance-is-tier
+    - 2026-12-20-viz-level-labels-are-noun-phrases
 appling-vscode@0.2.0:
   dir: packages/vscode
   intents:
@@ -513,3 +539,12 @@ appling-vscode@0.3.0:
     - 2026-12-18-model-journeys
     - 2026-12-18-model-remove-dead-exports
     - 2026-12-18-viz-remove-dead-exports
+appling-vscode@0.4.0:
+  dir: packages/vscode
+  intents:
+    - 2026-12-18-viz-navigation-keeps-its-region
+    - 2026-12-18-viz-use-case-diagram-matches-behavior
+    - 2026-12-19-inspect-phone-layout
+    - 2026-12-20-inspect-remove-sponsor-footer
+    - 2026-12-20-model-relevance-is-tier
+    - 2026-12-20-viz-level-labels-are-noun-phrases

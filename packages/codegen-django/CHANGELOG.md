@@ -1,5 +1,13 @@
 # @appling/codegen-django
 
+## 0.1.13
+
+### Patch Changes
+
+- Updated dependencies:
+  - @appling/codegen@0.3.1
+  - @appling/model@0.3.0
+
 ## 0.1.12
 
 ### Patch Changes
