@@ -40,6 +40,8 @@ export interface ViewSettings {
     tier?: Tier;
     /** The kinds of declarations the level canvas leaves out, such as `Enum` or `Role`. */
     hidden?: string[];
+    /** The modules the level canvas leaves out, by qualified name; they count only while the model has several modules. */
+    hiddenModules?: string[];
 }
 
 /** The views of the model: the level canvas, the use case diagram, the state diagrams, the screens and the layouts. */
@@ -195,10 +197,11 @@ export function peers(index: GraphIndex, qn: string): string[] {
  */
 export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Set<string>, name = 'model', trail = new Set<string>()): TreeNode {
     // what an agent shows on a trail is drawn whatever its tier
-    const shown = (n: GraphNode) => trail.size > 0 || inTier(index, n.qn, settings.tier) && !settings.hidden?.includes(n.kind);
+    const out = trail.size > 0 ? [] : hiddenModules(index, settings);
+    const shown = (n: GraphNode) => trail.size > 0 || inTier(index, n.qn, settings.tier) && !settings.hidden?.includes(n.kind) && !out.includes(n.module);
     const { declarations, empty } = topsOf(index);
     const roots = declarations.filter(n => LENSES[settings.lens].kinds.includes(n.kind) && shown(n));
-    const modules = [...new Set([...roots.map(n => n.module), ...empty])];
+    const modules = [...new Set([...roots.map(n => n.module), ...empty.filter(module => !out.includes(module))])];
     const byModule = Map.groupBy(roots, n => n.module);
     // the nearest level first, then by kind, the highest score first, by name among equals
     const order = (nodes: GraphNode[], side?: Side) => [...nodes].sort((a, b) => (levelOf(a.kind)! - levelOf(b.kind)!) * (side === 'down' ? -1 : 1) || rank(a.kind) - rank(b.kind) || index.scoreOf(b.qn) - index.scoreOf(a.qn) || a.qn.localeCompare(b.qn));
@@ -247,6 +250,18 @@ export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Se
 }
 
 const SIDES: Side[] = ['up', 'down'];
+
+/** The modules the level canvas draws, by name: those with declarations and the empty ones. */
+export function modulesOf(index: GraphIndex): string[] {
+    const { declarations, empty } = topsOf(index);
+    return [...new Set([...declarations.map(n => n.module), ...empty])].sort();
+}
+
+/** The modules the settings leave out of the level canvas: none while the model has a single module. */
+export function hiddenModules(index: GraphIndex, settings: ViewSettings): string[] {
+    const modules = modulesOf(index);
+    return modules.length > 1 ? modules.filter(module => settings.hiddenModules?.includes(module)) : [];
+}
 
 const tops = new WeakMap<GraphIndex, { declarations: GraphNode[], empty: string[] }>();
 
@@ -309,15 +324,19 @@ export function revealPath(index: GraphIndex, settings: ViewSettings, qn: string
 
 /**
  * The settings under which the pyramid draws the declaration of an element: the level of its kind as the entry level,
- * drawn down to its tier, with its kind not hidden. A module or a kind without a level keeps the settings.
+ * drawn down to its tier, with its kind and its module not hidden. A module is only put back, and a kind without a
+ * level keeps the settings.
  */
 export function revealSettings(index: GraphIndex, settings: ViewSettings, qn: string): ViewSettings {
     const node = index.nodes.get(index.declaration(qn));
+    const module = node?.kind === 'Module' ? node.qn : node?.module;
     const lens = lensOf(node?.kind ?? '');
-    if (!node || !lens) return settings;
+    if (!node || !lens && node.kind !== 'Module') return settings;
+    const modules = settings.hiddenModules?.includes(module!) ? { hiddenModules: settings.hiddenModules.filter(m => m !== module) } : {};
+    if (!lens) return { ...settings, ...modules };
     const tier = inTier(index, node.qn, settings.tier) ? settings.tier : tierOf(index.scoreOf(node.qn));
     const hidden = settings.hidden?.includes(node.kind) ? { hidden: settings.hidden.filter(kind => kind !== node.kind) } : {};
-    return { ...settings, ...hidden, lens, tier };
+    return { ...settings, ...hidden, ...modules, lens, tier };
 }
 
 /** What the search finds: an element, or a declaring line that is none (a step, a message…) by its sub-anchor address. */

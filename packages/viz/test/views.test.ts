@@ -6,7 +6,7 @@ import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, reachedBy, regionsOf, relations, frameOf, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, hiddenModules, lensOf, levelId, linked, modelPulse, modulesOf, layoutViews, peers, policyText, processView, reachedBy, regionsOf, relations, frameOf, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
     type Card, type Flow, type TreeNode
 } from '../src/views.js';
 
@@ -222,6 +222,22 @@ test('the search finds every element by its name, and its settings draw what it 
     expect(kinds(hidden)).not.toContain('"kind":"Enum"');
     expect(kinds(hidden)).toContain('"kind":"Entity"');
     expect(revealSettings(index, hidden, 'sales.OrderStatus').hidden).toEqual(['Role']);
+});
+
+test('the level canvas leaves out the hidden modules of a model with several', async () => {
+    const index = await indexOf(examples());
+    const without = { ...DOMAIN, hiddenModules: ['crm'] };
+    const drawn = (settings: typeof without) => JSON.stringify(growTree(index, settings, new Set(['~', '~/sales', '~/crm', '~/sales/sales.Order', sideId('~/sales/sales.Order', 'up')])));
+    expect(modulesOf(index)).toContain('crm');
+    expect(drawn({ ...without, hiddenModules: [] })).toContain('"qn":"crm.');
+    // neither the module nor what another module's declaration leads to in it
+    expect(drawn(without)).not.toContain('"qn":"crm');
+    expect(drawn(without)).toContain('"qn":"sales.Order"');
+    expect(revealSettings(index, without, 'crm.Account').hiddenModules).toEqual([]);
+    expect(revealSettings(index, without, 'crm').hiddenModules).toEqual([]);
+    // a model of one module draws it whatever the settings say
+    const single = new GraphIndex({ ...index.graph, nodes: index.graph.nodes.filter(n => n.module === 'crm' || n.qn === 'crm'), edges: [] });
+    expect(hiddenModules(single, without)).toEqual([]);
 });
 
 test('an entity lists its actions with the transitions they drive, and who creates it', async () => {

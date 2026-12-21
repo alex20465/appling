@@ -20,7 +20,7 @@ export interface PanelState {
     selected?: string;
     live?: LiveChanges;
     sessions: AgentSession[];
-    /** The view settings, among them the filters (`tier`, `hidden`), and the view of the model on screen. */
+    /** The view settings, among them the filters (`tier`, `hidden`, `hiddenModules`), and the view of the model on screen. */
     view: ViewSettings;
     modelView: ModelView;
     /** The review: whether it marks the canvas (`on` and `marked`), the revision compared with and its result. */
@@ -41,7 +41,7 @@ export type PanelAction =
     /** Shows a view of the model. */
     | { type: 'show', view: ModelView }
     /** Sets the filters of the views. */
-    | { type: 'filter', tier?: ViewSettings['tier'], hidden?: string[] }
+    | { type: 'filter', tier?: ViewSettings['tier'], hidden?: string[], hiddenModules?: string[] }
     /** Puts the cursor into the search field. */
     | { type: 'search' }
     /** The text diff of an element the review marks, from the revision. */

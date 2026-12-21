@@ -1,7 +1,7 @@
 import type { ElementChange, GraphDiff } from '@appling/model/diff';
 import type { PanelAction, PanelState } from '@appling/inspect/panels';
 import type { GraphNode } from '@appling/model/graph';
-import { kindLabel, LENSES, levelOf, memberText, type GraphIndex, type ModelView } from '@appling/viz/views';
+import { hiddenModules, kindLabel, LENSES, levelOf, memberText, modulesOf, type GraphIndex, type ModelView } from '@appling/viz/views';
 
 /**
  * The trees of the Appling sidebar in VS Code, VS Code free and read only: a project's views and model for the Projects
@@ -128,12 +128,15 @@ const TIER_CHOICES = [['core', 'Core', 'what the business runs on'], ['supportin
 
 /**
  * The filters of the views, each property with its values under it: the tier the views draw down to (one of
- * four) and per level the kinds the level canvas draws. A tick sets the filter in the inspector.
+ * four), per level the kinds the level canvas draws and, in a model of several modules, the modules it draws. A tick
+ * sets the filter in the inspector.
  */
 export function filterTree(state: PanelState, index: GraphIndex): PanelNode[] {
     const tier = state.view.tier ?? 'internal';
     const hidden = state.view.hidden ?? [];
-    const filter = (action: { tier?: typeof tier, hidden?: string[] }): Run => ({ type: 'action', action: { type: 'filter', ...action } });
+    const modules = modulesOf(index);
+    const out = hiddenModules(index, state.view);
+    const filter = (action: { tier?: typeof tier, hidden?: string[], hiddenModules?: string[] }): Run => ({ type: 'action', action: { type: 'filter', ...action } });
     const count = (kind: string) => index.graph.nodes.filter(n => n.kind === kind && index.declaration(n.qn) === n.qn).length;
     return [
         {
@@ -146,6 +149,13 @@ export function filterTree(state: PanelState, index: GraphIndex): PanelNode[] {
                 id: `filter/kind/${kind}`, label: kindLabel(kind), description: String(count(kind)), icon: ICONS[kind], checked: !hidden.includes(kind),
                 run: filter({ hidden: hidden.includes(kind) ? hidden.filter(k => k !== kind) : [...hidden, kind] })
             }))
-        }))
+        })),
+        ...modules.length > 1 ? [{
+            id: 'filter/modules', label: 'Modules', description: modules.filter(module => !out.includes(module)).join(', ') || 'nothing', icon: ICONS.Module, expanded: true,
+            children: modules.map((module): PanelNode => ({
+                id: `filter/module/${module}`, label: module, icon: ICONS.Module, checked: !out.includes(module),
+                run: filter({ hiddenModules: out.includes(module) ? out.filter(m => m !== module) : [...out, module] })
+            }))
+        }] : []
     ];
 }

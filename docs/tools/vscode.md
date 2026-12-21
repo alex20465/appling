@@ -48,7 +48,7 @@ Each project's tab shows the [inspector](inspect.md) as the browser does: the ca
 
 ### The Filter panel
 
-While an inspector tab is open, the sidebar shows the **Filter** panel of the tab you used last: every filter of the views as a property with its values under it. **Tier** has one checkbox per level, from Core to Everything, the same choice as **Show** in the header of the tab. Each level, L1 Domain to L5 Access, has one checkbox per kind with the number of its declarations: clear one to leave that kind out of the level canvas. The tab follows every tick, and the panel follows the filter of the canvas.
+While an inspector tab is open, the sidebar shows the **Filter** panel of the tab you used last: every filter of the views as a property with its values under it. **Tier** has one checkbox per level, from Core to Everything, the same choice as **Show** in the header of the tab. Each level, L1 Domain to L5 Access, has one checkbox per kind with the number of its declarations: clear one to leave that kind out of the level canvas. In a model of several modules, **Modules** has one checkbox per module: clear one to leave that module out of the level canvas. The tab follows every tick, and the panel follows the filter of the canvas.
 
 ### The Changes panel
 

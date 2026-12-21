@@ -66,11 +66,14 @@ test('a project lists its views, then its modules split by level down to the mem
 
 test('the filters list every property with its values, ticked as the view settings say', () => {
     const tree = filterTree(base, index);
-    expect(tree.map(n => n.label)).toEqual(['Tier', 'L1 Domain', 'L2 Behavior', 'L3 Application', 'L4 Interfaces', 'L5 Access']);
+    expect(tree.map(n => n.label)).toEqual(['Tier', 'L1 Domain', 'L2 Behavior', 'L3 Application', 'L4 Interfaces', 'L5 Access', 'Modules']);
     expect(tree[0].children!.filter(n => n.checked).map(n => n.label)).toEqual(['Core']);
     expect(tree[0].children![1].run).toEqual({ type: 'action', action: { type: 'filter', tier: 'supporting' } });
     const kinds = tree[1].children!;
     expect(kinds.map(n => [n.label, n.checked])).toEqual([['entity', true], ['value', true], ['enum', false]]);
     expect(kinds[0].run).toEqual({ type: 'action', action: { type: 'filter', hidden: ['Enum', 'Entity'] } });
     expect(kinds[2].run).toEqual({ type: 'action', action: { type: 'filter', hidden: [] } });
+    const modules = filterTree({ ...base, view: { ...base.view, hiddenModules: ['crm'] } }, index)[6].children!;
+    expect(modules.find(n => n.label === 'crm')).toMatchObject({ checked: false, run: { type: 'action', action: { type: 'filter', hiddenModules: [] } } });
+    expect(modules.find(n => n.label === 'sales')).toMatchObject({ checked: true, run: { type: 'action', action: { type: 'filter', hiddenModules: ['crm', 'sales'] } } });
 });

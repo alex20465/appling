@@ -3,7 +3,7 @@ import { FRAME, ROW, bandsOf, layoutTree, type Placed } from '../layout.js';
 import { tierOf } from '@appling/model/tier';
 import type { Bubble } from '../protocol.js';
 import type { ImplementationState } from '@appling/model/implementation';
-import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, plural, levelId, peers, revealPath, revealSettings, sideId, trailOf, updatedDeclarations, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
+import { anchorOf, changeMarks, modelPulse, growTree, hiddenModules, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, modulesOf, plural, levelId, peers, revealPath, revealSettings, sideId, trailOf, updatedDeclarations, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
 import { BubbleView, LooseBubbles, memberOf, type BubbleStep } from './Bubble.js';
 import { iconFor, iconOf, type Icon } from '../icons.js';
 import { Checkbox } from '@base-ui/react/checkbox';
@@ -204,8 +204,10 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const [follow, setFollow] = useState<{ id: string, close?: boolean } | undefined>(start.last ? { id: start.last } : undefined);
 
     const hidden = settings.hidden ?? [];
-    /** How many filters hold something back: the hidden kinds and a tier below everything. */
-    const filtered = hidden.length + ((settings.tier ?? 'internal') === 'internal' ? 0 : 1);
+    const modules = useMemo(() => modulesOf(index), [index]);
+    const out = useMemo(() => hiddenModules(index, settings), [index, settings]);
+    /** How many filters hold something back: the hidden kinds and modules and a tier below everything. */
+    const filtered = hidden.length + out.length + ((settings.tier ?? 'internal') === 'internal' ? 0 : 1);
     const tree = useMemo(() => growTree(index, settings, unfolded, name, trail), [index, settings, unfolded, name, trail]);
     const entry = LEVELS.find(l => l.lens === settings.lens)!.level;
     const placed = useMemo(() => layoutTree(tree, entry), [tree, entry]);
@@ -306,7 +308,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
             centred.current = phone && !drag.current ? found.id : undefined;
             if (!phone) setFollow({ id: found.id, close: visited.current === chosen });
         }
-    }, [selected, settings.lens, settings.tier, settings.hidden]);
+    }, [selected, settings.lens, settings.tier, settings.hidden, settings.hiddenModules]);
 
     /** Moves the camera there smoothly, so the eye can follow; a pan or zoom by hand stops it. */
     const move = useCallback((to: Camera) => {
@@ -443,7 +445,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         if (shown) {
             setCurrent(shown.node.id);
             setFollow({ id: shown.node.id, close: true });
-        } else if (reveal.lens !== settings.lens || reveal.tier !== settings.tier || reveal.hidden !== settings.hidden) onSettings(reveal);
+        } else if (reveal.lens !== settings.lens || reveal.tier !== settings.tier || reveal.hidden !== settings.hidden || reveal.hiddenModules !== settings.hiddenModules) onSettings(reveal);
         onSelect(qn);
     };
 
@@ -546,6 +548,16 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                     ))}
                 </div>
             ))}
+            {modules.length > 1 && (
+                <div role="group" aria-label="Modules">
+                    <b>Modules</b>
+                    {modules.map(module => (
+                        <Toggle key={module} className="kind" pressed={!out.includes(module)} title={`${out.includes(module) ? 'Show' : 'Hide'} the module ${module}`} onPressedChange={shown => onSettings({ ...settings, hiddenModules: shown ? out.filter(m => m !== module) : [...out, module] })}>
+                            {module}
+                        </Toggle>
+                    ))}
+                </div>
+            )}
         </>
     );
     const sounds = <label><span><b>Sound</b><small>Soft sounds when the model unfolds, folds or changes</small></span><Switch.Root className="switch" checked={sound} onCheckedChange={on => { setSound(on); setSoundOn(on); if (on) play('unfold', { count: 3, gesture: true }); }}><Switch.Thumb /></Switch.Root></label>;
@@ -624,7 +636,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                 </Tip>
                 <div className="tool-group">
                     {buttons.map(b => <Toggle key={b.label} className="labelled" pressed={!!b.pressed} onPressedChange={b.run}>{b.icon && <Glyph name={b.icon} />}{b.label}</Toggle>)}
-                    <Panel tip="Filter by tier and kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
+                    <Panel tip="Filter by tier, kind and module" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
                         {filters}
                     </Panel>
                     <Panel tip="Legend" popup="tree-legend" label="Legend" trigger={<button aria-label="Legend"><Glyph name="info" /></button>}><Legend /></Panel>
