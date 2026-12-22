@@ -1,4 +1,4 @@
-{# A scheduled job: a Django task that runs its action on every row its filter selects. In <app>/jobs.py; a management command enqueues it. #}
+{# A scheduled job: a Django task that runs its action on every row its filter selects. In <app>/tasks.py; a management command enqueues it. #}
 @task
 def {{ name }}() -> None:
 {% block body %}

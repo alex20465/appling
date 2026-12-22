@@ -1,4 +1,4 @@
-{# A use case: a function that checks its policies, then calls its steps in order and handles the declared errors. In <app>/usecases.py. #}
+{# A use case: a function that checks its policies, then calls its steps in order and handles the declared errors. In <app>/usecases/<use case>.py. #}
 {% import "python/macros.njk" as py %}
 def {{ name }}({{ params | join(", ") }}) -> None:
 {% block docstring %}

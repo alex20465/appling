@@ -1,4 +1,4 @@
-{# The tests of one rule: a test class with one method per case. In <app>/tests.py.
+{# The tests of one rule: a test class with one method per case. In <app>/tests/test_<entity>.py.
    A case without a body skips with a pointer to its registry task, which asks for the missing bodies. #}
 {% import "python/macros.njk" as py %}
 class {{ name }}(TestCase):

@@ -1,4 +1,4 @@
-{# An entity: a Django model with its fields, derived fields as properties and, when an invariant becomes a check constraint, the Meta list its invariants add their constraints to. In <app>/models.py.
+{# An entity: a Django model with its fields, derived fields as properties and, when an invariant becomes a check constraint, the Meta list its invariants add their constraints to. In <app>/models/<entity>.py.
    The entity the actors are bound to is the user model: it extends AbstractUser and stores the actor fields it lacks. #}
 {% import "python/macros.njk" as py %}
 class {{ name }}({{ base }}):

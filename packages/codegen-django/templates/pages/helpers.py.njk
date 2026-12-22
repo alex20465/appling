@@ -1,4 +1,4 @@
-{# The helpers of an app's page views, the head of <app>/pages.py. #}
+{# The helpers of an app's page views, in <app>/helpers.py. #}
 def value(obj, path):
     """Follows a dotted path such as "customer.name"; None when a step is missing."""
     for part in path.split("."):

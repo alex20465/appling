@@ -1,13 +1,13 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { GraphNode } from '@appling/model';
 import { inputLines, pageSizeName, queryCall, queryCode } from './application.js';
-import { children, comment, includeStep, pythonFile, routesStep, task, template } from './files.js';
+import { blockSteps, children, comment, includeStep, routesStep, task } from './files.js';
 import { appOf, lastOf, snake } from './python.js';
 import { vendorTasks } from './vendors.js';
 
 const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
-/** A REST interface becomes REST framework views in `api.py` and its routes in `api_urls.py`, mounted under `api/`. */
+/** A REST interface becomes REST framework views in the app's `api` and its routes in `api_urls.py`, mounted under `api/`. */
 export function interfaceSteps(api: GraphNode, context: MapContext): Step[] | undefined {
     if (api.data.protocol === 'webhook') return vendorTasks(api, context);
     if (api.data.protocol !== 'rest') return undefined;
@@ -15,6 +15,7 @@ export function interfaceSteps(api: GraphNode, context: MapContext): Step[] | un
     const name = lastOf(api.qn);
     const imports = new Set<string>();
     const blocks: string[] = [];
+    const views: string[] = [];
     const routes: string[] = [];
     const tasks: Step[] = [];
     const throttle = api.data.rateLimit ? `${name}Throttle` : undefined;
@@ -29,6 +30,7 @@ export function interfaceSteps(api: GraphNode, context: MapContext): Step[] | un
             continue;
         }
         blocks.push(view.code);
+        views.push(view.name);
         routes.push(`    path(${JSON.stringify(djangoPath(endpoint.data.path as string))}, api.${view.name}.as_view()),`);
     }
     if (api.data.auth) tasks.push(task(`configure ${api.data.auth} authentication for ${name} in REST_FRAMEWORK settings`), ...vendorTasks(api, context));
@@ -36,7 +38,7 @@ export function interfaceSteps(api: GraphNode, context: MapContext): Step[] | un
     if (!blocks.length) return tasks;
     const about = comment(api);
     return [
-        template(`${app}/api.py`, existing => pythonFile(existing, imports, `${about && `${about}\n`}${blocks.join('\n\n\n')}`)),
+        ...blockSteps(api, 'api', views, imports, `${about && `${about}\n`}${blocks.join('\n\n\n')}`, context),
         routesStep(app, 'api_urls', 'api', routes, context),
         includeStep(app, 'api_urls', 'api/'),
         ...tasks

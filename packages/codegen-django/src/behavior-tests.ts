@@ -2,7 +2,7 @@ import type { MapContext, Step } from '@appling/codegen';
 import { UNKNOWN, type ExprData, type GraphNode, type Record as SimRecord, type TypeData, type Value } from '@appling/model';
 import { children } from './files.js';
 import { factory, holds, sample, simulator } from './fixtures.js';
-import { appOf, constantOf, lastOf, parentOf, python, snake } from './python.js';
+import { appOf, constantOf, eventTransitionName, lastOf, parentOf, python, snake } from './python.js';
 import { bodyOf, testSteps, type TestCase } from './tests.js';
 
 /** The rows and inputs a test runs an action with, as Python and as the simulator sees them. */
@@ -128,12 +128,11 @@ export function transitionTests(transition: GraphNode, rule: string, context: Ma
     } else if (event) {
         const entity = context.node(parentOf(field.qn))!;
         const carrier = children(event, context, 'Field').find(f => (f.data.type as TypeData).decl === entity.qn);
-        const others = context.graph.nodes.some(n => (n.kind === 'Job' && n.data.event === event.qn) || (n.kind === 'Transition' && n.data.event === event.qn && parentOf(n.qn) !== machine.qn));
         const made = factory(entity, context);
-        if (carrier && !others && made) {
-            const signal = snake(lastOf(event.qn));
-            run = { entity, instance: snake(lastOf(entity.qn)), record: made.record, args: [], inputs: {}, imports: new Set([made.import, `from ${appOf(event.module)}.events import ${signal}`]), steps: made.steps };
-            fire = instance => `${signal}.send(sender=None, ${lastOf(carrier.qn)}=${instance})`;
+        if (carrier && made) {
+            const apply = eventTransitionName(machine, event);
+            run = { entity, instance: snake(lastOf(entity.qn)), record: made.record, args: [], inputs: {}, imports: new Set([made.import, `from ${appOf(machine.module)}.actions import ${apply}`]), steps: made.steps };
+            fire = instance => `${apply}(${instance})`;
         }
     }
     if (!run || !fire) return testSteps(transition, rule, cases, context);

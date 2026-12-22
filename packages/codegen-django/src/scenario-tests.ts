@@ -32,7 +32,7 @@ function gap(why: string): never {
 }
 
 /**
- * A scenario becomes one test in `<app>/tests.py`: its given rows (with samples for the required fields it does
+ * A scenario becomes one test in the app's tests: its given rows (with samples for the required fields it does
  * not give), then per step its actor as a user in the actor's group, its call of the action or use case function
  * and its `then`. What cannot be generated stays a skipped test and a task.
  */

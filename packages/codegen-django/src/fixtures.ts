@@ -1,6 +1,6 @@
 import type { MapContext, Step } from '@appling/codegen';
 import { Simulator, UNKNOWN, coveredByScenarios, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type TypeData, type Value } from '@appling/model';
-import { children, pythonFile, template } from './files.js';
+import { children, moduleOf, pythonFile, writeModule } from './files.js';
 import { userEntity } from './models.js';
 import { appOf, constantOf, lastOf, snake } from './python.js';
 
@@ -47,7 +47,7 @@ export function holds(expr: ExprData, context: MapContext, self: SimRecord | und
 }
 
 /**
- * A factory in `<app>/factories.py` that creates a valid row of the entity: a value for every required stored
+ * A factory in the app's factories that creates a valid row of the entity: a value for every required stored
  * field without a default, related rows through their own factories. Undefined when the model does not say
  * enough, such as a required file, a cycle of required relations, or an invariant the sample row breaks.
  */
@@ -105,12 +105,13 @@ export function factory(entity: GraphNode, context: MapContext, seen: Set<string
         model: lastOf(entity.qn),
         values: values.map(([n, v]) => ({ name: n, code: v }))
     });
-    steps.push(template(`${app}/factories.py`, existing => {
+    const module = moduleOf(context, app, 'factories');
+    steps.push(...writeModule(module, [], existing => {
         if (existing?.includes(`\ndef ${name}(`) || existing?.startsWith(`def ${name}(`)) return existing;
         const counter = sequence && !existing?.includes('_sequence = count(1)') ? '_sequence = count(1)\n\n\n' : '';
         return pythonFile(existing, imports, counter + code);
     }));
-    return { name, import: `from ${app}.factories import ${name}`, record, steps };
+    return { name, import: `from ${module} import ${name}`, record, steps };
 }
 
 /** A sample value of a required field or input without a default; undefined when there is none, such as for a file. */

@@ -1,6 +1,6 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { GraphNode } from '@appling/model';
-import { pythonFile, task, template } from './files.js';
+import { fileOf, moduleOf, ownerOf, pythonFile, task, writeModule } from './files.js';
 import { appOf, lastOf, parentOf } from './python.js';
 
 /** A test method: a name, and its body when the model says enough to write it. */
@@ -18,19 +18,20 @@ export function bodyOf(context: MapContext, name: string, data: object): string[
 }
 
 /**
- * A test class per rule in `<app>/tests.py`, one method per case. A case with a body runs; one without
+ * A test class per rule in the app's tests, one method per case. A case with a body runs; one without
  * skips with a pointer to its registry entry, which gets a task to write the missing bodies.
  */
 export function testSteps(node: GraphNode, rule: string, cases: (string | TestCase)[], context: MapContext, imports: Iterable<string> = [], steps: Step[] = []): Step[] {
     const name = `${words(node, context)}Test`;
     const all = cases.map(c => typeof c === 'string' ? { name: c } : c);
     const code = context.render('tests/test-class.py.njk', { name, about: `${node.qn}: ${rule.replaceAll('"', '\\"')}`, cases: all, skip: `registry task: ${node.qn}` });
+    const module = moduleOf(context, appOf(node.module), 'tests', ownerOf(node, context));
     const missing = all.filter(c => !c.body);
     const why = missing.flatMap(c => c.why ? [c.why] : []);
     return [
         ...steps,
-        template(`${appOf(node.module)}/tests.py`, existing => pythonFile(existing, ['from django.test import TestCase', ...imports], code)),
-        ...(missing.length ? [task(`write the test bodies of ${name} in ${appOf(node.module)}/tests.py${missing.length < all.length ? ` (${missing.map(c => `test_${c.name}`).join(', ')})` : ''}${why.length ? `: ${why.join('; ')}` : ''}`)] : [])
+        ...writeModule(module, [], existing => pythonFile(existing, ['from django.test import TestCase', ...imports], code)),
+        ...(missing.length ? [task(`write the test bodies of ${name} in ${fileOf(module)}${missing.length < all.length ? ` (${missing.map(c => `test_${c.name}`).join(', ')})` : ''}${why.length ? `: ${why.join('; ')}` : ''}`)] : [])
     ];
 }
 

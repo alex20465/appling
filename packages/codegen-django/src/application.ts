@@ -1,6 +1,6 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
-import { annotation, children, doc, hasKind, leftToCode, pythonFile, task, template } from './files.js';
+import { annotation, blockSteps, children, doc, hasKind, leftToCode, pythonFile, task, template } from './files.js';
 import { enforced, fieldGuards, policyImport, queryGuard, useCaseGuard } from './access.js';
 import { scope, storedFields } from './models.js';
 import { appOf, lastOf, parentOf, python, q, readsActor, snake, type PythonScope } from './python.js';
@@ -102,11 +102,12 @@ export function querySteps(query: GraphNode, context: MapContext): Step[] {
     const imports = new Set<string>();
     const code = queryCode(query, context, imports);
     if (!code) return [task(`implement the query ${lastOf(query.qn)} where ${query.props.filter}`)];
-    const steps = [template(`${appOf(query.module)}/queries.py`, existing => pythonFile(existing, imports, code))];
+    const names = [snake(lastOf(query.qn)), ...(query.data.pageSize ? [pageSizeName(query)] : [])];
+    const steps = blockSteps(query, 'queries', names, imports, code, context);
     // Endpoints and pages read the inputs from URL parameters; both need the REST framework, which projections bring.
     const serializerImports = new Set<string>();
     const serializer = children(query, context, 'Param').length && hasKind(context, 'Projection') ? inputSerializer(query, context, serializerImports) : undefined;
-    if (serializer) steps.push(template(`${appOf(query.module)}/serializers.py`, existing => pythonFile(existing, serializerImports, serializer)));
+    if (serializer) steps.push(...blockSteps(query, 'serializers', [inputSerializerName(query)], serializerImports, serializer, context));
     return steps;
 }
 
@@ -135,7 +136,7 @@ export function projectionSteps(projection: GraphNode, context: MapContext): Ste
         if (guard) hidden.push({ name, check: policyImport(entity, guard, imports) });
     }
     const code = context.render('application/serializer.py.njk', { name: lastOf(projection.qn), doc: doc(projection), declared, model: lastOf(entity.qn), fields, hidden });
-    return [template(`${appOf(projection.module)}/serializers.py`, existing => pythonFile(existing, imports, code))];
+    return blockSteps(projection, 'serializers', [lastOf(projection.qn)], imports, code, context);
 }
 
 export function projectionFieldSteps(field: GraphNode, context: MapContext): Step[] {
@@ -178,7 +179,7 @@ interface Call {
 /** A use case becomes a function that calls its steps in order and handles the declared errors. */
 export function useCaseSteps(useCase: GraphNode, context: MapContext): Step[] {
     const { code, imports, tasks } = useCaseCode(useCase, context);
-    return [template(`${appOf(useCase.module)}/usecases.py`, existing => pythonFile(existing, imports, code)), ...tasks];
+    return [...blockSteps(useCase, 'usecases', [snake(lastOf(useCase.qn))], imports, code, context), ...tasks];
 }
 
 /** The externals a use case function takes as keyword arguments, named `snake(external)`, in signature order. */

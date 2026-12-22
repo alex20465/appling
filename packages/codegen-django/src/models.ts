@@ -1,10 +1,10 @@
-import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
-import { annotation, children, doc, pythonFile, task, template } from './files.js';
+import { flatStructure, type MapContext, type Step } from '@appling/codegen';
+import { annotation, blockSteps, children, doc, fileOf, moduleOf, ownerOf, pythonFile, task, template, writeModule } from './files.js';
 import { encryptionTest, invariantTests } from './model-tests.js';
 import { isSensitive } from './vendors.js';
 import { sharedTemplates } from './pages.js';
-import { appOf, constantOf, lastOf, parentOf, python, q, type PythonScope } from './python.js';
+import { appOf, constantOf, lastOf, parentOf, python, q, snake, type PythonScope } from './python.js';
 
 const PRIMITIVES: Record<string, string> = {
     String: 'models.CharField(max_length=255',
@@ -24,9 +24,18 @@ export function moduleSteps(node: GraphNode, context: MapContext): Step[] {
     const app = appOf(node.qn);
     const pages = context.children(node.qn).some(n => n.kind === 'Page' || n.kind === 'Navigation');
     return [
-        { kind: 'command', run: ['uv', 'run', 'python', 'manage.py', 'startapp', app], creates: [`${app}/`] },
+        ...(flatStructure(context) ? [{ kind: 'command' as const, run: ['uv', 'run', 'python', 'manage.py', 'startapp', app], creates: [`${app}/`] }] : appSkeleton(app, context)),
         installApp(app),
         ...(pages ? sharedTemplates(app, context) : [])
+    ];
+}
+
+/** What `startapp` writes, without its `models.py`, `tests.py` and `views.py`, which would stand in the way of the packages of those names. */
+function appSkeleton(app: string, context: MapContext): Step[] {
+    return [
+        template(`${app}/__init__.py`, existing => existing ?? ''),
+        template(`${app}/apps.py`, existing => existing ?? `${context.render('models/apps.py.njk', { app, name: app.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('') })}\n`),
+        template(`${app}/migrations/__init__.py`, existing => existing ?? '')
     ];
 }
 
@@ -50,10 +59,10 @@ export function valueSteps(node: GraphNode, context: MapContext): Step[] {
 export function entitySteps(entity: GraphNode, context: MapContext): Step[] {
     const imports = new Set(['from django.db import models']);
     const code = modelClass(entity, context, imports);
-    const model = template(`${appOf(entity.module)}/models.py`, existing => pythonFile(existing, imports, code));
-    if (userEntity(context) !== entity.qn) return [model];
+    const model = blockSteps(entity, 'models', [lastOf(entity.qn)], imports, code, context);
+    if (userEntity(context) !== entity.qn) return model;
     const setting = `AUTH_USER_MODEL = ${JSON.stringify(modelLabel(entity))}`;
-    return [model, template('config/settings.py', existing => `${existing!.trimEnd()}\n\n${setting}\n`)];
+    return [...model, template('config/settings.py', existing => `${existing!.trimEnd()}\n\n${setting}\n`)];
 }
 
 /** The entity the actors are bound to with `is`, which becomes the Django user model; undefined unless there is exactly one. */
@@ -104,7 +113,7 @@ export function actorUserSteps(user: UserModel, context: MapContext): Step[] {
     const imports = new Set(['from django.db import models', 'from django.contrib.auth.models import AbstractUser']);
     const code = context.render('models/actor-user.py.njk', { name: user.name, ...actorFieldData(context, imports, new Set()) });
     return [
-        template(`${user.app}/models.py`, existing => pythonFile(existing, imports, code)),
+        ...writeModule(moduleOf(context, user.app, 'models', snake(user.name)), [user.name], existing => pythonFile(existing, imports, code)),
         template('config/settings.py', existing => `${existing!.trimEnd()}\n\nAUTH_USER_MODEL = ${JSON.stringify(`${user.app}.${user.name}`)}\n`)
     ];
 }
@@ -157,7 +166,7 @@ export function invariantSteps(invariant: GraphNode, context: MapContext): Step[
     const entity = context.node(parentOf(invariant.qn))!;
     const line = condition && context.render('models/constraint.py.njk', { condition, name: constraintName(entity, invariant) });
     const rule = line
-        ? [template(`${appOf(entity.module)}/models.py`, existing => {
+        ? [template(modelsFile(entity, context), existing => {
             const lines = existing!.split('\n');
             const model = lines.findIndex(l => l.startsWith(`class ${lastOf(entity.qn)}(`));
             const close = lines.findIndex((l, i) => i > model && l === '        ]');
@@ -250,6 +259,11 @@ export function storedFields(entity: GraphNode, context: MapContext): Set<string
 
 export function scope(context: MapContext, imports: Set<string>): PythonScope {
     return { node: context.node, imports };
+}
+
+/** The file that holds an entity's model class. */
+export function modelsFile(entity: GraphNode, context: MapContext): string {
+    return fileOf(moduleOf(context, appOf(entity.module), 'models', ownerOf(entity, context)));
 }
 
 function modelLabel(entity: GraphNode): string {
