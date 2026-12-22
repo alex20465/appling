@@ -1,4 +1,4 @@
-{# The test of a policy on a whole entity, in internal/<module>/<module>_test.go: an actor the simulator proves the
+{# The test of a policy on a whole entity: an actor the simulator proves the
    policy lets through passes Can<Op><Entity>, and one it keeps out fails it. A case without such an actor is skipped. #}
 func {{ name }}(t *testing.T) {
 {% for run in runs %}

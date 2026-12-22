@@ -358,3 +358,11 @@ export function camel(name: string): string {
     const p = pascal(name);
     return p.charAt(0).toLowerCase() + p.slice(1);
 }
+
+/** The import block of a file the way gofmt keeps it: the standard library, a blank line, then every other package. Empty without imports. */
+export function importBlock(paths: Iterable<string>, project: string): string {
+    const sorted = [...new Set(paths)].sort();
+    const standard = sorted.filter(path => !path.split('/')[0].includes('.') && !path.startsWith(`${project}/`));
+    const groups = [standard, sorted.filter(path => !standard.includes(path))].filter(group => group.length);
+    return groups.length ? `import (\n${groups.map(group => group.map(path => `\t"${path}"`).join('\n')).join('\n\n')}\n)\n` : '';
+}

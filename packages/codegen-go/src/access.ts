@@ -1,6 +1,6 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
-import { goExpr, pascal, PRIMITIVES, type GoAccess, type GoScope } from './golang.js';
+import { goExpr, importBlock, pascal, PRIMITIVES, type GoAccess, type GoScope } from './golang.js';
 
 /**
  * The access package: `Actor` (who acts, with its roles, tenant and the fields the actors declare), the role
@@ -103,7 +103,7 @@ function accessCode(context: MapContext, access: GoAccess): string {
         fields,
         actors: actors.map(a => ({ name: access.name(a.qn), qn: a.qn, kind: a.data.kind, roles: ((a.data.roles ?? []) as string[]).map(r => `Role${access.name(r)}`) })),
         roles: roles.map(r => ({ name: access.name(r.qn), qn: r.qn, conditional: !!r.data.condition, condition: r.data.condition ? roleCondition(r, context, access, imports) : undefined })),
-        imports: [...imports].sort((a, b) => Number(a.includes('.')) - Number(b.includes('.')) || a.localeCompare(b))
+        imports: importBlock(imports, context.name)
     }) + '\n';
 }
 

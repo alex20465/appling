@@ -4,12 +4,7 @@
 // Package {{ pkg }} holds the actors, roles and tenant of the model and the checks its policies call.
 package {{ pkg }}
 
-import (
-{% for path in imports %}
-	"{{ path }}"
-{% endfor %}
-)
-
+{{ imports }}
 // ErrForbidden is returned by an action when its policies do not grant it to the actor.
 var ErrForbidden = errors.New("forbidden")
 {% endblock %}

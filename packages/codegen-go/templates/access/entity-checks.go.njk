@@ -1,4 +1,4 @@
-{# The checks of an entity, in internal/<module>/policies.go: one per operation, false where no policy grants it,
+{# The checks of an entity: one per operation, false where no policy grants it,
    and one per operation and field that a field policy narrows. #}
 {% for op in operations %}
 {% if not loop.first %}
