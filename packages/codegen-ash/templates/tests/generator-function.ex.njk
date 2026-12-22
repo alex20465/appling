@@ -1,0 +1,20 @@
+{# The generator of one resource: a seed generator, which writes the row past the actions, with a sample for every required attribute without a default. -#}
+{% block generator %}
+  def {{ name }}(opts \\ []) do
+    seed_generator(
+{% if defaults.length %}
+      %{{ resource }}{
+{% for d in defaults %}
+        {{ d.name }}: {{ d.value }}{{ "," if not loop.last }}
+{% endfor %}
+      },
+{% else %}
+      %{{ resource }}{},
+{% endif %}
+      overrides: opts{{ "," if tenant }}
+{% if tenant %}
+      tenant: opts[:{{ tenant }}]
+{% endif %}
+    )
+  end
+{% endblock %}

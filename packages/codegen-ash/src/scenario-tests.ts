@@ -1,10 +1,12 @@
 import type { MapContext, Step } from '@appling/codegen';
-import { coveredByScenarios, scenarioSteps as stepsOf, Simulator, UNKNOWN, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type ScenarioResult, type TypeData, type Value } from '@appling/model';
+import { coveredByScenarios, scenarioSteps as stepsOf, Simulator, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type ScenarioResult, type TypeData, type Value } from '@appling/model';
 import { homeAt, homeFields, homeOf, type ActorHome } from './actors.js';
 import { effectChange } from './behavior.js';
 import { elixirString, lastOf, parentOf, validation } from './elixir.js';
-import { defaultValue, enforcedInvariants, sample, simulator, targets } from './model-tests.js';
-import { app, calculation, children, fieldsOf, moduleName, pascal, relationTarget, snake, storedAttributes, task, typeModule } from './naming.js';
+import { dataCase, generatorCall, sampleOf, varies } from './generator.js';
+import { actionFunction, callArguments } from './interface.js';
+import { defaultValue, enforcedInvariants, simulator, targets } from './model-tests.js';
+import { app, calculation, children, fieldsOf, moduleName, relationTarget, snake, storedAttributes, task } from './naming.js';
 import { checksAnswer, enforced, policyTranslates } from './roles.js';
 import { partitionOf } from './tenants.js';
 
@@ -18,12 +20,12 @@ export function coveredByScenario(qn: string, context: MapContext): boolean {
 }
 
 /**
- * A scenario becomes an ExUnit test in `test/<app>/<module>/scenarios_test.exs`, which checks out a database
- * sandbox: the given rows are written with `Ash.Seed.seed!` (their values, samples for the other required
- * attributes), then each step in order: the actor in effect is a record of its resource or its struct with the
- * actor's roles, the call runs the action's update action with `Ash.update`, and the test asserts the outcome and
- * reads the rows back for the checks. A scenario whose test the generated project cannot pass yet stays a skipped
- * test and a registry task that says why.
+ * A scenario becomes an ExUnit test in `test/<app>/<module>/scenarios_test.exs`, which uses the project's
+ * `DataCase`: the given rows are seeded with their resources' generators (their values over the generators'
+ * samples), then each step in order: the actor in effect is a record of its resource or its struct with the
+ * actor's roles, the call runs the action through its function of the domain, and the test asserts the outcome
+ * and reads the rows back for the checks. A scenario whose test the generated project cannot pass yet stays a
+ * skipped test and a registry task that says why.
  */
 export function scenarioSteps(scenario: GraphNode, context: MapContext): Step[] {
     const file = ['test', app(context), ...scenario.module.split('.').map(snake), 'scenarios_test.exs'].join('/');
@@ -37,7 +39,7 @@ export function scenarioSteps(scenario: GraphNode, context: MapContext): Step[] 
         why = error.message;
     }
     const data = {
-        module: `${moduleName(scenario.module, context)}.ScenariosTest`, repo: `${pascal(app(context))}.Repo`, title, qn: scenario.qn, body,
+        module: `${moduleName(scenario.module, context)}.ScenariosTest`, dataCase: dataCase(context), title, qn: scenario.qn, body,
         describe: typeof scenario.data.describe === 'string' ? scenario.data.describe.trim().replace(/\s*\n\s*/g, ' ') : ''
     };
     return [
@@ -115,7 +117,7 @@ function scenarioBody(scenario: GraphNode, context: MapContext): string[] {
             const owner = given.get(partition);
             tenant = owner && bindingOf(owner, bindings) ? `${bindingOf(owner, bindings)!.variable}.id` : fail(`${label} gives no ${partition}, the tenant of ${lastOf(node.qn)}`);
         }
-        const seed = `Ash.Seed.seed!(${typeModule(node, context)}, %{${pairs.map(([n, v]) => `${n}: ${v}`).join(', ')}}${tenant ? `, tenant: ${tenant}` : ''})`;
+        const seed = `generate(${generatorCall(node, pairs, context)})`;
         if (!fixture.name) {
             lines.push(seed);
             return;
@@ -145,7 +147,7 @@ function scenarioBody(scenario: GraphNode, context: MapContext): string[] {
             const given = new Map((persona.assignments ?? []).map(a => [a.name, a.value]));
             if (home.resource) {
                 const { pairs } = attributes(homeFields(home, context), given, `the actor ${lastOf(actor.qn)}`, fixtures.length + seeded, bindings, context);
-                lines.push(`${actorVariable} = Ash.Seed.seed!(${home.module}, %{${[...pairs, ['roles', roles]].map(([n, v]) => `${n}: ${v}`).join(', ')}})`);
+                lines.push(`${actorVariable} = generate(${generatorCall(home.node, [...pairs, ['roles', roles]], context)})`);
             } else {
                 const keys = [...given].map(([name, value]) => {
                     const field = fieldsOf(actor, context).find(f => lastOf(f.qn) === name) ?? fail(`the actor ${lastOf(actor.qn)} has no stored ${name}`);
@@ -166,8 +168,9 @@ function scenarioBody(scenario: GraphNode, context: MapContext): string[] {
             if (relationTarget(param, context)) return [[lastOf(param.qn), rowIds(lastOf(param.qn), arg, bindings)]];
             return [[lastOf(param.qn), elixirValue(arg, param.data.type as TypeData, context) ?? fail(`the input ${lastOf(param.qn)} does not translate`)]];
         });
-        const options = [`action: :${snake(lastOf(action.qn))}`, home ? `actor: ${actorVariable}` : 'authorize?: false', ...(target.tenant ? [`tenant: ${target.tenant}`] : [])];
-        const run = `Ash.update(${target.variable}, %{${inputs.map(([n, v]) => `${n}: ${v}`).join(', ')}}, ${options.join(', ')})`;
+        const run = actionFunction(entity, snake(lastOf(action.qn)), context);
+        const tenant = target.tenant ? [`tenant: ${target.tenant}`] : [];
+        const invoke = (name: string) => `${run.domain}.${name}(${callArguments(target.variable, inputs, [home ? `actor: ${actorVariable}` : 'authorize?: false', ...tenant])})`;
 
         // The rows as the simulator has them before this step.
         const before = i === 0 ? target.record : { ...target.record, ...runThrough(scenario, i, context).rows[name] };
@@ -186,8 +189,9 @@ function scenarioBody(scenario: GraphNode, context: MapContext): string[] {
         };
         if (step.data.refused) {
             if (ash.creates) fail(`${lastOf(action.qn)} creates rows, whose create policies the simulator checks and Ash does not`);
-            ash.passes('Ash checks the policies only after the validations');
-            lines.push(`assert {:error, %Ash.Error.Forbidden{}} = ${run}`);
+            if (!home) fail(`nobody calls ${lastOf(action.qn)}, so no policy refuses the call`);
+            ash.passes('the policies are asked about a call that the validations let through');
+            lines.push(`refute ${run.domain}.can_${run.name}?(${callArguments(`${actorVariable}, ${target.variable}`, inputs, tenant)})`);
         } else if (step.data.fails) {
             authorizes();
             const error = step.data.error;
@@ -195,16 +199,16 @@ function scenarioBody(scenario: GraphNode, context: MapContext): string[] {
                 const precondition = ash.preconditions.find(p => p.error === error)
                     ?? fail(`the precondition that fails with ${lastOf(error)} does not translate to a validation (a registry task of ${lastOf(action.qn)})`);
                 if (!ash.isFalse(precondition.condition)) fail(`the validation for ${lastOf(error)} is not proven to fail on the given rows`);
-                lines.push(`assert {:error, error} = ${run}`, `assert Exception.message(error) =~ ${elixirString(lastOf(error))}`);
+                lines.push(`assert {:error, error} = ${invoke(run.name)}`, `assert Exception.message(error) =~ ${elixirString(lastOf(error))}`);
             } else {
                 if (!ash.fails()) fail(`no validation or state check of the generated action fails like the model: ${(i === steps.length - 1 ? result : runThrough(scenario, i + 1, context)).reasons.join('; ')}`);
-                lines.push(`assert {:error, _} = ${run}`);
+                lines.push(`assert {:error, _} = ${invoke(run.name)}`);
             }
         } else {
             authorizes();
             ash.applies();
             ash.passes('a validation of the generated action may fail');
-            lines.push(`assert {:ok, _} = ${run}`);
+            lines.push(invoke(`${run.name}!`));
             for (const row of bindings.keys()) stale.add(row);
             const checks = step.data.checks ?? [];
             const translator = new CheckTranslator(bindings, context);
@@ -313,7 +317,10 @@ class UpdateAction {
     }
 }
 
-/** The `key: value` pairs of a row or an actor record: the given values, then samples for required attributes the scenario does not give. */
+/**
+ * The values a test gives the generator of a row or an actor record, and what the simulator knows of the samples
+ * the generator adds for the required attributes the scenario does not give.
+ */
 function attributes(fields: GraphNode[], given: Map<string, ExprData>, label: string, index: number, bindings: Map<string, Binding>, context: MapContext): { pairs: [string, string][], samples: Map<string, Value> } {
     const pairs: [string, string][] = [];
     const samples = new Map<string, Value>();
@@ -324,7 +331,9 @@ function attributes(fields: GraphNode[], given: Map<string, ExprData>, label: st
         const type = field.data.type as TypeData;
         const value = given.get(name);
         if (value) {
-            pairs.push(attribute(field, value, bindings, context));
+            const [key, code] = attribute(field, value, bindings, context);
+            // The generator takes nil as not given and Ash then sets the default.
+            pairs.push([key, code === 'nil' && field.data.default ? 'Ash.Seed.keep_nil()' : code]);
             continue;
         }
         const target = relationTarget(field, context);
@@ -336,15 +345,12 @@ function attributes(fields: GraphNode[], given: Map<string, ExprData>, label: st
             if (!type.optional && defaultValue(field, context) === undefined) fail(`the default of ${name} does not translate`);
             continue;
         }
-        if (type.many) {
-            pairs.push([name, '[]']);
-            continue;
-        }
-        if (type.optional) continue;
-        const unique = ((field.data.modifiers ?? []) as string[]).includes('unique');
-        const value_ = sampleOf(name, type, unique, index, context) ?? fail(`there is no sample for ${name} of ${label}`);
-        pairs.push([name, value_.elixir]);
-        samples.set(name, value_.value);
+        if (type.many || type.optional) continue;
+        const sampled = sampleOf(name, type, context) ?? fail(`there is no sample for ${name} of ${label}`);
+        // The generator gives a unique number another value on every row, so the test gives one the simulator knows.
+        const known = varies(field) && type.primitive === 'Int';
+        if (known) pairs.push([name, String(index)]);
+        samples.set(name, known ? index : sampled.value);
     }
     return { pairs, samples };
 }
@@ -394,25 +400,6 @@ function elixirValue(expr: ExprData, type: TypeData, context: MapContext): strin
         }
         default: return undefined;
     }
-}
-
-/** A sample value of a required attribute: unique per row, and a map of samples for a value type. */
-function sampleOf(name: string, type: TypeData, unique: boolean, index: number, context: MapContext): { elixir: string, value: Value } | undefined {
-    const decl = type.decl ? context.node(type.decl) : undefined;
-    if (decl?.kind === 'ValueType') {
-        const pairs: string[] = [];
-        for (const field of fieldsOf(decl, context).filter(f => !f.data.derived)) {
-            const fieldType = field.data.type as TypeData;
-            if (fieldType.optional) continue;
-            const value = fieldType.many ? { elixir: '[]' } : sampleOf(lastOf(field.qn), fieldType, false, index, context);
-            if (!value) return undefined;
-            pairs.push(`${lastOf(field.qn)}: ${value.elixir}`);
-        }
-        return { elixir: `%{${pairs.join(', ')}}`, value: UNKNOWN };
-    }
-    if (type.primitive === 'String' || type.primitive === 'Text') return { elixir: JSON.stringify(`${name}-${index}`), value: UNKNOWN };
-    if (type.primitive === 'Int' && unique) return { elixir: String(index), value: index };
-    return sample(name, type, context);
 }
 
 function bindingOf(expr: ExprData | undefined, bindings: Map<string, Binding>): Binding | undefined {

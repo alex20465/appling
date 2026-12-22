@@ -2,9 +2,10 @@ import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { ashExpr, descriptionOf, lastOf } from './elixir.js';
 import { argumentType, children, fileOf, patch, sectionLines, snake, task, TYPES } from './naming.js';
+import { actionFunction } from './interface.js';
 import { addToSection } from './resource.js';
 
-/** A query becomes a read action of its entity's resource with its inputs as arguments, filter, sort and pagination. */
+/** A query becomes a read action of its entity's resource with its inputs as arguments, filter, sort and pagination, and a function of the domain that calls it. */
 export function querySteps(query: GraphNode, context: MapContext): Step[] {
     const entity = context.node(query.data.entity as string)!;
     const translated = query.data.filter ? ashExpr(query.data.filter as ExprData, context.node) : undefined;
@@ -19,7 +20,7 @@ export function querySteps(query: GraphNode, context: MapContext): Step[] {
         sorts: ((query.data.sorts ?? []) as { field: string, direction?: string }[]).map(s => ({ field: lastOf(s.field), direction: s.direction ?? 'asc' })),
         pageSize: query.data.pageSize
     });
-    return [patch(fileOf(entity, context), existing => addToSection(existing, 'actions', lines)), ...tasks];
+    return [patch(fileOf(entity, context), existing => addToSection(existing, 'actions', lines)), actionFunction(entity, snake(lastOf(query.qn)), context).define, ...tasks];
 }
 
 /** Computed projection fields become calculations on the source resource; plain fields are its attributes already. */

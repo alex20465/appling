@@ -5,10 +5,18 @@ import { buildGraph } from '@appling/model';
 import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import ash from '../src/index.js';
 
-async function planFor(sources: Record<string, string>) {
+async function planFor(sources: Record<string, string>, options: Record<string, unknown> = {}) {
     const { documents, services } = await buildWorkspace(sources);
-    return plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), ash, 'shop');
+    return plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), ash, 'shop', options);
 }
+
+/** A domain as `ash.gen.domain` and `ash.gen.resource` leave it. */
+function domain(name: string, resources: string[]): string {
+    return `defmodule Shop.${name} do\n  use Ash.Domain,\n    otp_app: :shop\n\n  resources do\n${resources.map(r => `    resource Shop.${name}.${r}\n`).join('')}  end\nend\n`;
+}
+
+/** The `DataCase` as the Phoenix and the AshPostgres installers write its imports. */
+const DATA_CASE = 'defmodule Shop.DataCase do\n  use ExUnit.CaseTemplate\n\n  using do\n    quote do\n      import Ecto.Query\n      import Shop.DataCase\n    end\n  end\nend\n';
 
 test('examples plan domains, enums, embedded resources, resources and relationships', async () => {
     const result = await planFor(examples());
@@ -91,9 +99,9 @@ test('translated invariants get changeset tests the simulator proves', async () 
     });
     const file = 'test/shop/shop/item_test.exs';
     const text = result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, undefined);
-    const create = (attributes: string) => `    changeset = Ash.Changeset.for_create(Shop.Shop.Item, :create, %{${attributes}}, authorize?: false)`;
+    const create = (attributes: string) => `    changeset = Shop.Shop.changeset_to_create_item(%{${attributes}}, authorize?: false)`;
     expect(text).toBe([
-        'defmodule Shop.Shop.ItemTest do', '  use ExUnit.Case, async: true', '',
+        'defmodule Shop.Shop.ItemTest do', '  use Shop.DataCase, async: true', '',
         '  test "invariant positive holds for valid records" do', create('code: "code-1", quantity: 1'), '    assert changeset.valid?', '  end', '',
         '  test "invariant positive rejects violations" do', create('code: "code-1", quantity: -1'), '    refute changeset.valid?', '  end', '',
         '  test "invariant noted when done holds for valid records" do', create('code: "code-1", quantity: 1'), '    assert changeset.valid?', '  end', '',
@@ -107,9 +115,12 @@ test('translated invariants get changeset tests the simulator proves', async () 
     expect(entries['shop.Item.invariant["small"]'].missing.map(m => m.what)).toContain(`write the tests "invariant small" in ${file}`);
     // A required relationship leaves the input to a person.
     expect(entries['shop.Line.invariant["counted"]'].missing.map(m => m.what)).toEqual(['write the tests "invariant counted" in test/shop/shop/line_test.exs']);
+    // The tests call the create action through the domain, which gets the function only for a resource with such tests.
+    const written = result.steps.reduce((current, { step }) => step.kind === 'template' && step.file === 'lib/shop/shop.ex' ? step.write(current) : current, domain('Shop', ['Item', 'Line']));
+    expect(written).toContain('  resources do\n    resource Shop.Shop.Item do\n      define :create_item, action: :create\n    end\n    resource Shop.Shop.Line\n  end\n');
 });
 
-test('transitions get changeset tests on a record struct the simulator proves', async () => {
+test('transitions get changeset tests on a generated row the simulator proves', async () => {
     const result = await planFor({
         'shop.appling': `module shop {
             enum Status { draft placed paid cancelled }
@@ -141,12 +152,12 @@ test('transitions get changeset tests on a record struct the simulator proves', 
     const file = 'test/shop/shop/order_test.exs';
     const text = result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, undefined);
     const update = (status: string, action: string, args = '') => [
-        `    record = struct!(Shop.Shop.Order, %{code: "code-1", total: 0, status: :${status}})`,
-        `    changeset = Ash.Changeset.for_update(record, :${action}, %{${args}}, authorize?: false)`
+        `    record = generate(order(status: :${status}))`,
+        `    changeset = Shop.Shop.changeset_to_${action}(record, ${args && `%{${args}}, `}authorize?: false)`
     ];
     const refused = ['    refute changeset.valid?', '    assert Enum.any?(changeset.errors, &match?(%AshStateMachine.Errors.NoMatchingTransition{}, &1))'];
     const skipped = (qn: string, name: string) => [`  @tag skip: ${JSON.stringify(`registry task: ${qn}`)}`, `  test "${name}"`];
-    // The sample record in the first state Cancel leaves has no note, so its precondition fails with its message.
+    // The generated row in the first state Cancel leaves has no note, so its precondition fails with its message.
     expect(text!.slice(text!.indexOf('  test "action cancel'), text!.indexOf('  test "transition'))).toBe([
         '  test "action cancel precondition 1 is enforced" do', ...update('draft', 'cancel'),
         '    refute changeset.valid?', '    assert Enum.any?(changeset.errors, &(Map.get(&1, :message) == "requires { has(note) }"))', '  end', '', ''
@@ -169,13 +180,18 @@ test('transitions get changeset tests on a record struct the simulator proves', 
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
     expect(entries['shop.Flow.transition[draft->placed]'].missing).toEqual([]);
     expect(entries['shop.Flow.transition[placed->paid]'].missing.map(m => m.what)).toEqual([`write the tests "transition placed -> paid" in ${file} ("transition placed -> paid moves from allowed states")`]);
+    // Every action of the model, also the one of an event's transitions, is a function of the domain, next to the create action the invariant tests call.
+    const written = result.steps.reduce((current, { step }) => step.kind === 'template' && step.file === 'lib/shop/shop.ex' ? step.write(current) : current, domain('Shop', ['Order']));
+    expect(written).toContain('    resource Shop.Shop.Order do\n      define :create_order, action: :create\n      define :place\n      define :cancel\n      define :retry\n      define :paid\n    end\n');
 });
 
 test('behavior, queries and the JSON:API are patched into the generated modules', async () => {
     const result = await planFor(examples());
     const files = new Map<string, string>([
         ['lib/shop/sales/order.ex', 'defmodule Shop.Sales.Order do\n  use Ash.Resource, otp_app: :shop, domain: Shop.Sales, data_layer: AshPostgres.DataLayer\n\n  actions do\n    defaults [:read, :destroy]\n  end\n\n  attributes do\n    attribute :status, Shop.Sales.OrderStatus do\n      allow_nil? false\n    end\n  end\nend\n'],
-        ['lib/shop/sales.ex', 'defmodule Shop.Sales do\n  use Ash.Domain,\n    otp_app: :shop\n\n  resources do\n    resource Shop.Sales.Order\n  end\nend\n'],
+        ['lib/shop/sales.ex', domain('Sales', ['Order', 'Line', 'Shopper'])],
+        ['lib/shop/crm.ex', domain('Crm', ['Account', 'Lead', 'Employee'])],
+        ['test/support/data_case.ex', DATA_CASE],
         ['lib/shop/crm/account.ex', 'defmodule Shop.Crm.Account do\n  use Ash.Resource, otp_app: :shop, domain: Shop.Crm\nend\n'],
         ['lib/shop/crm/lead.ex', 'defmodule Shop.Crm.Lead do\n  use Ash.Resource, otp_app: :shop, domain: Shop.Crm, data_layer: AshPostgres.DataLayer\n\n  actions do\n    defaults [:read, :destroy]\n  end\n\n  attributes do\n    attribute :status, Shop.Crm.LeadStatus do\n      allow_nil? false\n    end\n  end\nend\n'],
         ['lib/shop/sales/shopper.ex', 'defmodule Shop.Sales.Shopper do\n  use Ash.Resource, otp_app: :shop, domain: Shop.Sales, data_layer: AshPostgres.DataLayer\n\n  attributes do\n    attribute :roles, {:array, :atom} do\n      public? false\n    end\n  end\nend\n'],
@@ -486,7 +502,7 @@ test('annotations land in the generated code next to their registry task', async
     expect(item).toContain('    read :open_items do\n      description "Items still on sale\\n\\nReads the ERP replica"\n');
     expect(write('lib/shop/shop.ex', 'defmodule Shop.Shop do\n  use Ash.Domain\nend\n'))
         .toContain('index :open_items, route: "/items", description: "A CSV export"\n        patch :close, route: "/items/:id/close", description: "A CSV export"\n');
-    expect(write('lib/shop_web/live/items_live.ex')).toContain('defmodule ShopWeb.ItemsLive do\n  @moduledoc "Highlights old items"\n\n  use ShopWeb, :live_view\n');
+    expect(write('lib/shop_web/live/shop/items_live.ex')).toContain('defmodule ShopWeb.Shop.ItemsLive do\n  @moduledoc "Highlights old items"\n\n  use ShopWeb, :live_view\n');
     const entries = Object.fromEntries(result.entries.map(e => [e.qn, e]));
     expect(entries['shop.OpenItems'].missing.map(m => m.what)).toContain('implement what OpenItems handles: Reads the ERP replica');
 });
@@ -517,7 +533,7 @@ test('entity policies get Ash.can? tests for actors that their actor.is checks d
         }`
     });
     const files = new Map<string, string>();
-    for (const { step } of result.steps) if (step.kind === 'template' && step.file.startsWith('test/')) files.set(step.file, step.write(files.get(step.file)));
+    for (const { step } of result.steps) if (step.kind === 'template' && step.file.endsWith('_test.exs')) files.set(step.file, step.write(files.get(step.file)));
     const ticket = files.get('test/shop/ops/ticket_test.exs')!;
     const can = (assertion: string, action: string) => `    ${assertion} Ash.can?({Shop.Ops.Ticket, :${action}}, actor, maybe_is: false)`;
     const employee = '    actor = %Shop.Ops.Employee{roles: [:operator, :auditor]}';
@@ -569,9 +585,9 @@ test('query inputs become read action arguments, taken from the route and the pa
         '    end'
     ].join('\n'));
     expect(write('lib/shop/shop.ex', 'defmodule Shop.Shop do\n  use Ash.Domain\nend\n')).toContain('index :orders_of, route: "/customers/:of/orders"');
-    const live = write('lib/shop_web/live/orders_live.ex')!;
+    const live = write('lib/shop_web/live/shop/orders_live.ex')!;
     expect(live).toContain('  def mount(params, _session, socket) do\n    {:ok, socket |> assign(:page_title, "Orders") |> assign(:params, params) |> load()}');
-    expect(live).toContain('|> assign(:list_1, Ash.read!(Ash.Query.for_read(Shop.Shop.Order, :orders_of, Map.take(socket.assigns.params, ["of", "since"]))))');
+    expect(live).toContain('|> assign(:list_1, Shop.Shop.orders_of!(Map.take(socket.assigns.params, ["of", "since"])))');
     expect(Object.fromEntries(result.entries.map(e => [e.qn, e]))['shop.OrdersOf'].missing).toEqual([]);
 });
 
@@ -626,7 +642,7 @@ test('action inputs that name an entity take its id, and set on a relationship w
     expect(text).not.toContain(':watched');
     expect(entries['shop.Watch'].missing.map(m => m.what)).toEqual(['apply the effect effect[set watched] in Watch, for example with an Ash notifier or a change']);
     // A scenario passes the given rows' ids to the arguments.
-    expect(scenarios).toContain('    assert {:ok, _} = Ash.update(task, %{to: done.id, owner: inbox.id, others: [inbox.id, done.id]}, action: :move_task, authorize?: false)\n    task = Ash.reload!(task, authorize?: false)\n    assert task.list_id == done.id\n');
+    expect(scenarios).toContain('    Shop.Shop.move_task!(task, %{to: done.id, owner: inbox.id, others: [inbox.id, done.id]}, authorize?: false)\n    task = Ash.reload!(task, authorize?: false)\n    assert task.list_id == done.id\n');
     expect(entries['shop.Moves'].status).toBe('generated');
 });
 
@@ -748,11 +764,11 @@ test('a layout becomes a function component that its LiveViews render around the
     expect(shell).toContain('      .shell { grid-template-areas: "header header" "sider main"; grid-template-columns: 3.5rem minmax(0, 1fr); grid-template-rows: auto 1fr; }');
     expect(shell).toContain('<nav class="shell-sider"><.link class="shell-link" navigate="/orders" title="Orders"><svg');
     expect(shell).toContain('        <Layouts.flash_group flash={@flash} />');
-    const orders = write('lib/shop_web/live/orders_live.ex')!;
+    const orders = write('lib/shop_web/live/shop/orders_live.ex')!;
     expect(orders).toContain('    <ShopWeb.ShellLayout.shell flash={@flash}>\n      <.header>Orders</.header>\n      <div class="span-4">\n      <.table');
     expect(orders).toContain('      </div>\n    </ShopWeb.ShellLayout.shell>');
     // a page without a layout keeps the application layout and the links of its module's navigation
-    expect(write('lib/shop_web/live/help_live.ex')).toContain('    <Layouts.app flash={@flash}>\n      <nav class="flex gap-4 mb-6">');
+    expect(write('lib/shop_web/live/shop/help_live.ex')).toContain('    <Layouts.app flash={@flash}>\n      <nav class="flex gap-4 mb-6">');
     expect(Object.fromEntries(result.entries.map(e => [e.qn, e]))['shop.Shell'].status).toBe('generated');
 });
 
@@ -819,21 +835,22 @@ test('a scenario of several steps becomes one ExUnit test that runs its steps in
     const text = result.steps.reduce<string | undefined>((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, undefined);
     expect(text).toContain([
         '  test "scenario CloseAfterFilling" do',
-        '    item = Ash.Seed.seed!(Shop.Shop.Item, %{code: "a", count: 0})',
-        '    actor = Ash.Seed.seed!(Shop.Shop.Staff, %{roles: [:clerk]})',
-        '    assert {:error, error} = Ash.update(item, %{}, action: :close, actor: actor)',
+        '    item = generate(item(code: "a", count: 0))',
+        '    actor = generate(staff(roles: [:clerk]))',
+        '    assert {:error, error} = Shop.Shop.close(item, actor: actor)',
         '    assert Exception.message(error) =~ "Empty"',
-        '    assert {:ok, _} = Ash.update(item, %{amount: 2}, action: :fill, actor: actor)',
+        '    Shop.Shop.fill!(item, %{amount: 2}, actor: actor)',
         // A row a passed call changed is read again before the next call, which Ash validates against it.
         '    item = Ash.reload!(item, authorize?: false)',
-        '    assert {:ok, _} = Ash.update(item, %{image: "item.png"}, action: :picture, actor: actor)',
+        '    Shop.Shop.picture!(item, %{image: "item.png"}, actor: actor)',
         '    item = Ash.reload!(item, authorize?: false)',
         '    assert item.picture == "item.png"',
         // A step that names an actor switches to it; the next ones keep it.
-        '    actor = Ash.Seed.seed!(Shop.Shop.Guest, %{roles: []})',
-        '    assert {:error, %Ash.Error.Forbidden{}} = Ash.update(item, %{}, action: :close, actor: actor)',
-        '    actor = Ash.Seed.seed!(Shop.Shop.Staff, %{roles: [:clerk]})',
-        '    assert {:ok, _} = Ash.update(item, %{}, action: :close, actor: actor)',
+        '    actor = generate(guest(roles: []))',
+        // A refused step only asks whether the actor may call the action.
+        '    refute Shop.Shop.can_close?(actor, item)',
+        '    actor = generate(staff(roles: [:clerk]))',
+        '    Shop.Shop.close!(item, actor: actor)',
         '    item = Ash.reload!(item, authorize?: false)',
         '    assert item.status == :done',
         '  end'
@@ -859,4 +876,163 @@ test('a sensitive field becomes an attribute of the builtin encrypted type, keye
     const written = (file: string) => result.steps.flatMap(s => s.step.kind === 'template' && s.step.file === file ? [s.step.write(undefined)] : []).join('\n');
     expect(written('lib/shop/keys.ex')).toContain('def encryption_keys, do: Application.fetch_env!(:shop, __MODULE__)[:encryption_keys]');
     expect(written('config/runtime.exs')).toContain('key: Base.decode64!(System.fetch_env!("FIELD_ENCRYPTION_KEY"))');
+});
+
+/** What the examples wrote before the LiveViews were grouped by module. */
+const EARLIER = [
+    'AGENTS.md', 'config/config.exs', 'lib/', 'lib/shop/crm/account.ex', 'lib/shop/crm/checks/clerk.ex', 'lib/shop/crm/employee.ex', 'lib/shop/crm/lead.ex',
+    'lib/shop/sales.ex', 'lib/shop/sales/checks/customer.ex', 'lib/shop/sales/line.ex', 'lib/shop/sales/order.ex', 'lib/shop/sales/shopper.ex',
+    'lib/shop_web/ash_json_api_router.ex', 'lib/shop_web/components/order_panel_layout.ex', 'lib/shop_web/components/shell_layout.ex',
+    'lib/shop_web/live/lead_detail_live.ex', 'lib/shop_web/live/leads_live.ex', 'lib/shop_web/live/order_detail_live.ex', 'lib/shop_web/live/orders_live.ex',
+    'lib/shop_web/router.ex', 'mix.exs', 'test/shop/crm/account_test.exs', 'test/shop/crm/lead_test.exs', 'test/shop/sales/order_test.exs', 'test/shop/sales/scenarios_test.exs'
+];
+
+test('LiveViews are grouped by module, and the flat structure keeps the paths of a project generated earlier', async () => {
+    // The code interface and the test support are the same in both structures.
+    const added = ['lib/shop/crm.ex', 'test/support/data_case.ex', 'test/support/generator.ex'];
+    const written = async (options: Record<string, unknown>) => {
+        const result = await planFor(examples(), options);
+        const paths = [...new Set(result.steps.flatMap(({ step }) => step.kind === 'template' ? [step.file] : step.kind === 'command' ? step.creates ?? [] : []))].sort();
+        const write = (file: string, text?: string) => result.steps.reduce((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, text);
+        return { paths, write, router: write('lib/shop_web/router.ex', 'defmodule ShopWeb.Router do\n  scope "/", ShopWeb do\n    get "/", PageController, :home\n  end\nend\n') };
+    };
+    const flat = await written({ structure: 'flat' });
+    expect(flat.paths).toEqual([...EARLIER, ...added].sort());
+    expect(flat.write('lib/shop_web/live/orders_live.ex')).toContain('defmodule ShopWeb.OrdersLive do\n');
+    expect(flat.router).toContain('    live "/orders", OrdersLive\n');
+
+    const grouped = await written({});
+    expect(grouped.paths).toEqual([...EARLIER.map(path => path.replace(/live\/(lead|order)/, (_, name) => `live/${name === 'lead' ? 'crm' : 'sales'}/${name}`)), ...added].sort());
+    expect(grouped.write('lib/shop_web/live/sales/orders_live.ex')).toContain('defmodule ShopWeb.Sales.OrdersLive do\n');
+    expect(grouped.router).toContain('    live "/orders", Sales.OrdersLive\n');
+    // The notes for coding agents name the folder of the structure.
+    expect(flat.write('AGENTS.md')).toContain('- `lib/<app>_web/live/<page>_live.ex`: one LiveView per page');
+    expect(grouped.write('AGENTS.md')).toContain('- `lib/<app>_web/live/<module>/<page>_live.ex`: one LiveView per page');
+    // Only the module name differs between the two.
+    expect(grouped.write('lib/shop_web/live/sales/orders_live.ex')).toBe(flat.write('lib/shop_web/live/orders_live.ex')!.replace('ShopWeb.OrdersLive', 'ShopWeb.Sales.OrdersLive'));
+
+    // A page of a nested module lies as deep as its module.
+    const nested = await planFor({ 'shop.appling': 'module shop { module admin { page Help route "/help" { } } }' });
+    expect(nested.steps.flatMap(({ step }) => step.kind === 'template' && step.file.includes('/live/') ? [step.file, step.write(undefined).split('\n')[0]] : []))
+        .toEqual(['lib/shop_web/live/shop/admin/help_live.ex', 'defmodule ShopWeb.Shop.Admin.HelpLive do']);
+});
+
+test('pages, and callers of every kind, call the functions of the domain, which its resources section defines', async () => {
+    const result = await planFor({
+        'shop.appling': `module shop {
+            export Item, Invoice
+            enum Status { open done }
+            entity Item {
+                code: String
+                status: Status state default open
+            }
+            entity Invoice { number: String }
+            action Close on Item { }
+            action Drop on Item { effect { delete self } }
+            action Archive on Item { }
+            action CreateInvoice on Item { }
+            event Expired { item: Item }
+            machine Flow on Item.status {
+                transition open -> done via Close
+                transition open -> done on Expired
+            }
+            query Open from Item { input { code: String? } paginate 20 }
+            projection ItemView from Item { code }
+            page Items route "/items" { list Open as ItemView actions Close, Drop }
+            page ItemDetail route "/items/{id}" { detail ItemView form Close }
+        }`,
+        'stock.appling': `module stock {
+            action Archive on shop.Invoice { }
+        }`
+    });
+    const write = (file: string, text?: string) => result.steps.reduce((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, text);
+    // An action of an entity lands on the entity's domain, wherever it is declared; a name two resources of a domain
+    // take, or the function of another resource's default action, gets the resource's name.
+    expect(write('lib/shop/shop.ex', domain('Shop', ['Item', 'Invoice']))).toContain([
+        '  resources do',
+        '    resource Shop.Shop.Item do',
+        '      define :close',
+        '      define :drop',
+        '      define :archive_item, action: :archive',
+        '      define :create_invoice_item, action: :create_invoice',
+        '      define :expired',
+        '      define :open',
+        '      define :get_item_by_id, action: :read, get_by: [:id]',
+        '    end',
+        '    resource Shop.Shop.Invoice do',
+        '      define :archive_invoice, action: :archive',
+        '    end',
+        '  end', ''
+    ].join('\n'));
+    const items = write('lib/shop_web/live/shop/items_live.ex')!;
+    expect(items).toContain('|> assign(:list_1, Shop.Shop.open!(Map.take(socket.assigns.params, ["code"]), page: [limit: 20]).results)');
+    expect(items).toContain('    case Shop.Shop.close(Shop.Shop.get_item_by_id!(id)) do\n      {:ok, _} ->');
+    // A destroy action answers without the record.
+    expect(items).toContain('    case Shop.Shop.drop(Shop.Shop.get_item_by_id!(id)) do\n      :ok ->');
+    const detail = write('lib/shop_web/live/shop/item_detail_live.ex')!;
+    expect(detail).toContain('|> assign(:record_1, Shop.Shop.get_item_by_id!(socket.assigns.id))');
+    expect(detail).toContain('|> assign(:form_2, AshPhoenix.Form.for_update(Shop.Shop.get_item_by_id!(socket.assigns.id), :close) |> to_form())');
+    for (const live of [items, detail]) expect(live).not.toMatch(/Ash\.(get|read|update|destroy)/);
+});
+
+test('every resource gets a generator of test data, which the DataCase imports into the tests', async () => {
+    const result = await planFor({
+        'shop.appling': `module shop {
+            enum Status { open done }
+            value Address { street: String zip: String? }
+            entity Customer { name: String unique }
+            tenant Org on Customer
+            entity Item {
+                code: String unique
+                number: Int unique
+                customer: Customer
+                status: Status default open
+                kind: Status
+                price: Money
+                note: Text?
+                tags: String[]
+                address: Address
+                picture: File
+                total: Money = price * 2
+            }
+            entity Quote { title: String }
+            actor human Staff { level: Int }
+            actor system Robot
+        }`,
+        'crm.appling': 'module crm { entity Customer { name: String } }'
+    });
+    const write = (file: string, text?: string) => result.steps.reduce((current, { step }) => step.kind === 'template' && step.file === file ? step.write(current) : current, text);
+    const generator = write('test/support/generator.ex')!;
+    expect(generator).toContain('defmodule Shop.Generator do\n  @moduledoc "Test data: `generate(order(status: :placed))` seeds a row with sample values, changed by the given ones."\n\n  use Ash.Generator\n');
+    // A sample for every required attribute Ash does not set: unique ones differ on every row, also beside other tests;
+    // a relationship and a file are left to the test, and a partitioned row takes its tenant from its relationship.
+    expect(generator).toContain([
+        '  def item(opts \\\\ []) do',
+        '    seed_generator(',
+        '      %Shop.Shop.Item{',
+        '        code: StreamData.repeatedly(fn -> "code-#{System.unique_integer([:positive])}" end),',
+        '        number: StreamData.repeatedly(fn -> System.unique_integer([:positive]) end),',
+        '        kind: :open,',
+        '        price: Decimal.new("1"),',
+        '        tags: [],',
+        '        address: %{street: "street-1"}',
+        '      },',
+        '      overrides: opts,',
+        '      tenant: opts[:customer_id]',
+        '    )',
+        '  end'
+    ].join('\n'));
+    // Resources of the same name carry their module, and a name Elixir or the test's imports take gets a suffix.
+    expect(generator).toContain('  def shop_customer(opts \\\\ []) do\n');
+    expect(generator).toContain('  def crm_customer(opts \\\\ []) do\n    seed_generator(\n      %Shop.Crm.Customer{\n        name: "name-1"\n      },\n      overrides: opts\n    )\n  end\n');
+    expect(generator).toContain('  def quote_row(opts \\\\ []) do\n');
+    // A human actor without `is` is a resource too, a system actor a struct.
+    expect(generator).toContain('  def staff(opts \\\\ []) do\n    seed_generator(\n      %Shop.Shop.Staff{\n        level: 1\n      },\n');
+    expect(generator).not.toContain('robot');
+    // The generator names the resources' structs, so it is written once they all exist.
+    expect(result.steps.filter(({ step }) => step.kind === 'template' && step.file.startsWith('test/support/')).every(({ step }) => step.kind === 'template' && step.phase === 2)).toBe(true);
+    expect(write('test/support/data_case.ex', DATA_CASE)).toContain('      import Shop.DataCase\n      import Shop.Generator\n    end\n');
+    // A model without resources has nothing to generate, so its DataCase stays as it is.
+    const empty = await planFor({ 'shop.appling': 'module shop { enum Status { open done } }' });
+    expect(empty.steps.some(({ step }) => step.kind === 'template' && step.file.startsWith('test/support/'))).toBe(false);
 });

@@ -1,0 +1,10 @@
+{# The generators of test data, with the generator of the first resource. Every test module gets them through the DataCase. In test/support/generator.ex. -#}
+defmodule {{ module }} do
+{% block moduledoc %}
+  @moduledoc "Test data: `generate(order(status: :placed))` seeds a row with sample values, changed by the given ones."
+{% endblock %}
+
+  use Ash.Generator
+
+{% include "tests/generator-function.ex.njk" %}
+end

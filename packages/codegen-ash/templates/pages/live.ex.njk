@@ -1,6 +1,7 @@
 {# A page: a LiveView. Lists read through the query's read action into a `.table`, details load the record of the route's
    `:id` into a `.list`, forms are AshPhoenix forms for the action. Row actions and forms run the action and report the
-   outcome as a flash. In lib/<app>_web/live/<page>_live.ex. -#}
+   outcome as a flash. Reads and actions are calls of the domain's functions. In lib/<app>_web/live/<module>/<page>_live.ex,
+   in the flat structure lib/<app>_web/live/<page>_live.ex. -#}
 {% macro buttons(actions, record) %}{% for a in actions %}<.button phx-click="{{ a.event }}" phx-value-id={{ "{" + record + ".id}" }}>{{ a.label }}</.button>{{ " " if not loop.last }}{% endfor %}{% endmacro %}
 defmodule {{ web }}.{{ name }} do
 {% block moduledoc %}
@@ -32,8 +33,8 @@ defmodule {{ web }}.{{ name }} do
   @impl true
 {% if e.kind == "run" %}
   def handle_event("{{ e.event }}", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!({{ e.resource }}, id), %{}, action: :{{ e.action }}) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, {{ (e.label + " done.") | dump }}) |> load()}
+    case {{ e.call }} do
+      {{ e.ok }} -> {:noreply, socket |> put_flash(:info, {{ (e.label + " done.") | dump }}) |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, {{ (e.label + " failed: ") | dump }} <> Exception.message(error))}
     end
   end

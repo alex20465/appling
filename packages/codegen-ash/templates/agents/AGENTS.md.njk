@@ -4,7 +4,7 @@
 
 Ash 3 resources and, when the model has pages, a Phoenix application with LiveView:
 
-- `lib/<app>_web/live/<page>_live.ex`: one LiveView per page with its list, detail and form components. Row actions and forms run the Ash action and report the outcome as a flash.
+- `lib/<app>_web/live/{% if not flat %}<module>/{% endif %}<page>_live.ex`: one LiveView per page with its list, detail and form components. Row actions and forms run the Ash action and report the outcome as a flash. Reads and actions call the functions of the resource's domain (the `define` lines in `lib/<app>/<module>.ex`), never `Ash.get!`, `Ash.read!` or `Ash.update` themselves.
 - `lib/<app>_web/components/<layout>_layout.ex`: a layout of the model as a function component. Its style holds the shell from the model first, then the look. Restyle the look, never the shell.
 - `lib/<app>_web/components/core_components.ex`: the Phoenix components every page uses (`.table`, `.list`, `.input`, `.button`, `.flash`). Change a kind of content there, once for all pages.
 - `assets/css/app.css`: the Tailwind and daisyUI that Phoenix ships, and the place for the design tokens as a daisyUI theme.

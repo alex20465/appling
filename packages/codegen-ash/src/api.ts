@@ -1,7 +1,7 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { GraphNode } from '@appling/model';
 import { descriptionOf, lastOf } from './elixir.js';
-import { app, children, fileOf, moduleName, pascal, patch, sectionLines, snake, task, typeModule } from './naming.js';
+import { app, children, domainFile, fileOf, moduleName, pascal, patch, sectionLines, snake, task, typeModule } from './naming.js';
 import { hasPages } from './pages.js';
 import { addExtension, addToSection } from './resource.js';
 import { vendorTasks } from './vendors.js';
@@ -44,7 +44,7 @@ export function interfaceSteps(api: GraphNode, context: MapContext): Step[] | un
         ];
     const resourceSteps: Step[] = [...routes].flatMap(([resource, list]) => [
         patch(fileOf(resource, context), existing => existing.includes('\n  json_api do\n') ? existing : addToSection(addExtension(existing, 'AshJsonApi.Resource'), 'json_api', [`type ${JSON.stringify(snake(lastOf(resource.qn)))}`])),
-        patch(domainFile(api, context), existing => addToSection(addExtension(existing, 'AshJsonApi.Domain'), 'json_api', sectionLines(context, 'api/routes.ex.njk', { resource: typeModule(resource, context), routes: list, description: descriptionOf(api) }), 'routes'))
+        patch(domainFile(api.module, context), existing => addToSection(addExtension(existing, 'AshJsonApi.Domain'), 'json_api', sectionLines(context, 'api/routes.ex.njk', { resource: typeModule(resource, context), routes: list, description: descriptionOf(api) }), 'routes'))
     ]);
     return [
         ...resourceSteps,
@@ -76,8 +76,4 @@ function endpointRoute(endpoint: GraphNode, context: MapContext): Route | undefi
         return { resource: context.node(target.data.entity as string)!, verb: 'patch', action: snake(lastOf(target.qn)), path, fields: [], note };
     }
     return undefined;
-}
-
-function domainFile(api: GraphNode, context: MapContext): string {
-    return ['lib', app(context), ...api.module.split('.').slice(0, -1).map(snake), `${snake(lastOf(api.module))}.ex`].join('/');
 }

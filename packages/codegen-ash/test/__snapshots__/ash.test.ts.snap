@@ -72,7 +72,7 @@ Screen sizes: narrow up to 640px, medium up to 1024px, wide above. A layout chan
 
 Ash 3 resources and, when the model has pages, a Phoenix application with LiveView:
 
-- \`lib/<app>_web/live/<page>_live.ex\`: one LiveView per page with its list, detail and form components. Row actions and forms run the Ash action and report the outcome as a flash.
+- \`lib/<app>_web/live/<module>/<page>_live.ex\`: one LiveView per page with its list, detail and form components. Row actions and forms run the Ash action and report the outcome as a flash. Reads and actions call the functions of the resource's domain (the \`define\` lines in \`lib/<app>/<module>.ex\`), never \`Ash.get!\`, \`Ash.read!\` or \`Ash.update\` themselves.
 - \`lib/<app>_web/components/<layout>_layout.ex\`: a layout of the model as a function component. Its style holds the shell from the model first, then the look. Restyle the look, never the shell.
 - \`lib/<app>_web/components/core_components.ex\`: the Phoenix components every page uses (\`.table\`, \`.list\`, \`.input\`, \`.button\`, \`.flash\`). Change a kind of content there, once for all pages.
 - \`assets/css/app.css\`: the Tailwind and daisyUI that Phoenix ships, and the place for the design tokens as a daisyUI theme.
@@ -92,6 +92,23 @@ config :shop, Oban,
     children = [
       Shop.Repo
     ]
+  end
+end
+",
+  "lib/shop/crm.ex": "defmodule Shop.Crm do
+  use Ash.Domain,
+    otp_app: :shop
+
+  resources do
+    resource Shop.Crm.Account
+    resource Shop.Crm.Lead do
+      define :contact
+      define :win
+      define :lose
+      define :open_leads
+      define :get_lead_by_id, action: :read, get_by: [:id]
+    end
+    resource Shop.Crm.Employee
   end
 end
 ",
@@ -222,7 +239,16 @@ end
     extensions: [AshJsonApi.Domain]
 
   resources do
-    resource Shop.Sales.Order
+    resource Shop.Sales.Order do
+      define :place_order
+      define :cancel
+      define :payment_received
+      define :open_orders
+      define :orders_of
+      define :get_order_by_id, action: :read, get_by: [:id]
+    end
+    resource Shop.Sales.Line
+    resource Shop.Sales.Shopper
   end
 
   json_api do
@@ -587,7 +613,7 @@ end
   end
 end
 ",
-  "lib/shop_web/live/lead_detail_live.ex": "defmodule ShopWeb.LeadDetailLive do
+  "lib/shop_web/live/crm/lead_detail_live.ex": "defmodule ShopWeb.Crm.LeadDetailLive do
   use ShopWeb, :live_view
 
   @impl true
@@ -597,12 +623,12 @@ end
 
   defp load(socket) do
     socket
-    |> assign(:record_1, Ash.get!(Shop.Crm.Lead, socket.assigns.id))
+    |> assign(:record_1, Shop.Crm.get_lead_by_id!(socket.assigns.id))
   end
 
   @impl true
   def handle_event("run_win", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!(Shop.Crm.Lead, id), %{}, action: :win) do
+    case Shop.Crm.win(Shop.Crm.get_lead_by_id!(id)) do
       {:ok, _} -> {:noreply, socket |> put_flash(:info, "Win done.") |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, "Win failed: " <> Exception.message(error))}
     end
@@ -610,7 +636,7 @@ end
 
   @impl true
   def handle_event("run_lose", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!(Shop.Crm.Lead, id), %{}, action: :lose) do
+    case Shop.Crm.lose(Shop.Crm.get_lead_by_id!(id)) do
       {:ok, _} -> {:noreply, socket |> put_flash(:info, "Lose done.") |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, "Lose failed: " <> Exception.message(error))}
     end
@@ -631,7 +657,7 @@ end
   end
 end
 ",
-  "lib/shop_web/live/leads_live.ex": "defmodule ShopWeb.LeadsLive do
+  "lib/shop_web/live/crm/leads_live.ex": "defmodule ShopWeb.Crm.LeadsLive do
   use ShopWeb, :live_view
 
   @impl true
@@ -641,12 +667,12 @@ end
 
   defp load(socket) do
     socket
-    |> assign(:list_1, Ash.read!(Shop.Crm.Lead, action: :open_leads))
+    |> assign(:list_1, Shop.Crm.open_leads!())
   end
 
   @impl true
   def handle_event("run_contact", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!(Shop.Crm.Lead, id), %{}, action: :contact) do
+    case Shop.Crm.contact(Shop.Crm.get_lead_by_id!(id)) do
       {:ok, _} -> {:noreply, socket |> put_flash(:info, "Contact done.") |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, "Contact failed: " <> Exception.message(error))}
     end
@@ -654,7 +680,7 @@ end
 
   @impl true
   def handle_event("run_lose", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!(Shop.Crm.Lead, id), %{}, action: :lose) do
+    case Shop.Crm.lose(Shop.Crm.get_lead_by_id!(id)) do
       {:ok, _} -> {:noreply, socket |> put_flash(:info, "Lose done.") |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, "Lose failed: " <> Exception.message(error))}
     end
@@ -675,7 +701,7 @@ end
   end
 end
 ",
-  "lib/shop_web/live/order_detail_live.ex": "defmodule ShopWeb.OrderDetailLive do
+  "lib/shop_web/live/sales/order_detail_live.ex": "defmodule ShopWeb.Sales.OrderDetailLive do
   use ShopWeb, :live_view
 
   @impl true
@@ -685,13 +711,13 @@ end
 
   defp load(socket) do
     socket
-    |> assign(:record_1, Ash.get!(Shop.Sales.Order, socket.assigns.id, load: [:customer_name]))
-    |> assign(:form_2, AshPhoenix.Form.for_update(Ash.get!(Shop.Sales.Order, socket.assigns.id), :cancel) |> to_form())
+    |> assign(:record_1, Shop.Sales.get_order_by_id!(socket.assigns.id, load: [:customer_name]))
+    |> assign(:form_2, AshPhoenix.Form.for_update(Shop.Sales.get_order_by_id!(socket.assigns.id), :cancel) |> to_form())
   end
 
   @impl true
   def handle_event("run_place_order", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!(Shop.Sales.Order, id), %{}, action: :place_order) do
+    case Shop.Sales.place_order(Shop.Sales.get_order_by_id!(id)) do
       {:ok, _} -> {:noreply, socket |> put_flash(:info, "PlaceOrder done.") |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, "PlaceOrder failed: " <> Exception.message(error))}
     end
@@ -699,7 +725,7 @@ end
 
   @impl true
   def handle_event("run_cancel", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!(Shop.Sales.Order, id), %{}, action: :cancel) do
+    case Shop.Sales.cancel(Shop.Sales.get_order_by_id!(id)) do
       {:ok, _} -> {:noreply, socket |> put_flash(:info, "Cancel done.") |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, "Cancel failed: " <> Exception.message(error))}
     end
@@ -737,7 +763,7 @@ end
   end
 end
 ",
-  "lib/shop_web/live/orders_live.ex": "defmodule ShopWeb.OrdersLive do
+  "lib/shop_web/live/sales/orders_live.ex": "defmodule ShopWeb.Sales.OrdersLive do
   @moduledoc "Marks orders placed more than two days ago as late"
 
   use ShopWeb, :live_view
@@ -749,12 +775,12 @@ end
 
   defp load(socket) do
     socket
-    |> assign(:list_1, Ash.read!(Shop.Sales.Order, action: :open_orders, page: [limit: 50]).results)
+    |> assign(:list_1, Shop.Sales.open_orders!(page: [limit: 50]).results)
   end
 
   @impl true
   def handle_event("run_cancel", %{"id" => id}, socket) do
-    case Ash.update(Ash.get!(Shop.Sales.Order, id), %{}, action: :cancel) do
+    case Shop.Sales.cancel(Shop.Sales.get_order_by_id!(id)) do
       {:ok, _} -> {:noreply, socket |> put_flash(:info, "Cancel done.") |> load()}
       {:error, error} -> {:noreply, put_flash(socket, :error, "Cancel failed: " <> Exception.message(error))}
     end
@@ -783,18 +809,18 @@ end
 
     get "/", PageController, :home
 
-    live "/orders/:id", OrderDetailLive
+    live "/orders/:id", Sales.OrderDetailLive
 
-    live "/orders", OrdersLive
+    live "/orders", Sales.OrdersLive
 
-    live "/leads/:id", LeadDetailLive
+    live "/leads/:id", Crm.LeadDetailLive
 
-    live "/leads", LeadsLive
+    live "/leads", Crm.LeadsLive
   end
 end
 ",
   "test/shop/crm/account_test.exs": "defmodule Shop.Crm.AccountTest do
-  use ExUnit.Case, async: true
+  use Shop.DataCase, async: true
 
   @tag skip: "registry task: crm.Account.policy[read]"
   test "policy[read] allows permitted actors"
@@ -804,7 +830,7 @@ end
 end
 ",
   "test/shop/crm/lead_test.exs": "defmodule Shop.Crm.LeadTest do
-  use ExUnit.Case, async: true
+  use Shop.DataCase, async: true
 
   @tag skip: "registry task: crm.Lead.policy[read,create,update]"
   test "policy[read,create,update] allows permitted actors"
@@ -813,47 +839,47 @@ end
   test "policy[read,create,update] denies other actors"
 
   test "transition prospect -> contacted moves from allowed states" do
-    record = struct!(Shop.Crm.Lead, %{name: "name-1", status: :prospect})
-    changeset = Ash.Changeset.for_update(record, :contact, %{}, authorize?: false)
+    record = generate(lead(status: :prospect))
+    changeset = Shop.Crm.changeset_to_contact(record, authorize?: false)
     assert changeset.valid?
   end
 
   test "transition prospect -> contacted refuses other states" do
-    record = struct!(Shop.Crm.Lead, %{name: "name-1", status: :contacted})
-    changeset = Ash.Changeset.for_update(record, :contact, %{}, authorize?: false)
+    record = generate(lead(status: :contacted))
+    changeset = Shop.Crm.changeset_to_contact(record, authorize?: false)
     refute changeset.valid?
     assert Enum.any?(changeset.errors, &match?(%AshStateMachine.Errors.NoMatchingTransition{}, &1))
   end
 
   test "transition contacted -> won moves from allowed states" do
-    record = struct!(Shop.Crm.Lead, %{name: "name-1", status: :contacted})
-    changeset = Ash.Changeset.for_update(record, :win, %{}, authorize?: false)
+    record = generate(lead(status: :contacted))
+    changeset = Shop.Crm.changeset_to_win(record, authorize?: false)
     assert changeset.valid?
   end
 
   test "transition contacted -> won refuses other states" do
-    record = struct!(Shop.Crm.Lead, %{name: "name-1", status: :prospect})
-    changeset = Ash.Changeset.for_update(record, :win, %{}, authorize?: false)
+    record = generate(lead(status: :prospect))
+    changeset = Shop.Crm.changeset_to_win(record, authorize?: false)
     refute changeset.valid?
     assert Enum.any?(changeset.errors, &match?(%AshStateMachine.Errors.NoMatchingTransition{}, &1))
   end
 
   test "transition prospect, contacted -> lost moves from allowed states" do
-    record = struct!(Shop.Crm.Lead, %{name: "name-1", status: :prospect})
-    changeset = Ash.Changeset.for_update(record, :lose, %{}, authorize?: false)
+    record = generate(lead(status: :prospect))
+    changeset = Shop.Crm.changeset_to_lose(record, authorize?: false)
     assert changeset.valid?
   end
 
   test "transition prospect, contacted -> lost refuses other states" do
-    record = struct!(Shop.Crm.Lead, %{name: "name-1", status: :won})
-    changeset = Ash.Changeset.for_update(record, :lose, %{}, authorize?: false)
+    record = generate(lead(status: :won))
+    changeset = Shop.Crm.changeset_to_lose(record, authorize?: false)
     refute changeset.valid?
     assert Enum.any?(changeset.errors, &match?(%AshStateMachine.Errors.NoMatchingTransition{}, &1))
   end
 end
 ",
   "test/shop/sales/order_test.exs": "defmodule Shop.Sales.OrderTest do
-  use ExUnit.Case, async: true
+  use Shop.DataCase, async: true
 
   @tag skip: "registry task: sales.Order.invariant[\\"total never negative\\"]"
   test "invariant total never negative holds for valid records"
@@ -893,20 +919,14 @@ end
 end
 ",
   "test/shop/sales/scenarios_test.exs": "defmodule Shop.Sales.ScenariosTest do
-  use ExUnit.Case, async: false
-
-  setup do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Shop.Repo, shared: true)
-    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
-    :ok
-  end
+  use Shop.DataCase
 
   # A clerk cancels a draft order
   test "scenario ClerkCancelsDraft" do
-    acme = Ash.Seed.seed!(Shop.Crm.Account, %{name: "Acme", email: "email-1"})
-    order = Ash.Seed.seed!(Shop.Sales.Order, %{reference: "A-1", customer_id: acme.id, lines: [], created_at: DateTime.utc_now()}, tenant: acme.id)
-    actor = Ash.Seed.seed!(Shop.Crm.Employee, %{roles: [:clerk]})
-    assert {:ok, _} = Ash.update(order, %{reason: "changed mind"}, action: :cancel, actor: actor, tenant: acme.id)
+    acme = generate(account(name: "Acme"))
+    order = generate(order(reference: "A-1", customer_id: acme.id))
+    actor = generate(employee(roles: [:clerk]))
+    Shop.Sales.cancel!(order, %{reason: "changed mind"}, actor: actor, tenant: acme.id)
     order = Ash.reload!(order, authorize?: false)
     assert order.status == :cancelled
   end
@@ -915,11 +935,75 @@ end
   test "scenario EmptyOrderIsRefused"
 
   test "scenario OnlyOwnOrders" do
-    acme = Ash.Seed.seed!(Shop.Crm.Account, %{name: "Acme", email: "email-1"})
-    globex = Ash.Seed.seed!(Shop.Crm.Account, %{name: "Globex", email: "email-2"})
-    order = Ash.Seed.seed!(Shop.Sales.Order, %{reference: "A-3", customer_id: acme.id, lines: [], created_at: DateTime.utc_now()}, tenant: acme.id)
-    actor = Ash.Seed.seed!(Shop.Sales.Shopper, %{account_id: globex.id, roles: [:customer]})
-    assert {:error, %Ash.Error.Forbidden{}} = Ash.update(order, %{}, action: :place_order, actor: actor, tenant: acme.id)
+    acme = generate(account(name: "Acme"))
+    globex = generate(account(name: "Globex"))
+    order = generate(order(reference: "A-3", customer_id: acme.id))
+    actor = generate(shopper(account_id: globex.id, roles: [:customer]))
+    refute Shop.Sales.can_place_order?(actor, order, tenant: acme.id)
+  end
+end
+",
+  "test/support/data_case.ex": "defmodule Shop.DataCase do
+  use ExUnit.CaseTemplate
+
+  using do
+    quote do
+      import Ecto.Query
+      import Shop.DataCase
+      import Shop.Generator
+    end
+  end
+end
+",
+  "test/support/generator.ex": "defmodule Shop.Generator do
+  @moduledoc "Test data: \`generate(order(status: :placed))\` seeds a row with sample values, changed by the given ones."
+
+  use Ash.Generator
+
+  def account(opts \\\\ []) do
+    seed_generator(
+      %Shop.Crm.Account{
+        name: StreamData.repeatedly(fn -> "name-#{System.unique_integer([:positive])}" end),
+        email: "email-1"
+      },
+      overrides: opts
+    )
+  end
+
+  def lead(opts \\\\ []) do
+    seed_generator(
+      %Shop.Crm.Lead{
+        name: "name-1"
+      },
+      overrides: opts,
+      tenant: opts[:account_id]
+    )
+  end
+
+  def order(opts \\\\ []) do
+    seed_generator(
+      %Shop.Sales.Order{
+        reference: StreamData.repeatedly(fn -> "reference-#{System.unique_integer([:positive])}" end),
+        lines: [],
+        created_at: DateTime.utc_now()
+      },
+      overrides: opts,
+      tenant: opts[:customer_id]
+    )
+  end
+
+  def employee(opts \\\\ []) do
+    seed_generator(
+      %Shop.Crm.Employee{},
+      overrides: opts
+    )
+  end
+
+  def shopper(opts \\\\ []) do
+    seed_generator(
+      %Shop.Sales.Shopper{},
+      overrides: opts
+    )
   end
 end
 ",
@@ -956,51 +1040,70 @@ exports[`examples plan domains, enums, embedded resources, resources and relatio
   "crm.Lead.account: mix ash.gen.resource Shop.Crm.Lead --relationship belongs_to:account:Shop.Crm.Account --yes",
   "sales.Order.customer: mix ash.gen.resource Shop.Sales.Order --relationship belongs_to:customer:Shop.Crm.Account:required --yes",
   "sales.Shopper.account: mix ash.gen.resource Shop.Sales.Shopper --relationship belongs_to:account:Shop.Crm.Account:required --yes",
+  "(project): test/support/data_case.ex",
   "crm.Account: lib/shop/crm/account.ex",
+  "crm.Account: test/support/generator.ex",
   "crm.Account.policy[read]: lib/shop/crm/account.ex",
   "crm.Lead: lib/shop/crm/lead.ex",
+  "crm.Lead: test/support/generator.ex",
   "crm.Lead.policy[read,create,update]: lib/shop/crm/lead.ex",
   "sales.Order: lib/shop/sales/order.ex",
+  "sales.Order: test/support/generator.ex",
   "sales.Order.policy[read]: lib/shop/sales/order.ex",
   "sales.Order.policy[create,delete]: lib/shop/sales/order.ex",
   "sales.Order.policy[update]: lib/shop/sales/order.ex",
   "crm.Clerk: lib/shop/crm/checks/clerk.ex",
   "crm.Employee: lib/shop/crm/employee.ex",
+  "crm.Employee: test/support/generator.ex",
   "crm.Company: lib/shop/crm/lead.ex",
   "crm.Company: lib/shop/sales/order.ex",
   "crm.Company: lib/shop/sales/shopper.ex",
   "sales.Customer: lib/shop/sales/checks/customer.ex",
   "sales.Shopper: lib/shop/sales/shopper.ex",
+  "sales.Shopper: test/support/generator.ex",
   "sales.Shell: lib/shop_web/components/shell_layout.ex",
   "sales.OrderPanel: lib/shop_web/components/order_panel_layout.ex",
   "crm.Contact: lib/shop/crm/lead.ex",
+  "crm.Contact: lib/shop/crm.ex",
   "crm.Contact.policy[]: lib/shop/crm/lead.ex",
   "crm.Win: lib/shop/crm/lead.ex",
+  "crm.Win: lib/shop/crm.ex",
   "crm.Win.policy[]: lib/shop/crm/lead.ex",
   "crm.Lose: lib/shop/crm/lead.ex",
+  "crm.Lose: lib/shop/crm.ex",
   "crm.Lose.policy[]: lib/shop/crm/lead.ex",
   "crm.LeadFlow: lib/shop/crm/lead.ex",
   "sales.PlaceOrder: lib/shop/sales/order.ex",
+  "sales.PlaceOrder: lib/shop/sales.ex",
   "sales.PlaceOrder.policy[]: lib/shop/sales/order.ex",
   "sales.Cancel: lib/shop/sales/order.ex",
+  "sales.Cancel: lib/shop/sales.ex",
   "sales.Cancel.policy[]: lib/shop/sales/order.ex",
   "sales.OrderFlow: lib/shop/sales/order.ex",
+  "sales.OrderFlow: lib/shop/sales.ex",
   "sales.ExpireDrafts: lib/shop/sales/order.ex",
   "sales.ExpireDrafts: config/config.exs",
   "crm.OpenLeads: lib/shop/crm/lead.ex",
+  "crm.OpenLeads: lib/shop/crm.ex",
   "sales.OpenOrders: lib/shop/sales/order.ex",
+  "sales.OpenOrders: lib/shop/sales.ex",
   "sales.OrdersOf: lib/shop/sales/order.ex",
+  "sales.OrdersOf: lib/shop/sales.ex",
   "sales.OrderSummary.customer_name: lib/shop/sales/order.ex",
   "sales.PublicApi: lib/shop/sales/order.ex",
   "sales.PublicApi: lib/shop/sales.ex",
   "sales.PublicApi: lib/shop_web/ash_json_api_router.ex",
-  "crm.Leads: lib/shop_web/live/leads_live.ex",
+  "crm.Leads: lib/shop_web/live/crm/leads_live.ex",
+  "crm.Leads: lib/shop/crm.ex",
   "crm.Leads: lib/shop_web/router.ex",
-  "crm.LeadDetail: lib/shop_web/live/lead_detail_live.ex",
+  "crm.LeadDetail: lib/shop_web/live/crm/lead_detail_live.ex",
+  "crm.LeadDetail: lib/shop/crm.ex",
   "crm.LeadDetail: lib/shop_web/router.ex",
-  "sales.Orders: lib/shop_web/live/orders_live.ex",
+  "sales.Orders: lib/shop_web/live/sales/orders_live.ex",
+  "sales.Orders: lib/shop/sales.ex",
   "sales.Orders: lib/shop_web/router.ex",
-  "sales.OrderDetail: lib/shop_web/live/order_detail_live.ex",
+  "sales.OrderDetail: lib/shop_web/live/sales/order_detail_live.ex",
+  "sales.OrderDetail: lib/shop/sales.ex",
   "sales.OrderDetail: lib/shop_web/router.ex",
   "(project): mix ash.codegen initial_resources",
   "(project): AGENTS.md",
@@ -1009,21 +1112,15 @@ exports[`examples plan domains, enums, embedded resources, resources and relatio
 
 exports[`scenarios become ExUnit tests that seed the given rows, run the action as the actor and assert the outcome 1`] = `
 "defmodule Shop.Shop.ScenariosTest do
-  use ExUnit.Case, async: false
-
-  setup do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Shop.Repo, shared: true)
-    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
-    :ok
-  end
+  use Shop.DataCase
 
   # A clerk closes an item
   test "scenario Closes" do
-    acme = Ash.Seed.seed!(Shop.Shop.Customer, %{name: "Acme"})
-    item = Ash.Seed.seed!(Shop.Shop.Item, %{code: "a", customer_id: acme.id, price: Decimal.new("2"), count: 1, address: %{street: "street-2"}}, tenant: acme.id)
-    Ash.Seed.seed!(Shop.Shop.Customer, %{name: "Other"})
-    actor = Ash.Seed.seed!(Shop.Shop.Staff, %{roles: [:clerk]})
-    assert {:ok, _} = Ash.update(item, %{reason: "done"}, action: :close, actor: actor, tenant: acme.id)
+    acme = generate(customer(name: "Acme"))
+    item = generate(item(code: "a", customer_id: acme.id, price: Decimal.new("2"), count: 1))
+    generate(customer(name: "Other"))
+    actor = generate(staff(roles: [:clerk]))
+    Shop.Shop.close!(item, %{reason: "done"}, actor: actor, tenant: acme.id)
     item = Ash.reload!(item, authorize?: false)
     assert item.status == :done
     assert Decimal.compare(item.price, Decimal.new("2")) in [:gt, :eq]
@@ -1032,24 +1129,24 @@ exports[`scenarios become ExUnit tests that seed the given rows, run the action 
   end
 
   test "scenario EmptyFails" do
-    acme = Ash.Seed.seed!(Shop.Shop.Customer, %{name: "Acme"})
-    item = Ash.Seed.seed!(Shop.Shop.Item, %{code: "b", customer_id: acme.id, price: Decimal.new("2"), count: 0, address: %{street: "street-2"}}, tenant: acme.id)
+    acme = generate(customer(name: "Acme"))
+    item = generate(item(code: "b", customer_id: acme.id, price: Decimal.new("2"), count: 0))
     actor = %Shop.Shop.Robot{roles: [:clerk]}
-    assert {:error, error} = Ash.update(item, %{}, action: :close, actor: actor, tenant: acme.id)
+    assert {:error, error} = Shop.Shop.close(item, actor: actor, tenant: acme.id)
     assert Exception.message(error) =~ "Empty"
   end
 
   test "scenario ClosedFails" do
-    acme = Ash.Seed.seed!(Shop.Shop.Customer, %{name: "Acme"})
-    item = Ash.Seed.seed!(Shop.Shop.Item, %{code: "c", customer_id: acme.id, status: :done, price: Decimal.new("2"), count: 1, address: %{street: "street-2"}}, tenant: acme.id)
-    assert {:error, _} = Ash.update(item, %{}, action: :close, authorize?: false, tenant: acme.id)
+    acme = generate(customer(name: "Acme"))
+    item = generate(item(code: "c", customer_id: acme.id, status: :done, price: Decimal.new("2"), count: 1))
+    assert {:error, _} = Shop.Shop.close(item, authorize?: false, tenant: acme.id)
   end
 
   test "scenario GuestRefused" do
-    acme = Ash.Seed.seed!(Shop.Shop.Customer, %{name: "Acme"})
-    item = Ash.Seed.seed!(Shop.Shop.Item, %{code: "d", customer_id: acme.id, price: Decimal.new("2"), count: 1, address: %{street: "street-2"}}, tenant: acme.id)
-    actor = Ash.Seed.seed!(Shop.Shop.Guest, %{roles: []})
-    assert {:error, %Ash.Error.Forbidden{}} = Ash.update(item, %{}, action: :close, actor: actor, tenant: acme.id)
+    acme = generate(customer(name: "Acme"))
+    item = generate(item(code: "d", customer_id: acme.id, price: Decimal.new("2"), count: 1))
+    actor = generate(guest(roles: []))
+    refute Shop.Shop.can_close?(actor, item, tenant: acme.id)
   end
 
   @tag skip: "registry task: shop.Batched"
