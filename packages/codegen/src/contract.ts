@@ -19,11 +19,11 @@ export interface CommandStep extends StepOrder {
     env?: Record<string, string>;
 }
 
-/** Writes or patches one file, relative to the output folder. `write` gets the current content when the file exists. */
+/** Writes or patches one file, relative to the output folder. `write` gets the current content when the file exists; returning `undefined` removes the file. */
 export interface TemplateStep extends StepOrder {
     kind: 'template';
     file: string;
-    write: (existing: string | undefined) => string;
+    write: (existing: string | undefined) => string | undefined;
 }
 
 /** Records work the generator cannot do, for the AI or a human. */
@@ -56,6 +56,14 @@ export interface MapContext {
     incoming(qn: string, kind?: string): GraphEdge[];
     /** Renders one of the extension's Nunjucks templates; a template at the same path in the project's override folder wins. */
     render: Render;
+}
+
+/**
+ * Whether the target keeps the file paths of the flat structure, one file per kind (`"structure": "flat"` in its
+ * options), so that sync still finds the files of a project generated before the structure per entity.
+ */
+export function flatStructure(context: MapContext): boolean {
+    return context.options.structure === 'flat';
 }
 
 /**

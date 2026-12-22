@@ -1,5 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Graph } from '@appling/model';
 import { markWritten } from './markers.js';
@@ -57,6 +57,10 @@ export function runSteps(steps: PlannedStep[], out: string, log: (line: string) 
             mkdirSync(dirname(file), { recursive: true });
             const before = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
             const after = step.write(before);
+            if (after === undefined) {
+                rmSync(file, { force: true });
+                continue;
+            }
             writeFileSync(file, after);
             const lines = written && mainRun(addedRuns(before, after));
             if (lines) written!.push({ node, file: step.file, lines });

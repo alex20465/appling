@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Graph, TypeData } from '@appling/model';
 import type { CodegenExtension } from './contract.js';
@@ -110,7 +110,7 @@ function projectFiles(out: string): ProjectFiles {
     const root = resolve(out);
     return {
         read: path => existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : undefined,
-        list: dir => existsSync(join(root, dir)) ? readdirSync(join(root, dir)).sort() : []
+        list: dir => statSync(join(root, dir), { throwIfNoEntry: false })?.isDirectory() ? readdirSync(join(root, dir)).sort() : []
     };
 }
 

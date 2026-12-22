@@ -44,7 +44,7 @@ export default extension;
 | Step | Does |
 |---|---|
 | `command` | Runs the framework's own command line tool, `cwd` relative to the output folder |
-| `template` | Writes or patches a file; `write` gets the current content |
+| `template` | Writes or patches a file; `write` gets the current content and returns the new one, or `undefined` to remove the file |
 | `task` | Records open work in the registry |
 
 An extension may also implement `migrate(change, context, files)`, which turns one Appling migration step (`rename`, `retype`, `remove`, with the element's qualified name before and now) into steps for an already generated project; `files` reads the project, for example to continue its migration history.
