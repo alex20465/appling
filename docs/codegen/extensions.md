@@ -91,7 +91,7 @@ interface CommandStep {
 interface TemplateStep {
   kind: 'template';
   file: string;
-  write: (existing: string | undefined) => string;
+  write: (existing: string | undefined) => string | undefined;
   phase?: number;
 }
 
@@ -141,7 +141,7 @@ interface MapContext {
 | Step | Behavior |
 |---|---|
 | `command` | Runs `run[0]` with the other items as arguments, without a shell: no pipes, no globs, no variables. `cwd` is relative to the output folder and is created when missing. `input` goes to standard input. `env` adds variables to the environment the command inherits. The run stops at the first command that exits with a non zero code. `creates` lists files or folders for the registry entry. |
-| `template` | Writes `file`, relative to the output folder, with what `write` returns. `write` gets the current content, or `undefined` when the file does not exist yet, so several steps can add to one file. Return the whole new content. |
+| `template` | Writes `file`, relative to the output folder, with what `write` returns. `write` gets the current content, or `undefined` when the file does not exist yet, so several steps can add to one file. Return the whole new content, or `undefined` to remove the file, as a migration does when an element's file moves with its new name. |
 | `task` | Never runs. Its `what` becomes an open task in the node's registry entry, with the node's properties and related elements as context. Write it as an instruction a person or an AI can act on. Set `leftToCode` when the model leaves the work to the code by design ([design concept, section 8](../concept.md#8-what-belongs-in-the-model)), such as an external system's client or a cron entry: the task stays open in the registry, but it does not lower the coverage. Leave it unset for a generator gap, something the model says that the extension does not produce yet. |
 
 Prefer the target framework's own command line generators and patch their output with templates; the result then looks like a project a developer of that framework would start.
@@ -177,7 +177,7 @@ Pages are SQL views in `views/`. Style them with ...
 {% endblock %}
 ```
 
-The template gets `name` (the project), `target` (your extension's name), `test` (your test command), `screens` (the widths of the narrow and medium sizes), `layouts` (each layout of the model with its regions, sizes and pages), `loose` (the pages without a layout) and `pages` (whether the model has pages).
+The template gets `name` (the project), `target` (your extension's name), `test` (your test command), `screens` (the widths of the narrow and medium sizes), `layouts` (each layout of the model with its regions, sizes and pages), `loose` (the pages without a layout), `pages` (whether the model has pages) and `flat` (whether the target option `structure` is `"flat"`).
 
 ### Phases
 
@@ -222,7 +222,7 @@ interface ProjectFiles {
 }
 ```
 
-`context` describes the model as it is now, so `context.node(change.current)` finds the element under its new name. `files` reads the generated project, for example to number a new migration after the existing ones. Return the migration and the code change as commands and templates, and the rest, such as updating code that uses the old name, as tasks. Identical commands of one run are run once, so several changes may each ask for the same final command.
+`context` describes the model as it is now, so `context.node(change.current)` finds the element under its new name. `files` reads the generated project, for example to number a new migration after the existing ones; `list` of a folder that does not exist is empty. Return the migration and the code change as commands and templates, and the rest, such as updating code that uses the old name, as tasks. Identical commands of one run are run once, so several changes may each ask for the same final command.
 
 ## Read the graph, never the AST
 
@@ -415,4 +415,4 @@ test('a renamed field becomes ALTER TABLE', async () => {
 });
 ```
 
-When a template patches a file that a command creates, as `manage.py startapp` creates `models.py`, seed the `Map` with a realistic copy of that file before you apply the steps. Run a real generation into a scratch folder only for an end to end check, since commands usually need the network.
+When a template patches a file that a command creates, as `django-admin startproject` creates `config/settings.py`, seed the `Map` with a realistic copy of that file before you apply the steps. Run a real generation into a scratch folder only for an end to end check, since commands usually need the network.

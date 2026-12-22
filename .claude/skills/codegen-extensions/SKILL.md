@@ -31,7 +31,7 @@ Command steps run through `spawnSync` with no shell (no pipes, no globs); stdin 
 |---|---|
 | 0 (default) | Django setup, apps, every Django template |
 | 1 | Ash `belongs_to`, migration snapshots |
-| 2 | every Ash `patch()`, `api_router.ex`, the role and actor checks (they pattern match resource structs, so every resource must exist before the next compile) |
+| 2 | every Ash `patch()`, the code interface of the domains, `test/support/generator.ex`, Rust `cargo fmt --all`, `api_router.ex`, the role and actor checks (they pattern match resource structs, so every resource must exist before the next compile) |
 | 3 | final migrations: Django `makemigrations`, Ash `ash.codegen initial_resources` |
 
 Task steps have no phase and never run; they only become registry entries. Source: `packages/codegen/src/plan.ts`, `packages/codegen-django/src/index.ts`, `packages/codegen-ash/src/index.ts`.

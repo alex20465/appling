@@ -239,6 +239,58 @@ appling generate --plan
   (project): command: uv init --bare --name shop
   (project): command: uv add django~=6.1.0
   (project): command: uv run django-admin startproject config .
+  crm: template: crm/__init__.py
+  crm: template: crm/apps.py
+  crm: template: crm/migrations/__init__.py
+  crm: template: config/settings.py
+  sales: template: sales/__init__.py
+  sales: template: sales/apps.py
+  sales: template: sales/migrations/__init__.py
+  sales: template: config/settings.py
+  crm.Account: template: crm/models/__init__.py
+  crm.Account: template: crm/models/account.py
+  sales.OrderStatus: template: sales/enums.py
+  sales.Order: template: sales/models/__init__.py
+  sales.Order: template: sales/models/order.py
+  sales.Order.invariant["total never negative"]: template: sales/models/order.py
+  sales.Order.invariant["total never negative"]: template: crm/tests/__init__.py
+  sales.Order.invariant["total never negative"]: template: crm/tests/factories.py
+  sales.Order.invariant["total never negative"]: template: sales/tests/__init__.py
+  sales.Order.invariant["total never negative"]: template: sales/tests/factories.py
+  sales.Order.invariant["total never negative"]: template: sales/tests/__init__.py
+  sales.Order.invariant["total never negative"]: template: sales/tests/test_order.py
+  (project): command: uv run python manage.py makemigrations
+  (project): template: AGENTS.md
+
+| kind | generated | partial | todo | tasks | left to code |
+|---|---|---|---|---|---|
+| Entity | 2 | 0 | 0 | 0 | 0 |
+| Enum | 1 | 0 | 0 | 0 | 0 |
+| EnumLiteral | 2 | 0 | 0 | 0 | 0 |
+| Field | 4 | 0 | 0 | 0 | 0 |
+| Invariant | 1 | 0 | 0 | 0 | 0 |
+| Module | 2 | 0 | 0 | 0 | 0 |
+| **total** | 12 (100%) | 0 | 0 | 0 | 0 |
+
+12 element(s): 12 generated, 0 partial, 0 todo`.
+
+Without targets in the configuration, `generate` prints how to add one and exits with 1. The extensions are described in [Code generation](../codegen/overview.md), the configuration in [Configuration](../reference/configuration.md).
+
+### Plan
+
+Prints the steps for every target without running anything, so no prerequisites are checked and no folder is touched. Each line names the element (or `(project)` for setup steps) and the step:
+
+For the model on [Semantic graph](../reference/graph.md#example) (the modules `crm` and `sales`) and the Django target above:
+
+```sh
+appling generate --plan
+```
+
+```
+@appling/codegen-django -> build/shop
+  (project): command: uv init --bare --name shop
+  (project): command: uv add django~=6.1.0
+  (project): command: uv run django-admin startproject config .
   crm: command: uv run python manage.py startapp crm
   crm: template: config/settings.py
   sales: command: uv run python manage.py startapp sales
@@ -324,7 +376,7 @@ appling generate --sync examples
 ```
 
 ```
-conflicts: internal/sales/types.go
+conflicts: internal/sales/order.go
 build/shop: synced, 1 file(s) with conflict markers (registry tasks)
 ```
 
@@ -367,16 +419,16 @@ Prints the [code references](references.md) of the workspace in the current fold
 
 ```
 $ appling refs sales.Order
-../shop/sales/models.py:5-9 sales.Order
-../shop/sales/models.py:9-9 sales.Order.status (stale)
+../shop/sales/models/order.py:8-12 sales.Order
+../shop/sales/models/order.py:12-12 sales.Order.status (stale)
 ```
 
 With `--check`, it prints every reference that is `stale` or `orphaned`, then the counts, and exits with 1 when there is one:
 
 ```
 $ appling refs --check
-../shop/sales/models.py:9-9 sales.Order.status: stale, the element changed since the code was written
-../shop/sales/models.py:13-14 sales.Archive: orphaned, no such element in the model
+../shop/sales/models/order.py:12-12 sales.Order.status: stale, the element changed since the code was written
+../shop/sales/models/archive.py:6-7 sales.Archive: orphaned, no such element in the model
 3 reference(s), 1 stale, 1 orphaned
 ```
 
