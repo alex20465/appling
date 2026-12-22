@@ -174,7 +174,7 @@ The UI stack: server rendered Tera views with htmx and daisyUI, without a Node b
 {% block content %}
 <h1>{{ title }}</h1>
 <section>
-  <form method="post" action="/_session/sign-in">
+  <form method="post" action="/sign-in">
     <label>Email <input type="email" name="email" autocomplete="username" required></label>
     <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
     <button>Sign in</button>
@@ -1044,7 +1044,7 @@ pub struct RunContactInput {
     pub next: Option<String>,
 }
 
-/// POST /_actions/crm/contact/{id}: runs crm.Contact.
+/// POST /crm/contact/{id}: runs crm.Contact.
 #[debug_handler]
 async fn run_contact(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunContactInput>) -> Result<Response> {
     let next = input.next.clone();
@@ -1059,7 +1059,7 @@ async fn run_contact(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): P
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/_actions/crm/contact/{id}", post(run_contact))
+        .add("/crm/contact/{id}", post(run_contact))
 }
 ",
   "src/controllers/crm_lead_detail_page.rs": "//! The page crm.LeadDetail at /leads/{id}.
@@ -1079,7 +1079,7 @@ pub struct LeadDetailInput {
 #[debug_handler]
 async fn lead_detail(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Path(id): Path<i64>, Query(input): Query<LeadDetailInput>) -> Result<Response> {
     let Ok(auth) = auth else {
-        return format::redirect("/_session/sign-in");
+        return format::redirect("/sign-in");
     };
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut components = Vec::new();
@@ -1089,7 +1089,7 @@ async fn lead_detail(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<T
             return Err(Error::CustomError(axum::http::StatusCode::FORBIDDEN, loco_rs::controller::ErrorDetail::new("forbidden", "the actor may not read this Lead")));
         }
         let shown = crate::models::crm::LeadRow::from(&record);
-        components.push(data!({ "kind": "detail", "fields": [["Name", cell(&shown.name)], ["Status", cell(&shown.status)]], "actions": [{ "label": "Win", "url": format!("/_actions/crm/win/{id}") }, { "label": "Lose", "url": format!("/_actions/crm/lose/{id}") }], "span": 0 }));
+        components.push(data!({ "kind": "detail", "fields": [["Name", cell(&shown.name)], ["Status", cell(&shown.status)]], "actions": [{ "label": "Win", "url": format!("/crm/win/{id}") }, { "label": "Lose", "url": format!("/crm/lose/{id}") }], "span": 0 }));
     }
     format::render().view(&v, "crm/lead_detail.html", data!({ "title": "Lead detail", "path": uri.path(), "notice": input.notice, "components": components }))
 }
@@ -1115,7 +1115,7 @@ pub struct LeadsInput {
 #[debug_handler]
 async fn leads(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Query(input): Query<LeadsInput>) -> Result<Response> {
     let Ok(auth) = auth else {
-        return format::redirect("/_session/sign-in");
+        return format::redirect("/sign-in");
     };
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut components = Vec::new();
@@ -1126,7 +1126,7 @@ async fn leads(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraVie
             let shown = crate::models::crm::LeadRow::from(record);
             rows.push(data!({ "id": record.id, "values": [cell(&shown.name), cell(&shown.status)] }));
         }
-        components.push(data!({ "kind": "list", "columns": ["Name", "Status"], "width": 3, "rows": rows, "actions": [{ "label": "Contact", "url": "/_actions/crm/contact/" }, { "label": "Lose", "url": "/_actions/crm/lose/" }], "page": 0, "more": false, "span": 0 }));
+        components.push(data!({ "kind": "list", "columns": ["Name", "Status"], "width": 3, "rows": rows, "actions": [{ "label": "Contact", "url": "/crm/contact/" }, { "label": "Lose", "url": "/crm/lose/" }], "page": 0, "more": false, "span": 0 }));
     }
     format::render().view(&v, "crm/leads.html", data!({ "title": "Leads", "path": uri.path(), "notice": input.notice, "components": components }))
 }
@@ -1145,7 +1145,7 @@ pub struct RunLoseInput {
     pub next: Option<String>,
 }
 
-/// POST /_actions/crm/lose/{id}: runs crm.Lose.
+/// POST /crm/lose/{id}: runs crm.Lose.
 #[debug_handler]
 async fn run_lose(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunLoseInput>) -> Result<Response> {
     let next = input.next.clone();
@@ -1160,7 +1160,7 @@ async fn run_lose(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/_actions/crm/lose/{id}", post(run_lose))
+        .add("/crm/lose/{id}", post(run_lose))
 }
 ",
   "src/controllers/crm_win_form.rs": "//! The form of crm.Win, which runs it and goes back to its page.
@@ -1173,7 +1173,7 @@ pub struct RunWinInput {
     pub next: Option<String>,
 }
 
-/// POST /_actions/crm/win/{id}: runs crm.Win.
+/// POST /crm/win/{id}: runs crm.Win.
 #[debug_handler]
 async fn run_win(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunWinInput>) -> Result<Response> {
     let next = input.next.clone();
@@ -1188,7 +1188,7 @@ async fn run_win(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/_actions/crm/win/{id}", post(run_win))
+        .add("/crm/win/{id}", post(run_win))
 }
 ",
   "src/controllers/mod.rs": "pub mod auth;
@@ -1217,7 +1217,7 @@ pub struct RunCancelInput {
     pub reason: Option<String>,
 }
 
-/// POST /_actions/sales/cancel/{id}: runs sales.Cancel.
+/// POST /sales/cancel/{id}: runs sales.Cancel.
 #[debug_handler]
 async fn run_cancel(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunCancelInput>) -> Result<Response> {
     let next = input.next.clone();
@@ -1232,7 +1232,7 @@ async fn run_cancel(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Pa
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/_actions/sales/cancel/{id}", post(run_cancel))
+        .add("/sales/cancel/{id}", post(run_cancel))
 }
 ",
   "src/controllers/sales_order_detail_page.rs": "//! The page sales.OrderDetail at /orders/{id}.
@@ -1252,7 +1252,7 @@ pub struct OrderDetailInput {
 #[debug_handler]
 async fn order_detail(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Path(id): Path<i64>, Query(input): Query<OrderDetailInput>) -> Result<Response> {
     let Ok(auth) = auth else {
-        return format::redirect("/_session/sign-in");
+        return format::redirect("/sign-in");
     };
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut components = Vec::new();
@@ -1262,10 +1262,10 @@ async fn order_detail(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<
             return Err(Error::CustomError(axum::http::StatusCode::FORBIDDEN, loco_rs::controller::ErrorDetail::new("forbidden", "the actor may not read this Order")));
         }
         let shown = crate::models::sales::OrderSummary::from(&record);
-        components.push(data!({ "kind": "detail", "fields": [["Reference", cell(&shown.reference)], ["Status", cell(&shown.status)], ["Total", if crate::models::sales::can_read_order_total(&actor, &record) { cell(&shown.total) } else { String::new() }], ["Customer name", cell(&shown.customer_name)]], "actions": [{ "label": "Place order", "url": format!("/_actions/sales/place_order/{id}") }, { "label": "Cancel", "url": format!("/_actions/sales/cancel/{id}") }], "span": 12 }));
+        components.push(data!({ "kind": "detail", "fields": [["Reference", cell(&shown.reference)], ["Status", cell(&shown.status)], ["Total", if crate::models::sales::can_read_order_total(&actor, &record) { cell(&shown.total) } else { String::new() }], ["Customer name", cell(&shown.customer_name)]], "actions": [{ "label": "Place order", "url": format!("/sales/place_order/{id}") }, { "label": "Cancel", "url": format!("/sales/cancel/{id}") }], "span": 12 }));
     }
     {
-        components.push(data!({ "kind": "form", "label": "Cancel", "url": format!("/_actions/sales/cancel/{id}"), "inputs": [{ "name": "reason", "label": "Reason", "widget": "text", "choices": [], "optional": true }], "span": 12 }));
+        components.push(data!({ "kind": "form", "label": "Cancel", "url": format!("/sales/cancel/{id}"), "inputs": [{ "name": "reason", "label": "Reason", "widget": "text", "choices": [], "optional": true }], "span": 12 }));
     }
     format::render().view(&v, "sales/order_detail.html", data!({ "title": "Order detail", "path": uri.path(), "notice": input.notice, "components": components }))
 }
@@ -1294,7 +1294,7 @@ pub struct OrdersInput {
 #[debug_handler]
 async fn orders(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Query(input): Query<OrdersInput>) -> Result<Response> {
     let Ok(auth) = auth else {
-        return format::redirect("/_session/sign-in");
+        return format::redirect("/sign-in");
     };
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut components = Vec::new();
@@ -1305,7 +1305,7 @@ async fn orders(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraVi
             let shown = crate::models::sales::OrderSummary::from(record);
             rows.push(data!({ "id": record.id, "values": [cell(&shown.reference), cell(&shown.status), if crate::models::sales::can_read_order_total(&actor, record) { cell(&shown.total) } else { String::new() }] }));
         }
-        components.push(data!({ "kind": "list", "columns": ["Reference", "Status", "Total"], "width": 4, "rows": rows, "actions": [{ "label": "Cancel", "url": "/_actions/sales/cancel/" }], "page": input.page.unwrap_or(0), "more": records.len() == 50, "span": 0 }));
+        components.push(data!({ "kind": "list", "columns": ["Reference", "Status", "Total"], "width": 4, "rows": rows, "actions": [{ "label": "Cancel", "url": "/sales/cancel/" }], "page": input.page.unwrap_or(0), "more": records.len() == 50, "span": 0 }));
     }
     format::render().view(&v, "sales/orders.html", data!({ "title": "Orders", "path": uri.path(), "notice": input.notice, "components": components }))
 }
@@ -1324,7 +1324,7 @@ pub struct RunPlaceOrderInput {
     pub next: Option<String>,
 }
 
-/// POST /_actions/sales/place_order/{id}: runs sales.PlaceOrder.
+/// POST /sales/place_order/{id}: runs sales.PlaceOrder.
 #[debug_handler]
 async fn run_place_order(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunPlaceOrderInput>) -> Result<Response> {
     let next = input.next.clone();
@@ -1339,7 +1339,7 @@ async fn run_place_order(auth: auth::JWT, State(ctx): State<AppContext>, Path(id
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/_actions/sales/place_order/{id}", post(run_place_order))
+        .add("/sales/place_order/{id}", post(run_place_order))
 }
 ",
   "src/controllers/sales_public_api.rs": "//! The REST interface sales.PublicApi, under /api.
@@ -1434,18 +1434,18 @@ pub struct SignIn {
     pub password: String,
 }
 
-/// GET /_session/sign-in: the sign in form.
+/// GET /sign-in: the sign in form.
 #[debug_handler]
 async fn form(ViewEngine(v): ViewEngine<TeraView>, Query(input): Query<Notice>) -> Result<Response> {
     format::render().view(&v, "appling/sign_in.html", data!({ "title": "Sign in", "notice": input.notice }))
 }
 
-/// POST /_session/sign-in: checks the password and keeps the user's token in a cookie.
+/// POST /sign-in: checks the password and keeps the user's token in a cookie.
 #[debug_handler]
 async fn sign_in(State(ctx): State<AppContext>, Form(input): Form<SignIn>) -> Result<Response> {
     let user = match users::Model::find_by_email(&ctx.db, &input.email).await {
         Ok(user) if user.verify_password(&input.password) => user,
-        _ => return format::redirect(&crate::views::appling::back(Some("/_session/sign-in"), "Wrong email or password")),
+        _ => return format::redirect(&crate::views::appling::back(Some("/sign-in"), "Wrong email or password")),
     };
     let jwt = ctx.config.get_jwt_config()?;
     let token = user
@@ -1459,17 +1459,16 @@ async fn sign_in(State(ctx): State<AppContext>, Form(input): Form<SignIn>) -> Re
     format::render().cookies(&[cookie])?.redirect("/leads")
 }
 
-/// POST /_session/sign-out: forgets the token.
+/// POST /sign-out: forgets the token.
 #[debug_handler]
 async fn sign_out() -> Result<Response> {
     let mut cookie = cookie::Cookie::build(("auth_token", "")).path("/").build();
     cookie.make_removal();
-    format::render().cookies(&[cookie])?.redirect("/_session/sign-in")
+    format::render().cookies(&[cookie])?.redirect("/sign-in")
 }
 
 pub fn routes() -> Routes {
     Routes::new()
-        .prefix("/_session")
         .add("/sign-in", get(form))
         .add("/sign-in", post(sign_in))
         .add("/sign-out", post(sign_out))

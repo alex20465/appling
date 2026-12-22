@@ -2,7 +2,7 @@
 components.append({
     "kind": "form",
     "label": {{ label | dump }},
-    "url": "/_actions/{{ app }}/{{ action }}/"{{ ' + str(id) + "/"' if byEntity }},
+    "url": "/{{ app }}/{{ action }}/"{{ ' + str(id) + "/"' if byEntity }},
     "inputs": [
 {% for input in inputs %}
         {"name": {{ input.name | dump }}, "label": {{ input.title | dump }}, "widget": {{ input.widget | dump }}{% if input.choices %}, "choices": {{ input.choices }}{% endif %}},

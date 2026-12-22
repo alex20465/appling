@@ -45,7 +45,7 @@ Around the domain it writes what Loco expects:
 | `rest` interface | a controller under `/api` with one JSON handler per endpoint; fields a read policy narrows are left out for actors who may not read them; action errors answer 403, 409 or 422 |
 | `layout` | a Tera view in `assets/views/layouts/` with the shell of the layout as CSS and a `look` block to restyle |
 | `page`, `navigation`, `messages` | a controller and a Tera view per page (lists through the finder, details with the read check, forms), one form controller per action the pages post, the navigation links, and the labels from the messages |
-| actors | the table `actors` that maps a Loco user to an actor of the model, the task `cargo loco task actor email:<email> actor:<actor>`, and signing in for the pages at `/_session/sign-in` with the JWT in a cookie |
+| actors | the table `actors` that maps a Loco user to an actor of the model, the task `cargo loco task actor email:<email> actor:<actor>`, and signing in for the pages at `/sign-in` with the JWT in a cookie |
 
 Use cases, external systems, jobs and flows become registry tasks, as do policies Rust cannot translate (their check returns `false` until written), queries whose filter does not translate, and components a page cannot serve. `cargo test` is the registry's test command. Loco's own `AGENTS.md` stays; the generator adds a section about the model, the shell of the layouts and the stack.
 

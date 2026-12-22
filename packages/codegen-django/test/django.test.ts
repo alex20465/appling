@@ -887,6 +887,33 @@ test('a project template extends the original and replaces one block', async () 
     expect(files['shop/enums.py']).toContain('class Status(models.TextChoices):');
 });
 
+test('a page whose route the runner of an action answers as well gets a task to move it', async () => {
+    const { files, entries } = await generate({
+        'shop.appling': `module shop {
+            entity Order {
+                open: Bool default true
+            }
+            action Close on Order {
+                set open = false
+            }
+            query Orders from Order {
+            }
+            projection Row from Order {
+                open
+            }
+            page List route "/orders" {
+                list Orders as Row actions Close
+            }
+            page Taken route "/shop/{what}/{id}" {
+                detail Row
+            }
+        }`
+    });
+    expect(files['shop/urls.py']).toContain('path("shop/close/<int:id>/", pages.run_close),');
+    expect(files['shop/pages.py']).toContain('"url": "/shop/close/"');
+    expect(entries['shop.List'].missing.map(t => t.what)).toEqual(['move the route of the page Taken: the runner of Close answers /shop/close/ as well']);
+});
+
 test('a layout becomes the base template of its pages, with its regions, its sizes and the spans of their components', async () => {
     const { files, entries } = await generate({
         'shop.appling': `module shop {
