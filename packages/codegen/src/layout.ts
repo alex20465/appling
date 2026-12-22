@@ -65,6 +65,17 @@ export function pageLayout(page: GraphNode, context: MapContext): { layout: Grap
     return layout && { layout: context.node(layout.qn)!, spans: layout.spans[page.qn] ?? [] };
 }
 
+/** The pages whose route answers a path the generated code serves as well: `{id}` stands for a number, every other parameter for any segment. */
+export function pagesAt(path: string, context: MapContext): GraphNode[] {
+    const segments = (route: string) => route.split('/').filter(Boolean);
+    const meets = (a: string, b: string) => a === b || (a.startsWith('{') ? b.startsWith('{') || a !== '{id}' || /^\d+$/.test(b) : b.startsWith('{') && (b !== '{id}' || /^\d+$/.test(a)));
+    const served = segments(path);
+    return context.graph.nodes.filter(n => {
+        const route = segments(String(n.data.route ?? ''));
+        return n.kind === 'Page' && route.length === served.length && route.every((segment, at) => meets(segment, served[at]));
+    });
+}
+
 /** The items of a navigation that lead to a page without parameters in its route. */
 export function navigationLinks(navigation: string, context: MapContext): ShellLink[] {
     return ((context.node(navigation)?.data.items ?? []) as { label: string, icon?: string, page: string }[])

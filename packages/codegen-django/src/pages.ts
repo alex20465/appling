@@ -1,4 +1,4 @@
-import { aboutOf, flatStructure, type MapContext, type Step } from '@appling/codegen';
+import { aboutOf, flatStructure, pagesAt, type MapContext, type Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { inputLines, pageSizeName, queryCall, queryCode, sourcePath } from './application.js';
 import { canName, enforced, fieldGuards, policyImport } from './access.js';
@@ -208,9 +208,10 @@ function runnerSteps(action: GraphNode, context: MapContext): Step[] {
     return [
         ...viewSteps(app, ownerOf(action, context), `run_${name}`, imports, view, context),
         template(`${app}/urls.py`, existing => {
-            const line = `    path("_actions/${app}/${name}/${entity ? '<int:id>/' : ''}", ${views}.run_${name}),`;
+            const line = `    path("${app}/${name}/${entity ? '<int:id>/' : ''}", ${views}.run_${name}),`;
             return existing!.includes(line) ? existing! : existing!.replace(/\n\]\n$/, `\n${line}\n]\n`);
-        })
+        }),
+        ...pagesAt(`/${app}/${name}${entity ? '/{id}' : ''}`, context).map(taken => task(`move the route of the page ${lastOf(taken.qn)}: the runner of ${lastOf(action.qn)} answers /${app}/${name}/ as well`))
     ];
 }
 

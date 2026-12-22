@@ -17,18 +17,18 @@ pub struct SignIn {
     pub password: String,
 }
 
-/// GET /_session/sign-in: the sign in form.
+/// GET /sign-in: the sign in form.
 #[debug_handler]
 async fn form(ViewEngine(v): ViewEngine<TeraView>, Query(input): Query<Notice>) -> Result<Response> {
     crate::views::session::sign_in(&v, input.notice)
 }
 
-/// POST /_session/sign-in: checks the password and keeps the user's token in a cookie.
+/// POST /sign-in: checks the password and keeps the user's token in a cookie.
 #[debug_handler]
 async fn sign_in(State(ctx): State<AppContext>, Form(input): Form<SignIn>) -> Result<Response> {
     let user = match users::Model::find_by_email(&ctx.db, &input.email).await {
         Ok(user) if user.verify_password(&input.password) => user,
-        _ => return format::redirect(&crate::views::appling::back(Some("/_session/sign-in"), "Wrong email or password")),
+        _ => return format::redirect(&crate::views::appling::back(Some("/sign-in"), "Wrong email or password")),
     };
     let jwt = ctx.config.get_jwt_config()?;
     let token = user
@@ -42,17 +42,16 @@ async fn sign_in(State(ctx): State<AppContext>, Form(input): Form<SignIn>) -> Re
     format::render().cookies(&[cookie])?.redirect({{ home | dump }})
 }
 
-/// POST /_session/sign-out: forgets the token.
+/// POST /sign-out: forgets the token.
 #[debug_handler]
 async fn sign_out() -> Result<Response> {
     let mut cookie = cookie::Cookie::build(("auth_token", "")).path("/").build();
     cookie.make_removal();
-    format::render().cookies(&[cookie])?.redirect("/_session/sign-in")
+    format::render().cookies(&[cookie])?.redirect("/sign-in")
 }
 
 pub fn routes() -> Routes {
     Routes::new()
-        .prefix("/_session")
         .add("/sign-in", get(form))
         .add("/sign-in", post(sign_in))
         .add("/sign-out", post(sign_out))

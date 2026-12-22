@@ -769,7 +769,7 @@ test('REST interfaces and pages become Loco controllers and Tera views that hide
     // Both pages and the runner of Close belong to Order, so they share its controller.
     const list = files.get('src/controllers/s/orders.rs')!;
     expect(list).toContain('//! The pages and forms of s.Order.\n#![allow(clippy::unused_async)]\n\nuse loco_rs::prelude::*;\n\nuse crate::views::appling::cell;\n');
-    expect(list).toContain('        .add("/customers/{of}/orders", get(orders))\n        .add("/_actions/s/close/{id}", post(run_close))\n        .add("/orders/{id}", get(order_page))\n}\n');
+    expect(list).toContain('        .add("/customers/{of}/orders", get(orders))\n        .add("/s/close/{id}", post(run_close))\n        .add("/orders/{id}", get(order_page))\n}\n');
     // A page names no template: its function in the views does.
     expect(list).toContain('crate::views::s::orders(&v, uri.path(), input.notice, components)');
     expect(list).not.toContain('.html');
@@ -782,7 +782,7 @@ test('REST interfaces and pages become Loco controllers and Tera views that hide
     expect(list).toContain('Path(of): Path<i64>');
     expect(list).toContain('if crate::models::s::can_read_order_total(&actor, record) { cell(&shown.total) } else { String::new() }');
     expect(list).toContain('"columns": ["Reference", "Total", "Customer"]');
-    expect(list).toContain('"url": "/_actions/s/close/"');
+    expect(list).toContain('"url": "/s/close/"');
     expect(list).toContain('if !crate::models::s::can_read_order(&actor, &record) {');
     expect(list).toContain('return format::redirect(&crate::views::appling::back(next.as_deref(), &error.to_string()));');
     expect(files.get('assets/views/s/orders.html')).toContain('{% extends "appling/base.html" %}');
@@ -795,6 +795,16 @@ test('REST interfaces and pages become Loco controllers and Tera views that hide
     expect(entries['s.Api'].status).toBe('generated');
     expect(entries['s.Orders'].status).toBe('generated');
     expect(entries['s.en'].status).toBe('generated');
+});
+
+test('a page whose route the generated code answers as well gets a task to move it', async () => {
+    const taken = SHOP.replace('route "/orders/{id}"', 'route "/s/close/{id}"').replace('messages en {', 'page Entry route "/sign-in" {\n    list OpenOrders as Row\n  }\n  messages en {');
+    const { documents, services } = await buildWorkspace({ 's.appling': taken });
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), rust, 'app');
+    const tasks = result.entries.find(e => e.qn === 's.Orders')!.missing.map(t => t.what);
+    expect(tasks).toContain('move the route of the page OrderPage: the generated code answers /s/close/{id} as well');
+    expect(tasks).toContain('move the route of the page Entry: the generated code answers /sign-in as well');
+    expect(result.entries.find(e => e.qn === 's.Api')!.missing).toEqual([]);
 });
 
 test('a sensitive field is encrypted on the way to its column and the app needs the key to boot', async () => {

@@ -114,9 +114,9 @@ test('by default an entity, a REST interface and the pages of an entity each hav
     // A page and the runner of an action belong to the entity they are about, else they have a file of their name.
     const orders = files.get('src/controllers/s/orders.rs')!;
     expect(orders).toContain('.add("/orders", get(orders))');
-    expect(orders).toContain('.add("/_actions/s/close/{id}", post(run_close))');
+    expect(orders).toContain('.add("/s/close/{id}", post(run_close))');
     expect(files.get('src/controllers/s/pinging.rs')).toContain('.add("/ping", get(pinging))');
-    expect(files.get('src/controllers/s/ping.rs')).toContain('.add("/_actions/s/ping", post(run_ping))');
+    expect(files.get('src/controllers/s/ping.rs')).toContain('.add("/s/ping", post(run_ping))');
     expect(files.get('src/controllers/mod.rs')).toContain('pub mod s;');
 });
 

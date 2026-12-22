@@ -639,10 +639,10 @@ from crm import views
 
 urlpatterns = [
     path("leads", views.leads),
-    path("_actions/crm/contact/<int:id>/", views.run_contact),
-    path("_actions/crm/lose/<int:id>/", views.run_lose),
+    path("crm/contact/<int:id>/", views.run_contact),
+    path("crm/lose/<int:id>/", views.run_lose),
     path("leads/<int:id>", views.lead_detail),
-    path("_actions/crm/win/<int:id>/", views.run_win),
+    path("crm/win/<int:id>/", views.run_win),
 ]
 ",
   "crm/usecases/__init__.py": "from crm.usecases.convert import convert
@@ -729,7 +729,7 @@ def lead_detail(request, id):
         "kind": "detail",
         "id": record.pk,
         "fields": [(label("LeadRow.name", "Name"), value(record, "name")), (label("LeadRow.status", "Status"), value(record, "status"))],
-        "actions": [{"label": "Win", "url": "/_actions/crm/win/"}, {"label": "Lose", "url": "/_actions/crm/lose/"}],
+        "actions": [{"label": "Win", "url": "/crm/win/"}, {"label": "Lose", "url": "/crm/lose/"}],
     })
     return render(request, "crm/page.html", {"title": "Lead detail", "components": components, "layout": "sales/layouts/shell.html"})
 ",
@@ -745,7 +745,7 @@ def leads(request):
         "kind": "list",
         "columns": [label("LeadRow.name", "Name"), label("LeadRow.status", "Status")],
         "items": [{"id": row.pk, "values": [value(row, "name"), value(row, "status")]} for row in rows],
-        "actions": [{"label": "Contact", "url": "/_actions/crm/contact/"}, {"label": "Lose", "url": "/_actions/crm/lose/"}],
+        "actions": [{"label": "Contact", "url": "/crm/contact/"}, {"label": "Lose", "url": "/crm/lose/"}],
     })
     return render(request, "crm/page.html", {"title": "Leads", "components": components, "layout": "sales/layouts/shell.html"})
 ",
@@ -1649,9 +1649,9 @@ from sales import views
 
 urlpatterns = [
     path("orders", views.orders),
-    path("_actions/sales/cancel/<int:id>/", views.run_cancel),
+    path("sales/cancel/<int:id>/", views.run_cancel),
     path("orders/<int:id>", views.order_detail),
-    path("_actions/sales/place_order/<int:id>/", views.run_place_order),
+    path("sales/place_order/<int:id>/", views.run_place_order),
 ]
 ",
   "sales/usecases/__init__.py": "from sales.usecases.cancel_order import cancel_order
@@ -1744,13 +1744,13 @@ def order_detail(request, id):
         "kind": "detail",
         "id": record.pk,
         "fields": [(label("OrderSummary.reference", "Reference"), value(record, "reference")), (label("OrderSummary.status", "Status"), value(record, "status")), (label("OrderSummary.total", "Total"), (value(record, "total") if can_read_order_total(request.user, record) else None)), (label("OrderSummary.customer_name", "Customer name"), value(record, "customer.name"))],
-        "actions": [{"label": "PlaceOrder", "url": "/_actions/sales/place_order/"}, {"label": "Cancel", "url": "/_actions/sales/cancel/"}],
+        "actions": [{"label": "PlaceOrder", "url": "/sales/place_order/"}, {"label": "Cancel", "url": "/sales/cancel/"}],
         "span": 12,
     })
     components.append({
         "kind": "form",
         "label": "Cancel",
-        "url": "/_actions/sales/cancel/" + str(id) + "/",
+        "url": "/sales/cancel/" + str(id) + "/",
         "inputs": [
             {"name": "reason", "label": "Reason", "widget": "text"},
         ],
@@ -1775,7 +1775,7 @@ def orders(request):
         "columns": [label("OrderSummary.reference", "Reference"), label("OrderSummary.status", "Status"), label("OrderSummary.total", "Total")],
         "items": [{"id": row.pk, "values": [value(row, "reference"), value(row, "status"), (value(row, "total") if can_read_order_total(request.user, row) else None)]} for row in rows],
         "page": rows,
-        "actions": [{"label": "Cancel", "url": "/_actions/sales/cancel/"}],
+        "actions": [{"label": "Cancel", "url": "/sales/cancel/"}],
     })
     return render(request, "sales/page.html", {"title": "Orders", "components": components, "layout": "sales/layouts/shell.html"})
 ",

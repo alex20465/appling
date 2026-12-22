@@ -1,4 +1,4 @@
-import { pageLayout, shellCss, shellOf, type MapContext, type Step } from '@appling/codegen';
+import { pageLayout, pagesAt, shellCss, shellOf, type MapContext, type Step } from '@appling/codegen';
 import type { GraphNode, TypeData } from '@appling/model';
 import { about, guardOf, hasFinder, last, projectedEntity, takesActor, task, typeOf } from './index.js';
 import { modulePath, qualify, signature, snake } from './rust.js';
@@ -97,7 +97,7 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
     const handler = [
         ...(actor ? [
             'let Ok(auth) = auth else {',
-            '    return format::redirect("/_session/sign-in");',
+            '    return format::redirect("/sign-in");',
             '};',
             'let actor = crate::models::actors::current(&ctx.db, &auth).await?;'
         ] : []),
@@ -121,6 +121,8 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
         ], ' -> Result<Response>'),
         body: handler
     });
+    const signsIn = actor || [...runners].some(a => takesActor(context.node(a)!, context));
+    const served = [...[...runners].map(a => runnerPath(context.node(a)!)), ...(signsIn ? ['/sign-in', '/sign-out'] : [])];
     const viewHtml = context.render('web/view.html.njk', { layout: layout ? layoutView(layout.layout) : 'appling/base.html', title: shown });
     return [
         ...sharedViews(context),
@@ -128,7 +130,8 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
         { kind: 'template', file: `assets/views/${view}`, write: () => `${viewHtml.trimStart()}\n` },
         ...moduleBlock('views', page.module, context.render('web/views.rs.njk', { module: page.module }), context.render('web/view.rs.njk', { qn: page.qn, name, view, title: shown })),
         ...[...runners].flatMap(action => runnerSteps(context.node(action)!, context)),
-        ...(actor || [...runners].some(a => takesActor(context.node(a)!, context)) ? signInSteps(context) : []),
+        ...(signsIn ? signInSteps(context) : []),
+        ...served.flatMap(path => pagesAt(path, context).map(taken => task(`move the route of the page ${last(taken.qn)}: the generated code answers ${path} as well`))),
         ...(open.length ? [task(`finish the page ${last(page.qn)}: ${[...new Set(open)].join('; ')}`)] : [])
     ];
 }
@@ -161,8 +164,12 @@ function buttons(actions: string[] | undefined, entity: GraphNode, context: MapC
     return { data: runners.map(qn => `{ "label": ${JSON.stringify(title(last(qn)))}, "url": ${JSON.stringify(`${runnerUrl(context.node(qn)!)}/`)} }`), runners };
 }
 
+function runnerPath(action: GraphNode): string {
+    return `${runnerUrl(action)}${action.data.entity ? '/{id}' : ''}`;
+}
+
 function runnerUrl(action: GraphNode): string {
-    return `/_actions/${action.module.replaceAll('.', '/')}/${snake(last(action.qn))}`;
+    return `/${action.module.replaceAll('.', '/')}/${snake(last(action.qn))}`;
 }
 
 /** The value of each shown field of `shown`, empty where the actor may not read it. */
@@ -278,7 +285,7 @@ function formCode(component: Component, params: string[], context: MapContext): 
 /** One runner per action that pages offer: a handler that runs it with the posted form and goes back to the page with the outcome. */
 function runnerSteps(action: GraphNode, context: MapContext): Step[] {
     const name = snake(last(action.qn));
-    const path = `${runnerUrl(action)}${action.data.entity ? '/{id}' : ''}`;
+    const path = runnerPath(action);
     const handler = callHandler({ name: `run_${name}`, verb: 'POST', path, target: action.qn, auth: false, form: true }, context);
     if ('why' in handler) return [task(`run ${last(action.qn)} from its form: ${handler.why}`)];
     const handlers = [{ code: handler.code, route: { path, verb: 'post', handler: `run_${name}` } }];

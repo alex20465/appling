@@ -1,4 +1,4 @@
-{# The runner of an action that pages offer: a view that runs the action as the signed in user and reports the outcome as a message. In <app>/views/<entity>.py, routed at /_actions/<app>/<action>/. #}
+{# The runner of an action that pages offer: a view that runs the action as the signed in user and reports the outcome as a message. In <app>/views/<entity>.py, routed at /<app>/<action>/. #}
 @require_POST
 def run_{{ name }}(request{{ ", id" if instance }}):
 {% block body %}

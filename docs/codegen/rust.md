@@ -360,11 +360,11 @@ Pages are server rendered with Tera, Loco's view engine, and need no JavaScript.
 | `page` | a handler at the page's route in the controller of [its entity](#project-structure), the view `assets/views/<module>/<page>.html`, which extends its layout (`appling/base.html` without one) and includes `appling/components.html`, and the view function `crate::views::<module>::<page>(v, path, notice, components)`, the only code that names the view |
 | `list` | calls the query's finder, with the inputs from the route (`{id}` is the query's only input of a record) and the query string, and pages through `?page=` |
 | `detail` | loads the record of `{id}` and checks `can_read_<entity>` |
-| row and detail actions, `form` | post to a runner `run_<action>` at `/_actions/<module>/<action>` in the controller of the action's entity, which runs the action and goes back to the page with the outcome as a notice |
+| row and detail actions, `form` | post to a runner `run_<action>` at `/<module>/<action>` in the controller of the action's entity, which runs the action and goes back to the page with the outcome as a notice |
 | `navigation` | the links of `appling/base.html` and of the layouts that hold it |
 | `messages` | the labels of columns, fields and inputs, in English if the module has it; another language is a task |
 
-Pages that check an actor redirect to `/_session/sign-in` when nobody is signed in. Signing in sets Loco's JWT in the cookie `auth_token`, which the generated config reads besides the bearer header. A form asks only for text, numbers, dates, choices and record ids; an action with another input, an action with required inputs as a button, and a component Rust cannot serve are a task of the page. Flows are tasks.
+Pages that check an actor redirect to `/sign-in` when nobody is signed in. A page whose route answers a path the generated code serves as well (`/sign-in`, `/sign-out` or a runner) gets a task to move its route. Signing in sets Loco's JWT in the cookie `auth_token`, which the generated config reads besides the bearer header. A form asks only for text, numbers, dates, choices and record ids; an action with another input, an action with required inputs as a button, and a component Rust cannot serve are a task of the page. Flows are tasks.
 
 ## What becomes a task
 
@@ -380,4 +380,4 @@ cargo test
 cargo loco start
 ```
 
-`cargo loco start` migrates the SQLite database and serves the app on port 5150. Register a user through Loco's `/api/auth/register`, grant it an actor with `cargo loco task actor`, and sign in at `/_session/sign-in`.
+`cargo loco start` migrates the SQLite database and serves the app on port 5150. Register a user through Loco's `/api/auth/register`, grant it an actor with `cargo loco task actor`, and sign in at `/sign-in`.
