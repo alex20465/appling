@@ -1,4 +1,4 @@
-{# A projection in its module's file: a serializable struct of the shown fields and how a record becomes one. Fields that hold records hold their id. #}
+{# A projection in src/dtos/<module>.rs: a serializable struct of the shown fields and how a record becomes one. Fields that hold records hold their id. #}
 {% import "rust/macros.njk" as rust %}
 /// The projection {{ qn }} of {{ source }}.
 {{ rust.doc(about) -}}

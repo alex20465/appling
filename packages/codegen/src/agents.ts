@@ -1,5 +1,5 @@
 import { layoutsOf, regionsOf, type LayoutRegion } from '@appling/model/layout';
-import type { CodegenExtension, MapContext, Step } from './contract.js';
+import { flatStructure, type CodegenExtension, type MapContext, type Step } from './contract.js';
 import { SCREEN_WIDTHS } from './layout.js';
 import { aboutOf } from './plan.js';
 
@@ -46,7 +46,8 @@ function agentsData(context: MapContext, extension: CodegenExtension) {
         screens: SCREEN_WIDTHS,
         layouts,
         loose: pages.filter(p => !arranged.has(p)),
-        pages: pages.length > 0
+        pages: pages.length > 0,
+        flat: flatStructure(context)
     };
 }
 

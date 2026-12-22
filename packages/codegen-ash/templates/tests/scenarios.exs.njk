@@ -1,14 +1,7 @@
-{# The scenario tests of a module, with its first scenario; each test checks out a database sandbox. In test/<app>/<module>/scenarios_test.exs. -#}
+{# The scenario tests of a module, with its first scenario. Not async: the given rows carry the unique values of the model,
+   which tests that run side by side would wait for. In test/<app>/<module>/scenarios_test.exs. -#}
 defmodule {{ module }} do
-  use ExUnit.Case, async: false
-
-{% block setup %}
-  setup do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!({{ repo }}, shared: true)
-    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
-    :ok
-  end
-{% endblock %}
+  use {{ dataCase }}
 
 {% include "tests/scenario.exs.njk" %}
 end

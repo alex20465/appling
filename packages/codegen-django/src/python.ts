@@ -296,6 +296,11 @@ export function tenantGetter(tenant: GraphNode): string {
     return `current_${snake(lastOf(tenant.qn))}`;
 }
 
+/** The function that applies a machine's transitions on an event, such as `order_flow_on_payment_received`. */
+export function eventTransitionName(machine: GraphNode, event: GraphNode): string {
+    return `${snake(lastOf(machine.qn))}_on_${snake(lastOf(event.qn))}`;
+}
+
 export function snake(name: string): string {
     return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
 }

@@ -104,8 +104,8 @@ On the command line, [`appling refs`](cli.md#refs) prints the references of an e
 
 ```
 $ appling refs sales.Order
-../shop/sales/models.py:5-9 sales.Order
-../shop/sales/models.py:9-9 sales.Order.status (stale)
+../shop/sales/models/order.py:8-12 sales.Order
+../shop/sales/models/order.py:12-12 sales.Order.status (stale)
 ```
 
 In VS Code, **Go to Implementation** on an element in a `.appling` file opens its code, and **Go to Definition** on the name in a marker opens the element in the model (see [Implementation marks](editors.md#implementation-marks)). An agent calls `code_references` with the qualified name.
@@ -116,8 +116,8 @@ In VS Code, **Go to Implementation** on an element in a `.appling` file opens it
 
 ```
 $ appling refs --check
-../shop/sales/models.py:9-9 sales.Order.status: stale, the element changed since the code was written
-../shop/sales/models.py:13-14 sales.Archive: orphaned, no such element in the model
+../shop/sales/models/order.py:12-12 sales.Order.status: stale, the element changed since the code was written
+../shop/sales/models/archive.py:6-7 sales.Archive: orphaned, no such element in the model
 3 reference(s), 1 stale, 1 orphaned
 ```
 

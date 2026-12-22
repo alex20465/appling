@@ -1,4 +1,4 @@
-{# The test of a transition an action runs, in internal/<module>/<module>_test.go: a valid record goes from a
+{# The test of a transition an action runs: a valid record goes from a
    `from` state to the `to` state, and a state no transition leaves is refused with ErrInvalidTransition. #}
 func {{ name }}(t *testing.T) {
 {% block goes %}

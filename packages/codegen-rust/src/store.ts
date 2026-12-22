@@ -229,6 +229,19 @@ export function declare(file: string, line: string, head = ''): Step {
     return { kind: 'template', file, write: existing => existing?.includes(line) ? existing : `${(existing ?? head).trimEnd()}\n${line}\n`.replace(/^\n+/, '') };
 }
 
+/**
+ * Adds a block to the file of a module in a folder of `src` that Loco names, such as `src/dtos/<module>.rs`, which
+ * starts with `head`. The file and the files of the modules above it are declared on the way.
+ */
+export function moduleBlock(folder: string, module: string, head: string, block: string): Step[] {
+    const parts = module.split('.');
+    const file = (count: number) => `src/${folder}/${parts.slice(0, count).join('/')}.rs`;
+    return [
+        ...parts.map((part, i) => declare(i ? file(i) : `src/${folder}/mod.rs`, `pub mod ${part};`)),
+        { kind: 'template', file: file(parts.length), write: existing => `${existing?.startsWith(head) ? existing.trimEnd() : `${head}\n${existing ?? ''}`.trimEnd()}\n\n${block}\n` }
+    ];
+}
+
 /** English plurals the way `cruet` (Loco's inflector) forms the common ones. */
 export function plural(word: string): string {
     if (/(s|x|z|ch|sh)$/.test(word)) return `${word}es`;

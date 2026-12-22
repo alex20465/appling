@@ -4,7 +4,14 @@
 
 Django 6 with server rendered templates. Each Appling module is a Django app:
 
+{% if flat %}
 - `<app>/pages.py`: one view per page, which collects its list, detail and form components, and one `run_<action>` view per action a page offers.
+{% else %}
+- `<app>/models/`, `actions/`, `queries/`, `policies/`, `serializers/`: one module per entity, such as `actions/order.py` for the actions on `Order`. The package's `__init__.py` imports what its modules define, so import from the package: `from sales.actions import place_order`. Put new code of an entity into its module and add its name to `__init__.py`.
+- `<app>/usecases/<use case>.py`, `<app>/api/<interface>.py`: one module per use case and per interface, imported the same way.
+- `<app>/tests/test_<entity>.py`: the tests of an entity's rules, actions and policies; a scenario has `test_<scenario>.py`. `tests/factories.py` holds one `make_<entity>` per entity.
+- `<app>/views/<page>.py`: the view of a page, which collects its list, detail and form components. `views/<entity>.py` holds one `run_<action>` view per action a page offers, `<app>/helpers.py` what the views share.
+{% endif %}
 - `<app>/templates/<app>/page.html`: the one template every page renders. Change the markup of lists, details and forms here, once for all pages.
 - `<app>/templates/<app>/layouts/<layout>.html`: a layout of the model. Its block `structure` is the shell from the model; its block `look` holds the design tokens (`--ink`, `--muted`, `--line`, `--surface`, `--raised`, `--accent`) and the styles. Restyle in `look`, never in `structure`.
 - `<app>/templates/<app>/base.html`: the template of pages without a layout.

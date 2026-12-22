@@ -1,6 +1,6 @@
-import { aboutOf, type MapContext, type Step } from '@appling/codegen';
+import { aboutOf, flatStructure, type MapContext, type Step } from '@appling/codegen';
 import type { GraphNode, TypeData } from '@appling/model';
-import { appOf, lastOf } from './python.js';
+import { appOf, lastOf, parentOf, snake } from './python.js';
 
 const PYTHON_TYPES: Record<string, [string, string?]> = {
     String: ['str'], Text: ['str'], Int: ['int'], Bool: ['bool'], File: ['str'],
@@ -11,6 +11,59 @@ const PYTHON_TYPES: Record<string, [string, string?]> = {
 
 export function template(file: string, write: (existing: string | undefined) => string): Step {
     return { kind: 'template', file, write };
+}
+
+/** The kinds of code that get one module per owner, such as `sales/actions/order.py`; in the flat structure each is one file. */
+const PER_OWNER = new Set(['models', 'actions', 'queries', 'policies', 'serializers', 'usecases', 'api', 'pages', 'tests']);
+
+/** Django's own names for what the flat structure names differently. */
+const DJANGO_NAMES: Record<string, string> = { jobs: 'tasks', pages: 'views', factories: 'tests.factories' };
+
+/**
+ * The Python module of a kind of code of an app, named as in the flat structure (`sales.jobs`). Otherwise it has
+ * Django's own name (`sales.tasks`), and with an owner it is the owner's module in the kind's package
+ * (`sales.actions.order`), whose `__init__.py` imports its names: `from sales.actions import ...` holds in both.
+ */
+export function moduleOf(context: MapContext, app: string, kind: string, owner?: string): string {
+    if (flatStructure(context)) return `${app}.${kind}`;
+    const base = `${app}.${DJANGO_NAMES[kind] ?? kind}`;
+    return owner && PER_OWNER.has(kind) ? `${base}.${kind === 'tests' ? 'test_' : ''}${owner}` : base;
+}
+
+/**
+ * What a node's code is filed under: the entity of an action, a query, a projection, a machine or a rule of an
+ * entity, else the declaration itself, such as a use case, a page or an action without an entity.
+ */
+export function ownerOf(node: GraphNode, context: MapContext): string {
+    const entity = node.kind === 'Machine' ? parentOf(String(node.data.field))
+        : node.kind === 'Projection' ? sourceEntity(node, context)
+            : node.kind === 'Action' || node.kind === 'Query' ? node.data.entity as string | undefined : undefined;
+    if (entity) return snake(lastOf(entity));
+    const nested = ['Field', 'Invariant', 'Policy', 'Transition'].includes(node.kind);
+    return nested ? ownerOf(context.node(parentOf(node.qn))!, context) : snake(lastOf(node.qn));
+}
+
+function sourceEntity(projection: GraphNode, context: MapContext): string {
+    const source = context.node(projection.data.source as string)!;
+    return source.kind === 'Query' ? source.data.entity as string : source.qn;
+}
+
+export function fileOf(module: string): string {
+    return `${module.replaceAll('.', '/')}.py`;
+}
+
+/**
+ * Writes into a module of an app. The `__init__.py` of a module in a package imports the names the module
+ * defines for others, so they are imported from the package wherever the code lives.
+ */
+export function writeModule(module: string, names: string[], write: (existing: string | undefined) => string): Step[] {
+    const at = module.lastIndexOf('.');
+    if (module.indexOf('.') === at) return [template(fileOf(module), write)];
+    const index = `${module.slice(0, at).replaceAll('.', '/')}/__init__.py`;
+    return [
+        template(index, existing => names.length ? pythonFile(existing, [`from ${module} import ${names.join(', ')}`], '') : existing ?? ''),
+        template(fileOf(module), write)
+    ];
 }
 
 /** A node's `describe` text and annotation as Python comment lines, for a template; empty without a text. */
@@ -36,6 +89,11 @@ export function task(what: string): Step {
 /** A registry task the model leaves to the code by design (`docs/concept.md` section 8): it does not lower the coverage. */
 export function leftToCode(what: string): Step {
     return { kind: 'task', what, leftToCode: true };
+}
+
+/** Adds a node's block of code to the module of its kind and owner; `names` are what the block defines for other modules. */
+export function blockSteps(node: GraphNode, kind: string, names: string[], imports: Iterable<string>, block: string, context: MapContext): Step[] {
+    return writeModule(moduleOf(context, appOf(node.module), kind, ownerOf(node, context)), names, existing => pythonFile(existing, imports, block));
 }
 
 /** Adds a block of code to a Python file, merging its imports into the file's import block. */

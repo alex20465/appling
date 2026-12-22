@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
-import { aboutOf, type CodegenExtension, type MapContext, type Step } from '@appling/codegen';
+import { aboutOf, flatStructure, type CodegenExtension, type MapContext, type Step } from '@appling/codegen';
 import { coveredByScenarios, scenarioSteps, Simulator, throughPath, UNKNOWN, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type ScenarioStepData, type TypeData, type Value } from '@appling/model';
 import { accessFile, accessOf, accessSteps, actorFields, actorFieldType, tenantOf, tenantPaths } from './access.js';
-import { camel, enumConstant, goExpr, goTerm, pascal, PRIMITIVES, qualify, type GoScope } from './golang.js';
+import { camel, enumConstant, goExpr, goTerm, importBlock, pascal, PRIMITIVES, qualify, type GoScope } from './golang.js';
 
 const DECIMAL = 'github.com/shopspring/decimal';
 const OPERATIONS = ['read', 'create', 'update', 'delete'];
@@ -14,23 +14,31 @@ const extension: CodegenExtension = {
     syncExclude: ['go.sum'],
     prerequisites: [{ name: 'Go', command: ['go', 'version'], expect: /go1\.(2[2-9]|[3-9]\d)/, hint: 'install Go 1.22 or later' }],
 
-    setup: context => [
-        { kind: 'command', run: ['go', 'mod', 'init', context.name], creates: ['go.mod'] },
-        { kind: 'command', run: ['go', 'get', `${DECIMAL}@v1.6.0`], creates: ['go.sum'] },
-        { kind: 'command', run: ['gofmt', '-w', '.'], phase: 3 }
-    ],
+    setup: context => {
+        const decimal: Step = { kind: 'command', run: ['go', 'get', `${DECIMAL}@v1.6.0`], creates: ['go.sum'] };
+        return [
+            { kind: 'command', run: ['go', 'mod', 'init', context.name], creates: ['go.mod'] },
+            decimal,
+            // With the code written, tidy requires the package directly where the code imports it and drops it where
+            // nothing does. The second get puts it back there, so go.sum, which sync leaves alone, has it once the model needs it.
+            { kind: 'command', run: ['go', 'mod', 'tidy'], phase: 3 },
+            { ...decimal, phase: 3 },
+            { kind: 'command', run: ['gofmt', '-w', '.'], phase: 3 }
+        ];
+    },
 
     steps(node, context) {
         switch (node.kind) {
             case 'Module': return [
-                goFile(node.qn, 'doc.go', context, new Set(), context.render('domain/doc.go.njk', { pkg: pkgOf(node.qn), qn: node.qn })),
-                goFile(node.qn, 'support.go', context, new Set(), context.render('go/ptr.go.njk', {}))
+                packageComment(node, context),
+                // After everything else, so the helper ends the file it shares.
+                { ...goFile(node, 'support', context, new Set(), context.render('go/ptr.go.njk', {})), phase: 1 }
             ];
             case 'Enum': return [enumSteps(node, context)];
-            case 'ValueType': return [structStep(node, context, 'types.go')];
+            case 'ValueType': return [structStep(node, context, 'types')];
             case 'Entity': return entitySteps(node, context);
-            case 'Event': return [structStep(node, context, 'events.go')];
-            case 'ErrorDecl': return [goFile(node.module, 'errors.go', context, new Set(['errors']), context.render('domain/error.go.njk', { name: errorName(node), qn: node.qn, label: last(node.qn) }))];
+            case 'Event': return [structStep(node, context, 'events')];
+            case 'ErrorDecl': return [goFile(node, 'errors', context, new Set(['errors']), context.render('domain/error.go.njk', { name: errorName(node), qn: node.qn, label: last(node.qn) }))];
             case 'Field': return fieldSteps(node, context);
             case 'Invariant': return [...(validation(node, context) ? [] : [task(`check the invariant "${node.data.label}" in Validate: ${node.props.condition}`)]), ...invariantTestSteps(node, context)];
             case 'Policy': return [...policySteps(node, context), ...policyTestSteps(node, context)];
@@ -75,19 +83,32 @@ const extension: CodegenExtension = {
 export default extension;
 
 function enumSteps(node: GraphNode, context: MapContext): Step {
-    const literals = context.children(node.qn).map(l => ({ constant: pascal(last(l.qn)), value: last(l.qn) }));
-    return goFile(node.module, 'types.go', context, new Set(), context.render('domain/enum.go.njk', { name: last(node.qn), qn: node.qn, about: about(node), literals }));
+    const values = context.children(node.qn).map(l => last(l.qn));
+    const constants = column(values.map(pascal));
+    const literals = values.map((value, i) => ({ constant: constants[i], value }));
+    return goFile(node, 'types', context, new Set(), context.render('domain/enum.go.njk', { name: last(node.qn), qn: node.qn, about: about(node), literals }));
 }
 
-function structStep(node: GraphNode, context: MapContext, file: string): Step {
+function structStep(node: GraphNode, context: MapContext, part: Part): Step {
     const imports = new Set<string>();
     const scope = goScope(node, context, imports);
     const fields = structFields(fieldsOf(node, context).filter(f => !f.data.derived), scope);
-    return goFile(node.module, file, context, imports, context.render('domain/struct.go.njk', { name: last(node.qn), what: node.kind === 'Event' ? 'event' : 'value type', qn: node.qn, about: about(node), fields }));
+    return goFile(node, part, context, imports, context.render('domain/struct.go.njk', { name: last(node.qn), what: node.kind === 'Event' ? 'event' : 'value type', qn: node.qn, about: about(node), fields }));
 }
 
-function structFields(fields: GraphNode[], scope: GoScope): { name: string, type: string, json: string }[] {
-    return fields.map(f => ({ name: pascal(last(f.qn)), type: typeOf(f.data.type as TypeData, scope), json: last(f.qn) }));
+function structFields(fields: GraphNode[], scope: GoScope, id = false): { name: string, type: string, json: string }[] {
+    const rows = [...(id ? [{ name: 'ID', type: 'int64', json: 'id' }] : []), ...fields.map(f => ({ name: pascal(last(f.qn)), type: typeOf(f.data.type as TypeData, scope), json: last(f.qn) }))];
+    const [names, types] = [column(rows.map(r => r.name)), column(rows.map(r => r.type))];
+    return rows.map((row, i) => ({ name: names[i], type: types[i], json: row.json }));
+}
+
+/**
+ * The cells padded to the widest, as gofmt aligns a column. The markers of the elements are written after gofmt ran:
+ * one that lands in a block gofmt realigned would stand between two of its lines and split the alignment.
+ */
+function column(cells: string[]): string[] {
+    const width = Math.max(0, ...cells.map(cell => cell.length));
+    return cells.map(cell => cell.padEnd(width));
 }
 
 /** An entity becomes a struct with an ID, a constructor with the defaults, methods for derived fields, and Validate for the invariants. */
@@ -102,10 +123,12 @@ function entityStep(entity: GraphNode, context: MapContext): Step {
     const scope = goScope(entity, context, imports);
     const fields = fieldsOf(entity, context);
     const stored = fields.filter(f => !f.data.derived);
-    const defaults = stored.flatMap(f => {
+    const values = stored.flatMap(f => {
         const code = defaultValue(f, scope);
-        return code ? [{ name: pascal(last(f.qn)), value: code }] : [];
+        return code ? [{ key: `${pascal(last(f.qn))}:`, value: code }] : [];
     });
+    const keys = column(values.map(v => v.key));
+    const defaults = values.map((v, i) => ({ key: keys[i], value: v.value }));
     const derived = fields.filter(f => f.data.derived).flatMap(field => {
         const code = goExpr(field.data.derived as ExprData, { ...scope, self: receiver });
         return code ? [{ name: pascal(last(field.qn)), qn: field.qn, type: typeOf(field.data.type as TypeData, scope), code: coerce(code, field) }] : [];
@@ -119,8 +142,8 @@ function entityStep(entity: GraphNode, context: MapContext): Step {
         const hops = path.map((_, i) => [receiver, ...path.slice(0, i + 1).map(f => pascal(last(f.qn)))].join('.'));
         return { entity: tenantOf(context)!.data.entity, qn: tenantOf(context)!.qn, hops, record: hops.at(-1) ?? receiver };
     })();
-    const code = context.render('domain/entity.go.njk', { name, qn: entity.qn, about: about(entity), receiver, fields: structFields(stored, scope), defaults, derived, checks, tenant });
-    return goFile(entity.module, 'types.go', context, imports, code);
+    const code = context.render('domain/entity.go.njk', { name, qn: entity.qn, about: about(entity), receiver, fields: structFields(stored, scope, true), defaults, derived, checks, tenant });
+    return goFile(entity, 'types', context, imports, code);
 }
 
 function fieldSteps(field: GraphNode, context: MapContext): Step[] | undefined {
@@ -189,11 +212,11 @@ function actionCode(action: GraphNode, context: MapContext): { step: Step, tasks
         guard: guard && `${guard.name}(${['actor', ...guard.args].join(', ')})`,
         forbidden: guard && accessIn(scope, 'ErrForbidden')
     });
-    return { step: goFile(action.module, 'actions.go', context, imports, code), tasks, takesActor, creates: stores(creating).map(([, e]) => e) };
+    return { step: goFile(action, 'actions', context, imports, code), tasks, takesActor, creates: stores(creating).map(([, e]) => e) };
 }
 
 /**
- * `In<Query>` in the module's `queries.go`: whether a record is among the query's results for its inputs, by the
+ * `In<Query>`: whether a record is among the query's results for its inputs, by the
  * filter. Loading, sorting and paging stay with the storage, the query's task; nothing when the filter does not translate.
  */
 function queryFilterSteps(query: GraphNode, context: MapContext): Step[] {
@@ -208,7 +231,7 @@ function queryFilterSteps(query: GraphNode, context: MapContext): Step[] {
         `${self} ${typeOf({ $type: 'TypeRef', decl: entity.qn } as TypeData, scope)}`,
         ...context.children(query.qn).filter(c => c.kind === 'Param').map(p => `${camel(last(p.qn))} ${typeOf(p.data.type as TypeData, scope)}`)
     ];
-    return [goFile(query.module, 'queries.go', context, imports, context.render('application/query.go.njk', { name: last(query.qn), qn: query.qn, about: about(query), params, condition }))];
+    return [goFile(query, 'queries', context, imports, context.render('application/query.go.njk', { name: last(query.qn), qn: query.qn, about: about(query), params, condition }))];
 }
 
 /** What the policy checks of an element receive besides the actor: the record they guard and the inputs. */
@@ -238,7 +261,20 @@ function guardOf(owner: GraphNode, context: MapContext): Guard | undefined {
         : owner.kind === 'Action' && !!entity && tenantPaths(context).has(entity.qn));
     if (!applies) return undefined;
     const params = owner.kind === 'Action' || owner.kind === 'UseCase' || owner.kind === 'Query' ? context.children(owner.qn).filter(c => c.kind === 'Param') : [];
-    return { entity, params, args: [...(entity ? [camel(last(entity.qn))] : []), ...params.map(p => camel(last(p.qn)))], name: `Can${last(owner.qn)}` };
+    return { entity, params, args: [...(entity ? [camel(last(entity.qn))] : []), ...params.map(p => camel(last(p.qn)))], name: checkName(owner, context) };
+}
+
+/**
+ * `Can<Name>`, with the kind after it when a check of an entity of the module has that name: the action `CreateCard`
+ * beside the entity `Card` gets `CanCreateCardAction`.
+ */
+function checkName(owner: GraphNode, context: MapContext): string {
+    const name = `Can${last(owner.qn)}`;
+    const taken = context.graph.nodes.filter(n => n.kind === 'Entity' && n.module === owner.module).some(entity => OPERATIONS.some(op => {
+        const check = `Can${pascal(op)}${last(entity.qn)}`;
+        return name === check || fieldsOf(entity, context).some(f => name === check + pascal(last(f.qn)));
+    }));
+    return taken ? name + owner.kind : name;
 }
 
 /** Whether the model has any policy: then an operation that no policy covers is denied. */
@@ -265,7 +301,7 @@ function guardSignature(guard: Guard, scope: GoScope): string {
 }
 
 /**
- * The exported checks of an element in its module's `policies.go`, combining its policies (and, for an action
+ * The exported checks of an element, combining its policies (and, for an action
  * or a query, the update or read check of its entity, or the tenant) with `&&`, false when there is nothing to
  * combine. An entity gets one per operation, false where no policy grants it, and one per operation and field
  * that a field policy narrows.
@@ -310,7 +346,7 @@ function guardSteps(owner: GraphNode, context: MapContext): Step[] {
             parts: [...inherited, ...policies.map(call)]
         });
     }
-    return [goFile(owner.module, 'policies.go', context, imports, code), accessFile(context, accessOf(context))];
+    return [goFile(owner, 'policies', context, imports, code), accessFile(context, accessOf(context))];
 }
 
 /** One function per policy, `<owner>Policy<Operations>`, with the arguments of its element's check; false with a task when Go cannot say the condition. */
@@ -321,7 +357,7 @@ function policySteps(policy: GraphNode, context: MapContext): Step[] {
     const condition = goExpr(policy.data.condition as ExprData, scope);
     const name = policyName(policy, context);
     const code = context.render('access/policy.go.njk', { name, qn: policy.qn, text: policy.props.condition, signature: guardSignature(guard, scope), condition });
-    return [goFile(policy.module, 'policies.go', context, imports, code), ...(condition ? [] : [task(`implement the policy ${policy.qn} in ${name}: ${policy.props.condition}`)])];
+    return [goFile(policy, 'policies', context, imports, code), ...(condition ? [] : [task(`implement the policy ${policy.qn} in ${name}: ${policy.props.condition}`)])];
 }
 
 function policyName(policy: GraphNode, context: MapContext): string {
@@ -518,9 +554,15 @@ function createLines(effect: GraphNode, entity: GraphNode, scope: GoScope, conte
 
 /** Whether an effect runs in an action, which takes the actor, rather than in a transition on an event. */
 function runByActor(effect: GraphNode, context: MapContext): boolean {
+    const owner = effectOwner(effect, context);
+    return owner?.kind === 'Action' || (owner?.kind === 'Transition' && !!owner.data.action);
+}
+
+/** The action or transition an effect belongs to, through the loops and updates around it. */
+function effectOwner(effect: GraphNode, context: MapContext): GraphNode | undefined {
     let owner = context.node(effect.qn.slice(0, effect.qn.lastIndexOf('.effect[')));
     while (owner?.kind.endsWith('Effect')) owner = context.node(owner.qn.slice(0, owner.qn.lastIndexOf('.effect[')));
-    return owner?.kind === 'Action' || (owner?.kind === 'Transition' && !!owner.data.action);
+    return owner;
 }
 
 /**
@@ -545,7 +587,7 @@ function machineSteps(machine: GraphNode, context: MapContext): Step[] {
     const field = context.node(machine.data.field as string)!;
     const entity = context.node(parentOf(field.qn))!;
     const imports = new Set(['errors']);
-    const steps: Step[] = [goFile(machine.module, 'errors.go', context, imports, context.render('behavior/invalid-transition.go.njk', {}))];
+    const steps: Step[] = [goFile(context.node(machine.module)!, 'errors', context, imports, context.render('behavior/invalid-transition.go.njk', {}))];
     const byEvent = Map.groupBy(context.children(machine.qn).filter(t => t.kind === 'Transition' && t.data.event), t => t.data.event as string);
     for (const [eventQn, transitions] of byEvent) {
         const event = context.node(eventQn)!;
@@ -559,16 +601,16 @@ function machineSteps(machine: GraphNode, context: MapContext): Step[] {
         const tasks: Step[] = [];
         const lines = transitionSwitch(transitions, scope.self, last(eventQn), scope, context, tasks);
         const code = context.render('behavior/machine.go.njk', { name: `${last(machine.qn)}On${last(eventQn)}`, machine: machine.qn, about: about(machine), event: last(eventQn), type: qualify(event, scope), transitions: lines });
-        steps.push(goFile(machine.module, 'machines.go', context, handlerImports, code), ...tasks);
+        steps.push(goFile(machine, 'machines', context, handlerImports, code), ...tasks);
     }
     return steps;
 }
 
-/** A skipped test per case of a rule in the module's test file; writing its body is a registry task. */
+/** A skipped test per case of a rule; writing its body is a registry task. */
 function testSteps(node: GraphNode, context: MapContext): Step[] {
     const name = testName(node);
     const code = context.render('tests/skipped.go.njk', { name, qn: node.qn });
-    return [goFile(node.module, `${pkgOf(node.module)}_test.go`, context, new Set(['testing']), code), task(`write the test ${name}`)];
+    return [goFile(node, 'test', context, new Set(['testing']), code), task(`write the test ${name}`)];
 }
 
 const POLICY_CASES = ['allows permitted actors', 'denies other actors'];
@@ -613,7 +655,7 @@ function policyTestSteps(policy: GraphNode, context: MapContext): Step[] {
     const missing = [allowed ? undefined : POLICY_CASES[0], denied ? undefined : POLICY_CASES[1]].filter(c => c !== undefined);
     return [
         valid.step,
-        goFile(policy.module, `${pkgOf(policy.module)}_test.go`, context, imports, code),
+        goFile(policy, 'test', context, imports, code),
         ...missing.map(c => task(`write the ${c} case of the test ${name}`))
     ];
 }
@@ -665,7 +707,7 @@ function invariantTestSteps(invariant: GraphNode, context: MapContext): Step[] {
     const code = context.render('tests/invariant.go.njk', { name, qn: invariant.qn, valid: valid.name, entity: last(entity.qn), label: String(invariant.data.label), violation });
     return [
         valid.step,
-        goFile(invariant.module, `${pkgOf(invariant.module)}_test.go`, context, imports, code),
+        goFile(invariant, 'test', context, imports, code),
         ...(violation ? [] : [task(`write the violation case of the test ${name}`)])
     ];
 }
@@ -685,7 +727,7 @@ function transitionTestSteps(transition: GraphNode, context: MapContext): Step[]
     const name = testName(transition);
     const code = context.render('tests/transition.go.njk', { name, action: last(action.qn), valid: valid.name, state, from, to, invalid, call });
     if (invalid) imports.add('errors');
-    return [valid.step, goFile(transition.module, `${pkgOf(transition.module)}_test.go`, context, imports, code)];
+    return [valid.step, goFile(transition, 'test', context, imports, code)];
 }
 
 interface Literal { go: string, label: string }
@@ -770,7 +812,7 @@ function transitionTest(transition: GraphNode, context: MapContext) {
 }
 
 /**
- * The test helper `valid<Entity>` in the module's test file: `New<Entity>` with a sample value for every
+ * The test helper `valid<Entity>` in the test file of the entity: `New<Entity>` with a sample value for every
  * required stored field without a default that has one (strings, numbers, booleans, times, the first enum
  * literal), and the record the simulator sees. Undefined when an invariant `Validate` checks is not proven to hold.
  */
@@ -796,7 +838,7 @@ function validRecord(entity: GraphNode, context: MapContext): { name: string, re
     const checked = context.children(entity.qn).filter(n => n.kind === 'Invariant' && validation(n, context));
     if (!checked.every(i => simulator(context).evaluate(i.data.condition as ExprData, { self: record }) === true)) return undefined;
     const code = context.render('tests/valid-record.go.njk', { name, article: /^[AEIOU]/.test(last(entity.qn)) ? 'an' : 'a', entity: last(entity.qn), samples });
-    const file = goFile(entity.module, `${pkgOf(entity.module)}_test.go`, context, imports, code) as Extract<Step, { kind: 'template' }>;
+    const file = goFile(entity, 'test', context, imports, code) as Extract<Step, { kind: 'template' }>;
     const step: Step = { ...file, write: existing => existing?.includes(`\nfunc ${name}() `) ? existing : file.write(existing) };
     return { name, record, step };
 }
@@ -922,21 +964,83 @@ function goScope(node: GraphNode, context: MapContext, imports: Set<string>): Go
     return { node: context.node, pkg: pkgOf(node.module || node.qn), imports, importOf: module => importPath(module, context), access: accessOf(context) };
 }
 
+/** The kinds of code a module's package holds; in the flat structure each is a file of its name. */
+type Part = 'doc' | 'support' | 'types' | 'events' | 'errors' | 'actions' | 'machines' | 'policies' | 'queries' | 'test' | 'scenarios';
+
 /**
- * Adds a block to a Go file of a module's package, merging its imports; gofmt formats the result at the end. An
- * external test file belongs to the package `<pkg>_test`, which imports the module's package like any other.
+ * The file of its module's package that holds a part of a node's code. The node's home names it, so an entity
+ * and what belongs to it share `order.go` and `order_test.go`; in the flat structure the part names it (`types.go`),
+ * with the tests of a module in `<module>_test.go`. The scenarios of a module are one file in both.
  */
-function goFile(module: string, file: string, context: MapContext, imports: Set<string>, block: string, external = false): Step {
+function fileOf(node: GraphNode, part: Part, context: MapContext): string {
+    if (part === 'scenarios') return 'scenarios_test.go';
+    const test = part === 'test' ? '_test' : '';
+    if (flatStructure(context)) return `${test ? pkgOf(moduleOf(node)) : part}${test}.go`;
+    // No underscore: Go reads what follows one at the end of a file name, such as `_test` or `_linux`, as a test file or a build constraint.
+    return `${last(homeOf(node, context).qn).replace(/_/g, '').toLowerCase()}${test}.go`;
+}
+
+/**
+ * The declaration a node's file is named after: the entity of its module it belongs to, itself for an enum, a value
+ * type or an event that belongs to none or to several, and the module for everything else.
+ */
+function homeOf(node: GraphNode, context: MapContext, seen: Set<string> = new Set()): GraphNode {
+    const module = context.node(moduleOf(node))!;
+    const within = (found: GraphNode | undefined) => found?.kind === 'Entity' && found.module === node.module ? found : undefined;
+    switch (node.kind) {
+        case 'Module':
+        case 'Entity':
+            return node;
+        case 'Enum':
+        case 'ValueType': {
+            // The one entity or value type of the module whose fields use it; value types may use each other in a circle.
+            const users = context.graph.nodes.filter(n => (n.kind === 'Entity' || n.kind === 'ValueType') && n.module === node.module && n.qn !== node.qn
+                && fieldsOf(n, context).some(f => (f.data.type as TypeData).decl === node.qn));
+            return users.length === 1 && !seen.has(users[0].qn) ? homeOf(users[0], context, seen.add(node.qn)) : node;
+        }
+        case 'Event': {
+            const emitters = context.graph.nodes.filter(n => n.kind === 'EmitEffect' && n.data.event === node.qn);
+            const homes = new Set(emitters.map(e => homeOf(effectOwner(e, context)!, context).qn));
+            return homes.size === 1 ? within(context.node([...homes][0])) ?? node : node;
+        }
+        case 'Action':
+        case 'Query':
+            return within(context.node(node.data.entity as string)) ?? module;
+        case 'Machine':
+            return within(context.node(parentOf(node.data.field as string))) ?? module;
+        default: {
+            const parent = context.node(parentOf(node.qn));
+            return parent && parent.kind !== 'Module' ? homeOf(parent, context, seen) : module;
+        }
+    }
+}
+
+function moduleOf(node: GraphNode): string {
+    return node.kind === 'Module' ? node.qn : node.module;
+}
+
+/** The package comment of a module, above the package clause of its file, where Go reads it as the documentation of the package. */
+function packageComment(module: GraphNode, context: MapContext): Step {
+    const comment = context.render('domain/doc.go.njk', { pkg: pkgOf(module.qn), qn: module.qn });
+    return { kind: 'template', file: `${dirOf(module.qn)}/${fileOf(module, 'doc', context)}`, write: existing => `${comment}\n${existing ?? `package ${pkgOf(module.qn)}\n`}` };
+}
+
+/**
+ * Adds a block to a Go file of a module's package, merging its imports; gofmt formats the result at the end. The
+ * scenarios are in the external test package `<pkg>_test`, which imports the module's package like any other.
+ */
+function goFile(node: GraphNode, part: Part, context: MapContext, imports: Set<string>, block: string): Step {
+    const module = moduleOf(node);
+    const external = part === 'scenarios';
     const pkg = external ? `${pkgOf(module)}_test` : pkgOf(module);
     const own = external ? undefined : importPath(module, context);
     return {
-        kind: 'template', file: `${dirOf(module)}/${file}`, write: existing => {
+        kind: 'template', file: `${dirOf(module)}/${fileOf(node, part, context)}`, write: existing => {
             const text = existing ?? `package ${pkg}\n`;
-            const match = /^package \w+\n(?:\nimport \(\n([\s\S]*?)\n\)\n)?/.exec(text)!;
-            const current = (match[1] ?? '').split('\n').map(l => l.trim().replace(/"/g, '')).filter(Boolean);
-            const all = [...new Set([...current, ...imports])].filter(i => i !== own).sort((a, b) => Number(a.includes('.')) - Number(b.includes('.')) || a.localeCompare(b));
-            const header = `package ${pkg}\n${all.length ? `\nimport (\n${all.map(i => `\t"${i}"`).join('\n')}\n)\n` : ''}`;
-            return `${header}${text.slice(match[0].length).replace(/\s+$/, '')}\n\n${block}\n`;
+            const match = /^((?:\/\/.*\n)*)package \w+\n(?:\nimport \(\n([\s\S]*?)\n\)\n)?/.exec(text)!;
+            const current = (match[2] ?? '').split('\n').map(l => l.trim().replace(/"/g, '')).filter(Boolean);
+            const imported = importBlock([...current, ...imports].filter(i => i !== own), context.name);
+            return `${match[1]}package ${pkg}\n${imported && `\n${imported}`}${text.slice(match[0].length).replace(/\s+$/, '')}\n\n${block}\n`;
         }
     };
 }
@@ -969,10 +1073,13 @@ function last(qn: string): string {
     return qn.slice(qn.lastIndexOf('.') + 1);
 }
 
-/** A node's `describe` text and annotation as Go comment lines, for a template; empty without a text. */
+/**
+ * A node's `describe` text and annotation as Go comment lines, for a template; empty without a text. Without the
+ * indentation of its lines, which gofmt reads as a code block and separates from the marker line that follows.
+ */
 function about(node: GraphNode): string {
     const text = aboutOf(node);
-    return text ? text.split('\n').map(line => line.trimEnd() ? `// ${line.trimEnd()}` : '//').join('\n') : '';
+    return text ? text.split('\n').map(line => line.trim() ? `// ${line.trim()}` : '//').join('\n') : '';
 }
 
 function task(what: string): Step {
@@ -1009,7 +1116,7 @@ const GO_NAMES = new Set([
 ]);
 
 /**
- * A scenario becomes `TestScenario<Name>` in its module's test file: the given rows built with `New<Entity>`, an
+ * A scenario becomes `TestScenario<Name>` in its module's `scenarios_test.go`: the given rows built with `New<Entity>`, an
  * ID each, the given values and a sample for every other required field; the actor built with `access.New<Actor>`
  * and its given fields (`access.System()` when the scenario has none, which the actions do not check); then per
  * step the actor it switches to, one call of the action and the assertions of its `then`, in order on the same rows.
@@ -1017,20 +1124,19 @@ const GO_NAMES = new Set([
  */
 function scenarioTestSteps(scenario: GraphNode, context: MapContext): Step[] {
     const name = `TestScenario${pascal(last(scenario.qn))}`;
-    const file = 'scenarios_test.go';
     const imports = new Set(['testing']);
     try {
         const test = scenarioTest(scenario, context, imports);
         const does = scenario.data.describe ? `: ${String(scenario.data.describe).trim().replace(/\s+/g, ' ')}` : '.';
-        const helper = goFile(scenario.module, file, context, new Set(), context.render('go/ptr.go.njk', {}), true) as Extract<Step, { kind: 'template' }>;
+        const helper = goFile(scenario, 'scenarios', context, new Set(), context.render('go/ptr.go.njk', {})) as Extract<Step, { kind: 'template' }>;
         return [
             { ...helper, write: existing => existing?.includes('\nfunc ptr[') ? existing : helper.write(existing) },
-            goFile(scenario.module, file, context, imports, context.render('tests/scenario.go.njk', { name, qn: scenario.qn, does, ...test }), true)
+            goFile(scenario, 'scenarios', context, imports, context.render('tests/scenario.go.njk', { name, qn: scenario.qn, does, ...test }))
         ];
     } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
         const code = context.render('tests/skipped.go.njk', { name, qn: scenario.qn });
-        return [goFile(scenario.module, file, context, new Set(['testing']), code, true), task(`write the test ${name}: ${error.message}`)];
+        return [goFile(scenario, 'scenarios', context, new Set(['testing']), code), task(`write the test ${name}: ${error.message}`)];
     }
 }
 

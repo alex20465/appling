@@ -1,11 +1,11 @@
 import type { MapContext, Step } from '@appling/codegen';
 import { throughPath, type ExprData, type GraphNode, type TypeData } from '@appling/model';
-import { annotation, children, doc, importOnReady, leftToCode, pythonFile, task, template } from './files.js';
+import { annotation, blockSteps, children, doc, fileOf, importOnReady, leftToCode, moduleOf, pythonFile, task, template } from './files.js';
 import { actionGuard, canName, enforced, guardedCreate, policyImport } from './access.js';
 import { scope, storedFields } from './models.js';
 import { preconditionTests, transitionTests } from './behavior-tests.js';
 import { covered } from './fixtures.js';
-import { appOf, constantOf, lastOf, parentOf, python, q, snake, wrap, type PythonScope } from './python.js';
+import { appOf, constantOf, eventTransitionName, lastOf, parentOf, python, q, snake, wrap, type PythonScope } from './python.js';
 
 interface Code {
     lines: string[];
@@ -31,7 +31,7 @@ export function eventSteps(event: GraphNode, context: MapContext): Step[] {
     return [template(`${appOf(event.module)}/events.py`, existing => pythonFile(existing, ['from django.dispatch import Signal'], context.render('behavior/event.py.njk', { name: snake(lastOf(event.qn)) })))];
 }
 
-/** An action becomes a function in `actions.py`: preconditions, state transitions and effects, in one transaction. */
+/** An action becomes a function in the app's actions: preconditions, state transitions and effects, in one transaction. */
 export function actionSteps(action: GraphNode, context: MapContext): Step[] {
     const code: Code = { lines: [], imports: new Set(), tasks: [], action: lastOf(action.qn) };
     const entity = action.data.entity ? context.node(action.data.entity as string) : undefined;
@@ -74,7 +74,7 @@ export function actionSteps(action: GraphNode, context: MapContext): Step[] {
     ];
     const body = context.render('behavior/action.py.njk', { atomic, name: snake(lastOf(action.qn)), params, doc: doc(action), body: code.lines });
     const tests = preconditions.length && !covered(context).has(action.qn) ? preconditionTests(action, context) : [];
-    return [template(`${appOf(action.module)}/actions.py`, existing => pythonFile(existing, code.imports, body)), ...code.tasks, ...tests];
+    return [...blockSteps(action, 'actions', [snake(lastOf(action.qn))], code.imports, body, context), ...code.tasks, ...tests];
 }
 
 /** The tests of a transition, unless a scenario runs its action: then the scenario test replaces them. */
@@ -225,8 +225,9 @@ function raiseError(qn: string, context: MapContext, code: Code): string {
 }
 
 /**
- * Transitions triggered by an event become signal receivers in `handlers.py`, connected when the app is ready. A
- * machine also needs `InvalidTransition` in its app's `errors.py`, which exists otherwise only with a declared error.
+ * Transitions triggered by an event become a function beside the actions of the machine's entity, which a signal
+ * receiver in `handlers.py` calls; the receivers are connected when the app is ready. A machine also needs
+ * `InvalidTransition` in its app's `errors.py`, which exists otherwise only with a declared error.
  */
 export function machineSteps(machine: GraphNode, context: MapContext): Step[] {
     const field = context.node(machine.data.field as string);
@@ -242,13 +243,23 @@ export function machineSteps(machine: GraphNode, context: MapContext): Step[] {
             continue;
         }
         const instance = lastOf(carrier.qn);
-        const code: Code = { lines: [], imports: new Set(['from django.dispatch import receiver']), tasks: [] };
-        code.imports.add(`from ${appOf(event.module)}.events import ${snake(lastOf(eventQn))}`);
+        const app = appOf(machine.module);
+        const code: Code = { lines: [], imports: new Set([`from ${appOf(entity.module)}.models import ${lastOf(entity.qn)}`]), tasks: [] };
         transitionChain(transitions, instance, snake(lastOf(eventQn)), context, { ...scope(context, code.imports), self: instance }, code);
         code.lines.push(`${instance}.${code.deletes ? 'delete' : 'save'}()`);
-        const name = `${snake(lastOf(machine.qn))}_on_${snake(lastOf(eventQn))}`;
-        const body = context.render('behavior/machine-receiver.py.njk', { event: snake(lastOf(eventQn)), name, instance, body: code.lines });
-        steps.push(template(`${appOf(machine.module)}/handlers.py`, existing => pythonFile(existing, code.imports, body)), importOnReady(machine.module, 'handlers'), ...code.tasks);
+        const name = eventTransitionName(machine, event);
+        const body = context.render('behavior/action.py.njk', {
+            atomic: false, name, params: [`${instance}: ${lastOf(entity.qn)}`], body: code.lines,
+            doc: `    """The transitions of ${lastOf(machine.qn)} when ${lastOf(eventQn)} happens."""`
+        });
+        const receiver = context.render('behavior/machine-receiver.py.njk', { event: snake(lastOf(eventQn)), name, instance });
+        const imports = ['from django.dispatch import receiver', `from ${app} import actions`, `from ${appOf(event.module)}.events import ${snake(lastOf(eventQn))}`];
+        steps.push(
+            ...blockSteps(machine, 'actions', [name], code.imports, body, context),
+            template(`${app}/handlers.py`, existing => pythonFile(existing, imports, receiver)),
+            importOnReady(machine.module, 'handlers'),
+            ...code.tasks
+        );
     }
     return steps;
 }
@@ -264,6 +275,7 @@ export function jobSteps(job: GraphNode, context: MapContext): Step[] {
     const instance = snake(lastOf(entity.qn));
     const imports = new Set([`from ${appOf(action.module)}.actions import ${snake(lastOf(action.qn))}`, `from ${appOf(entity.module)}.models import ${lastOf(entity.qn)}`]);
     if (job.data.schedule) {
+        const tasks = moduleOf(context, app, 'jobs');
         const filter = job.data.filter ? q(job.data.filter as ExprData, storedFields(entity, context), context.node, scope(context, imports)) : 'models.Q()';
         if (!filter) return [task(`select the rows of ${lastOf(job.qn)} where ${job.props.filter}`)];
         imports.add('from django.db import models');
@@ -271,10 +283,10 @@ export function jobSteps(job: GraphNode, context: MapContext): Step[] {
         const body = context.render('behavior/job-task.py.njk', { name, instance, model: lastOf(entity.qn), filter, action: snake(lastOf(action.qn)) });
         const command = context.render('behavior/job-command.py.njk', { name, help: `Runs the job ${lastOf(job.qn)}, scheduled as "${job.data.schedule}".` });
         return [
-            template(`${app}/jobs.py`, existing => pythonFile(existing, imports, body)),
+            template(fileOf(tasks), existing => pythonFile(existing, imports, body)),
             template(`${app}/management/__init__.py`, existing => existing ?? ''),
             template(`${app}/management/commands/__init__.py`, existing => existing ?? ''),
-            template(`${app}/management/commands/${name}.py`, () => pythonFile(undefined, ['from django.core.management.base import BaseCommand', `from ${app}.jobs import ${name}`], command)),
+            template(`${app}/management/commands/${name}.py`, () => pythonFile(undefined, ['from django.core.management.base import BaseCommand', `from ${tasks} import ${name}`], command)),
             leftToCode(`schedule "python manage.py ${name}" with cron "${job.data.schedule}"`)
         ];
     }

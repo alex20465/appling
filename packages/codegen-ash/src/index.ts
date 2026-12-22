@@ -8,6 +8,7 @@ import { elixirString, lastOf, moduledoc, parentOf, withModuledoc } from './elix
 import { migrationSteps } from './migrations.js';
 import { hasPages, layoutSteps, navigationSteps, pageSteps } from './pages.js';
 import { actorAttributeSpecs, actorFieldSteps, actorSteps, constrainRoles, homeAt, homeFields } from './actors.js';
+import { generatorSetup, generatorStep } from './generator.js';
 import { actorCheckSteps, closeResource, enforced, policySteps, policyTask, roleCalculations, roleSteps } from './roles.js';
 import { tenantSteps } from './tenants.js';
 import { check, defaultValue, invariantTests, transitionTests } from './model-tests.js';
@@ -41,6 +42,7 @@ const extension: CodegenExtension = {
             { kind: 'command', run: ['mix', 'igniter.new', app(context), ...(pages ? ['--with', 'phx.new', '--with-args=--no-install'] : []), '--install', install.join(','), '--yes', '--no-git'], cwd: '..', creates: ['mix.exs', 'lib/'] },
             ...(api && !pages ? [mix(['igniter.install', 'ash_json_api,bandit'])] : []),
             ...encryptionSetup(context),
+            ...generatorSetup(context),
             { kind: 'command', run: ['mix', 'ash.codegen', 'initial_resources'], phase: 3, ...secretPlaceholders(context) }
         ];
     },
@@ -85,7 +87,8 @@ const extension: CodegenExtension = {
             case 'ExternalKey': return externalKeySteps(node, context);
             case 'UseCase': return [task(`implement ${lastOf(node.qn)} as a Reactor or a generic action`)];
             case 'Role': return roleSteps(node, context);
-            case 'Actor': return [...actorSteps(node, context, patchResource), ...actorCheckSteps(node, context)];
+            // An actor that is a resource of its own gets a generator like an entity.
+            case 'Actor': return [...actorSteps(node, context, patchResource), ...actorCheckSteps(node, context), ...(homeAt(node, context)?.resource ? [generatorStep(node, context)] : [])];
             case 'Tenant': return tenantSteps(node, context);
             case 'Param':
             case 'ErrorDecl':
@@ -118,7 +121,8 @@ function entitySteps(entity: GraphNode, context: MapContext): Step[] {
         { ...mix(['ash.gen.resource', typeModule(entity, context), '--domain', moduleName(entity.module, context),
             '--default-actions', 'read,create,update,destroy', '--uuid-primary-key', 'id', ...(specs.length ? ['--attribute', specs.join(',')] : []),
             '--extend', 'postgres', '--timestamps']), creates: [fileOf(entity, context)] },
-        patch(fileOf(entity, context), existing => patchResource(existing, entity, context))
+        patch(fileOf(entity, context), existing => patchResource(existing, entity, context)),
+        generatorStep(entity, context)
     ];
 }
 

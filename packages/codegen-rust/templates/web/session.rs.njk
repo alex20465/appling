@@ -20,7 +20,7 @@ pub struct SignIn {
 /// GET /sign-in: the sign in form.
 #[debug_handler]
 async fn form(ViewEngine(v): ViewEngine<TeraView>, Query(input): Query<Notice>) -> Result<Response> {
-    format::render().view(&v, "appling/sign_in.html", data!({ "title": "Sign in", "notice": input.notice }))
+    crate::views::session::sign_in(&v, input.notice)
 }
 
 /// POST /sign-in: checks the password and keeps the user's token in a cookie.

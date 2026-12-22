@@ -1,5 +1,5 @@
 {# A projection: a REST framework model serializer; computed fields that follow references read their `source` path.
-   Fields guarded by field policies are hidden from actors who may not read them. In <app>/serializers.py. #}
+   Fields guarded by field policies are hidden from actors who may not read them. In <app>/serializers/<entity>.py. #}
 {% import "python/macros.njk" as py %}
 class {{ name }}(serializers.ModelSerializer):
 {% block docstring %}

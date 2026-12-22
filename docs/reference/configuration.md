@@ -81,19 +81,20 @@ A list of targets. `appling generate` produces one project per target, in order,
 | `out` | string, required | The output folder, relative to the current folder for the CLI and to the workspace folder for the MCP server. It must be missing or empty for `appling generate` |
 | `options` | object, optional | Passed to the extension as `context.options` |
 
-The built in extensions read two options:
+The built in extensions read three options:
 
 | Option | Extensions | Meaning |
 |---|---|---|
 | `name` | all (read by the code generation core) | The project name, available to the extension as `context.name`. Default: the name of the `out` folder |
 | `templates` | all (read by the code generation core) | The folder of [template overrides](../codegen/templates.md), relative to the folder of `appling.config.json`. Default: `.appling/templates/<target>`, such as `.appling/templates/django` |
+| `structure` | all | `"flat"` keeps the file paths of a project generated before the structure per entity, so [`--sync`](../codegen/sync.md) still finds its files. Default: one file per entity. Each extension's page shows both: [Django](../codegen/django.md#project-structure), [Ash](../codegen/ash.md#project-structure), [Go](../codegen/go.md#project-structure), [Rust](../codegen/rust.md#project-structure) |
 
 | Extension | Notes |
 |---|---|
 | `@appling/codegen-django` | The name becomes the uv project name (`uv init --bare --name <name>`). Needs `uv` |
 | `@appling/codegen-ash` | The project is created with `mix igniter.new <name>` next to the output folder, so the name must equal the `out` folder's name; leave `name` out. Needs Elixir 1.17 or later and the `igniter_new` archive, plus the `phx_new` archive when the model has pages |
 | `@appling/codegen-go` | The name becomes the Go module path (`go mod init <name>`). Needs Go 1.22 or later |
-| `@appling/codegen-rust` | The name, lowercased and with every character other than a letter, a digit or `_` replaced by `_`, becomes the crate name (`loco new`), and the last part of `out` must equal it. Needs Rust 1.94 or later and the Loco CLI 1.4 |
+| `@appling/codegen-rust` | The name, lowercased and with every character other than a letter, a digit or `_` replaced by `_`, becomes the crate name (`loco new`), and the last part of `out` must equal it. Needs Rust 1.94 or later with rustfmt and the Loco CLI 1.4 |
 
 What each extension generates is described in [Django](../codegen/django.md), [Ash](../codegen/ash.md), [Go](../codegen/go.md) and [Rust](../codegen/rust.md). Third party extensions may read more options; see [Writing extensions](../codegen/extensions.md).
 
@@ -185,13 +186,14 @@ The task registry: one entry per graph node, with what was generated and what is
       "layer": "domain",
       "status": "partial",
       "steps": [
-        "template: sales/tests.py",
-        "task: write the test bodies of OrderTotalNeverNegativeTest in sales/tests.py"
+        "template: sales/tests/__init__.py",
+        "template: sales/tests/test_order.py",
+        "task: write the test bodies of OrderTotalNeverNegativeTest in sales/tests/test_order.py"
       ],
-      "files": ["sales/tests.py"],
+      "files": ["sales/tests/__init__.py", "sales/tests/test_order.py"],
       "missing": [
         {
-          "what": "write the test bodies of OrderTotalNeverNegativeTest in sales/tests.py",
+          "what": "write the test bodies of OrderTotalNeverNegativeTest in sales/tests/test_order.py",
           "context": {
             "props": { "label": "total never negative", "condition": "total >= 0" },
             "related": [{ "qn": "sales.Order.total", "kind": "Field", "edge": "uses" }]

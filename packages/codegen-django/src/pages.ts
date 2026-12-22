@@ -1,16 +1,37 @@
-import { aboutOf, pagesAt, type MapContext, type Step } from '@appling/codegen';
+import { aboutOf, flatStructure, pagesAt, type MapContext, type Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { inputLines, pageSizeName, queryCall, queryCode, sourcePath } from './application.js';
 import { canName, enforced, fieldGuards, policyImport } from './access.js';
-import { children, comment, doc, includeStep, pythonFile, routesStep, task, template } from './files.js';
+import { children, comment, doc, includeStep, moduleOf, ownerOf, pythonFile, routesStep, task, template, writeModule } from './files.js';
 import { appOf, lastOf, snake } from './python.js';
 import { layoutOfPage } from './layout.js';
 
-/** What the helpers at the head of `pages.py` use. */
+/** What the page helpers use. */
 const HELPER_IMPORTS = [
     'import json', 'from decimal import Decimal', 'from django.shortcuts import get_object_or_404', 'from django.utils import timezone',
     'from django.utils.dateparse import parse_date, parse_datetime, parse_duration', 'from django.utils.translation import get_language'
 ];
+const HELPERS = ['label', 'posted', 'value'];
+
+/**
+ * Adds a view to an app's page views. In the flat structure the helpers head `pages.py`; otherwise they are
+ * `<app>/helpers.py` and the view goes to the module of its owner in `views/`, which imports the helpers it calls.
+ */
+function viewSteps(app: string, owner: string, name: string, imports: Set<string>, view: string, context: MapContext): Step[] {
+    const helperImports = [...HELPER_IMPORTS, `from ${app}.messages import LABELS`];
+    const helpers = context.render('pages/helpers.py.njk', {});
+    const defined = (existing: string | undefined) => !!existing?.includes(`\ndef ${name}(`);
+    if (flatStructure(context)) {
+        return [template(`${app}/pages.py`, existing => defined(existing) ? existing! : pythonFile(existing ?? helpers, [...helperImports, ...imports], view))];
+    }
+    const used = HELPERS.filter(helper => view.includes(`${helper}(`));
+    if (used.length) imports.add(`from ${app}.helpers import ${used.join(', ')}`);
+    if (view.includes('get_object_or_404(')) imports.add('from django.shortcuts import get_object_or_404');
+    return [
+        template(`${app}/helpers.py`, existing => existing ?? pythonFile(undefined, helperImports, helpers)),
+        ...writeModule(moduleOf(context, app, 'pages', owner), [name], existing => defined(existing) ? existing! : pythonFile(existing, imports, view))
+    ];
+}
 
 /** How `posted()` in the page helpers reads a form value of a primitive type, and the input that asks for it. */
 const POSTED: { [primitive: string]: [kind: string, widget: string] } = {
@@ -39,13 +60,13 @@ function formInput(input: GraphNode, context: MapContext, imports: Set<string>):
 }
 
 /**
- * A page becomes a Django view in `pages.py` that collects its components (list, detail, form) for the
+ * A page becomes a Django view that collects its components (list, detail, form) for the
  * shared `page.html` template, and a route in the app's `urls.py` at the site root. Row actions and forms
  * post to one runner view per action, which calls the generated action and reports the outcome.
  */
 export function pageSteps(page: GraphNode, context: MapContext): Step[] {
     const app = appOf(page.module);
-    const imports = new Set([...HELPER_IMPORTS, 'from django.shortcuts import render', `from ${app}.messages import LABELS`]);
+    const imports = new Set(['from django.shortcuts import render']);
     const tasks: Step[] = [];
     const runners: GraphNode[] = [];
     const route = String(page.data.route);
@@ -115,18 +136,23 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
     }
     const name = snake(lastOf(page.qn));
     const view = context.render('pages/view.py.njk', { name, params, doc: doc(page), body: lines, template: `${app}/page.html`, title: title(lastOf(page.qn)), layout: layout?.template ?? '' });
-    const helpers = context.render('pages/helpers.py.njk', {});
+    const views = viewsOf(app, context);
     return [
         template(`${app}/messages.py`, existing => existing ?? 'LABELS = {}\n'),
-        template(`${app}/pages.py`, existing => pythonFile(existing ?? helpers, imports, view)),
+        ...viewSteps(app, ownerOf(page, context), name, imports, view, context),
         ...sharedTemplates(app, context),
-        routesStep(app, 'urls', 'pages', [`    path(${JSON.stringify(djangoRoute(route))}, pages.${name}),`], context),
+        routesStep(app, 'urls', views, [`    path(${JSON.stringify(djangoRoute(route))}, ${views}.${name}),`], context),
         includeStep(app, 'urls', ''),
         // the admin site that startproject mounts at admin/ would shadow the page
         ...(/^\/?admin(\/|$)/.test(route) ? [template('config/urls.py', existing => existing!.replace("path('admin/', admin.site.urls)", "path('django-admin/', admin.site.urls)"))] : []),
         ...[...new Set(runners)].flatMap(action => runnerSteps(action, context)),
         ...tasks
     ];
+}
+
+/** The name an app's URL module knows its page views by: `pages`, or `views` with Django's own names. */
+function viewsOf(app: string, context: MapContext): string {
+    return moduleOf(context, app, 'pages').slice(app.length + 1);
 }
 
 /**
@@ -160,7 +186,7 @@ function runnerSteps(action: GraphNode, context: MapContext): Step[] {
     const app = appOf(action.module);
     const entity = action.data.entity ? context.node(action.data.entity as string) : undefined;
     const name = snake(lastOf(action.qn));
-    const imports = new Set([...HELPER_IMPORTS, `from ${app}.messages import LABELS`, 'from django.contrib import messages', 'from django.shortcuts import redirect', 'from django.views.decorators.http import require_POST', `from ${app}.actions import ${name}`]);
+    const imports = new Set(['from django.contrib import messages', 'from django.shortcuts import redirect', 'from django.views.decorators.http import require_POST', `from ${app}.actions import ${name}`]);
     const errors = children(action, context, 'ErrorDecl').map(e => lastOf(e.qn));
     if (context.graph.nodes.some(n => n.kind === 'Transition' && n.data.action === action.qn)) errors.push('InvalidTransition');
     if (errors.length) imports.add(`from ${app}.errors import ${errors.join(', ')}`);
@@ -178,11 +204,11 @@ function runnerSteps(action: GraphNode, context: MapContext): Step[] {
         label: lastOf(action.qn),
         call: `${name}(${[...(instance ? [instance] : []), ...inputs, 'actor=request.user'].join(', ')})`
     });
-    const helpers = context.render('pages/helpers.py.njk', {});
+    const views = viewsOf(app, context);
     return [
-        template(`${app}/pages.py`, existing => existing?.includes(`def run_${name}(`) ? existing : pythonFile(existing ?? helpers, imports, view)),
+        ...viewSteps(app, ownerOf(action, context), `run_${name}`, imports, view, context),
         template(`${app}/urls.py`, existing => {
-            const line = `    path("${app}/${name}/${entity ? '<int:id>/' : ''}", pages.run_${name}),`;
+            const line = `    path("${app}/${name}/${entity ? '<int:id>/' : ''}", ${views}.run_${name}),`;
             return existing!.includes(line) ? existing! : existing!.replace(/\n\]\n$/, `\n${line}\n]\n`);
         }),
         ...pagesAt(`/${app}/${name}${entity ? '/{id}' : ''}`, context).map(taken => task(`move the route of the page ${lastOf(taken.qn)}: the runner of ${lastOf(action.qn)} answers /${app}/${name}/ as well`))

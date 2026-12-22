@@ -1,15 +1,11 @@
 import type { MapContext, Step } from '@appling/codegen';
-import { Simulator, UNKNOWN, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type TypeData, type Value } from '@appling/model';
+import { Simulator, UNKNOWN, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type TypeData } from '@appling/model';
 import { homeAt } from './actors.js';
 import { constant, lastOf, parentOf, validation } from './elixir.js';
-import { fieldsOf, relationTarget, snake, storedAttributes, typeModule } from './naming.js';
+import { generatorCall, sample, varies, type Sample } from './generator.js';
+import { actionFunction, callArguments, createFunction } from './interface.js';
+import { fieldsOf, relationTarget, snake, storedAttributes } from './naming.js';
 import { testSteps, type TestCase } from './tests.js';
-
-/** A value a test may give an attribute, as Elixir and as the simulator sees it (UNKNOWN when the test must not rely on it). */
-interface Sample {
-    elixir: string;
-    value: Value;
-}
 
 const simulators = new WeakMap<Graph, Simulator>();
 
@@ -34,10 +30,11 @@ export function defaultValue(field: GraphNode, context: MapContext): string | un
 }
 
 /**
- * The tests of an invariant enforced as a validation. They build a changeset for the resource's `create`
- * action, which runs the validations without a database: the sample input must be valid, and an input whose
- * one attribute the simulator proves to break this invariant (and no other validation) must not. Without a
- * sample input or without such an attribute value, a case stays a registry task.
+ * The tests of an invariant enforced as a validation. They build a changeset for the resource's `create` action
+ * with `changeset_to_create_<resource>` of the domain, which runs the validations without writing a row: the
+ * sample input must be valid, and an input whose one attribute the simulator proves to break this invariant (and
+ * no other validation) must not. Without a sample input or without such an attribute value, a case stays a
+ * registry task.
  */
 export function invariantTests(invariant: GraphNode, context: MapContext): Step[] {
     const entity = context.node(parentOf(invariant.qn))!;
@@ -45,9 +42,9 @@ export function invariantTests(invariant: GraphNode, context: MapContext): Step[
     const cases = ['holds for valid records', 'rejects violations'];
     const input = check(invariant, context) ? sampleInput(entity, context) : undefined;
     if (!input) return testSteps(invariant, entity, title, cases, context);
-    const resource = typeModule(entity, context);
+    const create = createFunction(entity, context);
     const changeset = (attributes: [string, string][]) =>
-        `changeset = Ash.Changeset.for_create(${resource}, :create, %{${attributes.map(([n, v]) => `${n}: ${v}`).join(', ')}}, authorize?: false)`;
+        `changeset = ${create.domain}.changeset_to_${create.name}(${callArguments(undefined, attributes, ['authorize?: false'])})`;
     const violation = violating(invariant, entity, input.record, context);
     const tests: TestCase[] = [
         { name: cases[0], body: [changeset(input.attributes), 'assert changeset.valid?'] },
@@ -56,19 +53,21 @@ export function invariantTests(invariant: GraphNode, context: MapContext): Step[
             body: violation && [changeset([...input.attributes.filter(([n]) => n !== violation[0]), violation]), 'refute changeset.valid?']
         }
     ];
-    return testSteps(invariant, entity, title, tests, context);
+    return [...testSteps(invariant, entity, title, tests, context), create.define];
 }
 
 /**
  * An input for the `create` action that every translated invariant accepts: a sample value for every required
- * stored attribute without a default. Undefined when the model does not say enough, such as a required
- * relationship, a value type, a file, a default that does not translate, or an actor resource.
+ * stored attribute without a default, which are the values the resource's generator gives a row too, but for
+ * `fixed`: the samples the generator gives another value on every row. Undefined when the model does not say
+ * enough, such as a required relationship, a value type, a file, a default that does not translate, or an actor
+ * resource.
  */
-function sampleInput(entity: GraphNode, context: MapContext): { attributes: [string, string][], defaults: [string, string][], record: SimRecord } | undefined {
+function sampleInput(entity: GraphNode, context: MapContext): { attributes: [string, string][], fixed: [string, string][], record: SimRecord } | undefined {
     if (homeAt(entity, context)) return undefined;
     const record: SimRecord = { $type: entity.qn };
     const attributes: [string, string][] = [];
-    const defaults: [string, string][] = [];
+    const fixed: [string, string][] = [];
     for (const field of fieldsOf(entity, context)) {
         const type = field.data.type as TypeData;
         const name = lastOf(field.qn);
@@ -82,9 +81,7 @@ function sampleInput(entity: GraphNode, context: MapContext): { attributes: [str
             continue;
         }
         if (field.data.default) {
-            const value = defaultValue(field, context);
-            if (value === undefined) return undefined;
-            defaults.push([name, value === '&DateTime.utc_now/0' ? 'DateTime.utc_now()' : value]);
+            if (defaultValue(field, context) === undefined) return undefined;
             record[name] = simulator(context).evaluate(field.data.default as ExprData, { self: record });
             continue;
         }
@@ -95,10 +92,11 @@ function sampleInput(entity: GraphNode, context: MapContext): { attributes: [str
         const value = sample(name, type, context);
         if (!value) return undefined;
         attributes.push([name, value.elixir]);
+        if (varies(field) && value.value !== UNKNOWN) fixed.push([name, value.elixir]);
         record[name] = value.value;
     }
     if (!enforcedInvariants(entity, context).every(i => holds(i, context, record))) return undefined;
-    return { attributes, defaults, record };
+    return { attributes, fixed, record };
 }
 
 /**
@@ -125,10 +123,10 @@ function violating(invariant: GraphNode, entity: GraphNode, record: SimRecord, c
 }
 
 /**
- * The tests of a transition. They build a changeset for the update action AshStateMachine runs it with, on a
- * record struct built from the sample input, which runs the transition check without a database: from an
- * allowed state the changeset must be valid, from a state no transition of that action leaves it must carry
- * AshStateMachine's NoMatchingTransition error. The first case needs the simulator to prove the action's
+ * The tests of a transition. They seed a row with the resource's generator in the state they start from and
+ * build a changeset for the update action AshStateMachine runs the transition with, with `changeset_to_<action>`
+ * of the domain, which runs the transition check: from an allowed state the changeset must be valid, from a
+ * state no transition of that action leaves it must carry AshStateMachine's NoMatchingTransition error. The first case needs the simulator to prove the action's
  * preconditions and guards true and the entity's translated invariants true after the transition, with no
  * effect changing a field they read. Without a single target state for the action, a sample input or sample
  * values for its required arguments, a case stays a registry task.
@@ -143,11 +141,10 @@ export function transitionTests(transition: GraphNode, context: MapContext): Ste
     const input = plan && sampleInput(entity, context);
     if (!plan || !input) return testSteps(transition, entity, title, cases, context);
     const state = lastOf(stateField.qn);
-    const resource = typeModule(entity, context);
-    const pairs = (values: [string, string][]) => values.map(([n, v]) => `${n}: ${v}`).join(', ');
+    const run = actionFunction(entity, plan.action, context);
     const changeset = (from: string) => [
-        `record = struct!(${resource}, %{${pairs([...input.attributes, ...input.defaults.filter(([n]) => n !== state), [state, `:${from}`]])}})`,
-        `changeset = Ash.Changeset.for_update(record, :${plan.action}, %{${pairs(plan.arguments)}}, authorize?: false)`
+        `record = generate(${generatorCall(entity, [...input.fixed, [state, `:${from}`]], context)})`,
+        `changeset = ${run.domain}.changeset_to_${run.name}(${callArguments('record', plan.arguments, ['authorize?: false'])})`
     ];
     const literals = context.children((stateField.data.type as TypeData).decl!).map(l => lastOf(l.qn));
     const allowed = new Set(plan.transitions.flatMap(t => t.data.from as string[]));
@@ -164,9 +161,9 @@ export function transitionTests(transition: GraphNode, context: MapContext): Ste
 }
 
 /**
- * The tests of an action's preconditions. Each builds a changeset for the action's update action on a record
- * struct from the sample input, in the first state the action's transitions leave, which runs the precondition
- * validations without a database. A case gets a body when the precondition translates to a validation, the
+ * The tests of an action's preconditions. Each seeds a row with the resource's generator, in the first state the
+ * action's transitions leave, and builds a changeset for the action's update action with `changeset_to_<action>`
+ * of the domain, which runs the precondition validations. A case gets a body when the precondition translates to a validation, the
  * simulator proves the earlier preconditions true and this one false on that record, and every attribute the
  * condition compares is set (Ash's `compare` and `attribute_*` validations pass on nil); the changeset must
  * then be invalid with the precondition's message. Without a sample input or sample values for the action's
@@ -185,9 +182,8 @@ export function preconditionTests(action: GraphNode, entity: GraphNode, context:
     const state = stateField && parentOf(stateField.qn) === entity.qn ? lastOf(stateField.qn) : undefined;
     const from = state ? (transition!.data.from as string[])[0] : undefined;
     const record: SimRecord = state ? { ...input.record, [state]: from! } : input.record;
-    const values: [string, string][] = [...input.attributes, ...input.defaults.filter(([n]) => n !== state), ...(state ? [[state, `:${from}`] as [string, string]] : [])];
-    const resource = typeModule(entity, context);
-    const pairs = (list: [string, string][]) => list.map(([n, v]) => `${n}: ${v}`).join(', ');
+    const values: [string, string][] = [...input.fixed, ...(state ? [[state, `:${from}`] as [string, string]] : [])];
+    const run = actionFunction(entity, snake(lastOf(action.qn)), context);
     const stored = storedAttributes(entity, context);
     const tests: TestCase[] = preconditions.map((precondition, i) => {
         const earlier = preconditions.slice(0, i).every(p => simulator(context).evaluate(p.condition, { self: record }) === true);
@@ -198,8 +194,8 @@ export function preconditionTests(action: GraphNode, entity: GraphNode, context:
         return {
             name: cases[i],
             body: [
-                `record = struct!(${resource}, %{${pairs(values)}})`,
-                `changeset = Ash.Changeset.for_update(record, :${snake(lastOf(action.qn))}, %{${pairs(args)}}, authorize?: false)`,
+                `record = generate(${generatorCall(entity, values, context)})`,
+                `changeset = ${run.domain}.changeset_to_${run.name}(${callArguments('record', args, ['authorize?: false'])})`,
                 'refute changeset.valid?',
                 `assert Enum.any?(changeset.errors, &(Map.get(&1, :message) == ${JSON.stringify(message)}))`
             ]
@@ -272,28 +268,6 @@ export function enforcedInvariants(entity: GraphNode, context: MapContext): Grap
 
 export function holds(invariant: GraphNode, context: MapContext, self: SimRecord): boolean {
     return simulator(context).evaluate(invariant.data.condition as ExprData, { self }) === true;
-}
-
-/** A sample value of a required attribute without a default; undefined when there is none, such as for a file. */
-export function sample(name: string, type: TypeData, context: MapContext): Sample | undefined {
-    if (type.decl) {
-        const decl = context.node(type.decl)!;
-        const first = decl.kind === 'Enum' ? context.children(decl.qn)[0] : undefined;
-        return first && { elixir: `:${lastOf(first.qn)}`, value: lastOf(first.qn) };
-    }
-    switch (type.primitive) {
-        case 'String':
-        case 'Text': return { elixir: JSON.stringify(`${name}-1`), value: UNKNOWN };
-        case 'Int': return { elixir: '1', value: 1 };
-        case 'Decimal':
-        case 'Money': return { elixir: 'Decimal.new("1")', value: 1 };
-        case 'Bool': return { elixir: 'false', value: false };
-        case 'Date': return { elixir: 'Date.utc_today()', value: UNKNOWN };
-        case 'DateTime': return { elixir: 'DateTime.utc_now()', value: UNKNOWN };
-        case 'Duration': return { elixir: 'Duration.new!(hour: 1)', value: 3_600_000 };
-        case 'Uuid': return { elixir: 'Ash.UUID.generate()', value: UNKNOWN };
-    }
-    return undefined;
 }
 
 /** The values tried on an attribute: a few numbers, both booleans, every enum literal; none for other types. */

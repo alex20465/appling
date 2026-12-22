@@ -7,7 +7,7 @@ The `@appling/codegen-go` extension writes one Go package per module, without a 
 
 ## Requirements
 
-Go 1.22 or later on the `PATH`. Setup runs `go mod init <name>` and adds [shopspring/decimal](https://github.com/shopspring/decimal) v1.6.0, which decimal and money values use, with `go get`. The last step runs `gofmt -w .` over the project, after every file is written; `gofmt` ships with Go but is not checked before the run.
+Go 1.22 or later on the `PATH`. Setup runs `go mod init <name>` and adds [shopspring/decimal](https://github.com/shopspring/decimal) v1.6.0, which decimal and money values use, with `go get`. Once every file is written, `go mod tidy` and a second `go get` settle the requirement in `go.mod`: direct when the code imports the decimal package, and marked `// indirect` as long as the model has no decimal or money value. The last step runs `gofmt -w .` over the project; `gofmt` ships with Go but is not checked before the run.
 
 ## Configuration
 
@@ -19,9 +19,94 @@ Go 1.22 or later on the `PATH`. Setup runs `go mod init <name>` and adds [shopsp
 }
 ```
 
-The Go module path is the project name: the `name` option, or the output folder's name. Each module becomes `internal/<module>`, so `sales` is imported as `shop/internal/sales`.
+| Option | Meaning |
+|---|---|
+| `name` | The project name, which is the Go module path. Default: the name of the output folder. |
+| `structure` | `"flat"` keeps one file per kind in each package, the paths of projects generated before the structure per entity (see [the flat structure](#the-flat-structure)). Default: one file per entity (see [project structure](#project-structure)). |
+
+Each module becomes `internal/<module>`, so `sales` is imported as `shop/internal/sales`.
 
 The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-go`; to change it for your project, see [templates](templates.md).
+
+## Project structure
+
+Each module is one package, and each entity of it is one file that holds everything of the entity, with its tests beside it. For a model with the modules `crm` and `sales`:
+
+```text
+build/shop/
+  go.mod, go.sum, AGENTS.md
+  internal/
+    access/access.go         actors, roles and the tenant
+    sales/
+      sales.go               the package comment and what belongs to no entity
+      sales_test.go          the tests of what sales.go holds
+      order.go               Order, NewOrder, Total, Validate, the enum OrderStatus and the value type Line that
+                             only Order uses, its checks and policies, the event OrderPlaced, the actions
+                             PlaceOrder and Cancel with their errors, the transitions of OrderFlow, its queries
+      order_test.go          the tests of Order's invariants, policies, transitions and preconditions
+      paymentreceived.go     the event PaymentReceived, which no action of sales emits
+      scenarios_test.go      the scenarios of the module, in the package sales_test
+    crm/
+      crm.go, crm_test.go
+      account.go, account_test.go
+      lead.go, lead_test.go
+  .appling/
+    tasks.json               the task registry
+```
+
+A package only gets the files its module needs. The file of an element follows from the model:
+
+| Element | File |
+|---|---|
+| `entity` with its fields, invariants and policies | `<entity>.go` |
+| `action` on, `machine` on and `query` from an entity of the same module, with their errors, policies and checks | the file of that entity |
+| `enum`, `value` | the file of the one entity or value type of the module whose fields use it; `<name>.go` when none or several use it |
+| `event` | the file of the entity when the actions and transitions that emit it all belong to one entity of the module; `<name>.go` otherwise |
+| an action without an entity, an action, machine or query on an entity of another module, the check and policies of a use case, the errors of an external system, `ErrInvalidTransition`, the package comment and the helper `ptr` | `<module>.go` |
+| tests | `<file>_test.go` beside the file of the element they test, with the helper `valid<Entity>()` in `<entity>_test.go` |
+| `scenario` | `scenarios_test.go`, one file per module |
+
+A file name is the name in lower case without underscores: `OrderLine` is in `orderline.go`. Go reads the ending of a file name after an underscore, such as `_test` or `_linux`, as a test file or a build constraint, so the name keeps no underscore of its own. In a file the declarations stand in the order of the model's layers: the types, the constructor and the methods of the entity, then its checks and policies, its events and actions, its transitions and its queries. `ptr` ends the file of the module.
+
+The scenarios of a module stay in one file. A scenario runs several actions over rows of several entities, also of other modules, so it belongs to no single entity. It is also the only file of the folder in the external test package `<module>_test`.
+
+The file of an entity never moves when the model grows; a renamed entity gets a file of the new name. An enum, a value type or an event follows its owner: an enum or value type moves into a file of its own once a second entity uses it, and an event once the actions of a second entity emit it. [`appling generate --sync`](sync.md) merges per file path: it writes the new file and removes the old one when you did not change it; an old file you changed stays, so carry your changes over and delete it.
+
+The structure follows what Go and its community practice:
+
+| Practice | Source |
+|---|---|
+| The packages of a server in `internal/`, each split into several files of one directory | [Go: organizing a Go module](https://go.dev/doc/modules/layout) |
+| No `pkg/` folder, which is no standard of Go | [Russ Cox on `golang-standards/project-layout`](https://github.com/golang-standards/project-layout/issues/117) |
+| One package per area of the domain, named after what it provides; no package per layer such as `models`, `services` or `controllers`, and no package per entity | [Dave Cheney: Practical Go](https://dave.cheney.net/practical-go/presentations/qcon-china.html), [Ben Johnson: standard package layout](https://www.gobeyond.dev/standard-package-layout/) |
+| No `util`, `common` or `helpers` package | [Google Go style: best practices](https://google.github.io/styleguide/go/best-practices), [Go code review comments](https://go.dev/wiki/CodeReviewComments) |
+| Files focused enough that a maintainer can tell which file holds something, named after what they hold | [Google Go style: best practices](https://google.github.io/styleguide/go/best-practices) |
+| In a file the types first, a constructor after its type, the methods grouped by receiver, and plain helper functions towards the end | [Uber Go style guide](https://github.com/uber-go/guide/blob/master/style.md) |
+| The package comment directly above the package clause | [Google Go style: decisions](https://google.github.io/styleguide/go/decisions), [Go code review comments](https://go.dev/wiki/CodeReviewComments) |
+| No interface without a consumer: an action takes its store functions as plain function parameters | [Go code review comments](https://go.dev/wiki/CodeReviewComments) |
+
+### The flat structure
+
+Projects generated before the structure per entity have one file per kind in each package. [`appling generate --sync`](sync.md) merges per file path, so such a project keeps its paths with the option `structure`:
+
+```json
+{ "extension": "@appling/codegen-go", "out": "build/shop", "options": { "structure": "flat" } }
+```
+
+The code is the same in both structures; only the files differ:
+
+| Flat | Default |
+|---|---|
+| `doc.go` | the package comment in `<module>.go` |
+| `support.go` | `ptr` in `<module>.go` |
+| `types.go` | `<entity>.go`, or `<name>.go` for an enum or value type without one entity |
+| `events.go` | `<entity>.go`, or `<name>.go` for an event without one entity |
+| `errors.go` | `<entity>.go` with the action that declares the error; `ErrInvalidTransition` in `<module>.go` |
+| `actions.go`, `machines.go`, `queries.go`, `policies.go` | `<entity>.go`, or `<module>.go` without an entity |
+| `<module>_test.go` | `<entity>_test.go`, and `<module>_test.go` for the tests of what `<module>.go` holds |
+| `scenarios_test.go` | `scenarios_test.go` |
+
+To move a project to the default structure, generate it again without the option into a new folder and carry your changes over; sync cannot move code between files.
 
 ## Model to Go
 
@@ -42,11 +127,11 @@ The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-
 | `machine` | transitions on an event become `<Machine>On<Event>(event) ([]any, error)` |
 | `errors` | `var Err<Name> = errors.New(...)` |
 | `role`, `actor`, `tenant` | the `access` package, see [Access](#access) |
-| `policy` | a function per policy and the `Can...` checks in `policies.go`, see [Policies](#policies) |
-| invariants | a test in `<module>_test.go` per invariant that `Validate` checks: `valid<Entity>()` (`New<Entity>()` plus a sample value for every other required field) passes `Validate`, and the same record with one field set to a value the simulator proves to break the invariant fails with its label. Without such a value the violation case stays skipped as a registry task |
-| transitions | unless a [scenario](#scenarios) calls the action, a test in `<module>_test.go` per transition an action runs: `valid<Entity>()` in a `from` state goes to the `to` state through the action, and the action refuses a state no transition of it leaves with `ErrInvalidTransition`. Once the model has a policy, the test passes the first declared actor (`access.New<Actor>()`) the simulator proves the policies let run the action. The test stays skipped as a registry task when the simulator cannot prove that the preconditions and the guard hold for the record and the sample inputs, when an earlier transition of the action could take the record, when a policy involved has no Go translation, when no actor is proven allowed, or when the action, the entity and the machine are in different modules; so do transitions on an event |
-| entity policies | a test in `<module>_test.go` per policy on a whole entity whose condition reads the actor only through `actor.is(...)` of actors or of roles without a condition: `allows permitted actors` passes the first declared actor (`access.New<Actor>()`) the simulator proves the policy lets through, with `valid<Entity>()`, to `Can<Op><Entity>` and expects true for each operation the policy covers where every whole record policy of that operation reads the actor that way and lets the actor through; `denies other actors` expects false for every covered operation for the first actor the simulator proves the policy keeps out. A case without such an actor stays skipped as a registry task. Field policies, policies on actions, queries and use cases, conditions that read actor fields or the tenant, and entities without a valid record keep the test skipped |
-| preconditions | skipped tests in `<module>_test.go`; an action a scenario calls gets none |
+| `policy` | a function per policy and the `Can...` checks, see [Policies](#policies) |
+| invariants | a test in `<entity>_test.go` per invariant that `Validate` checks: `valid<Entity>()` (`New<Entity>()` plus a sample value for every other required field) passes `Validate`, and the same record with one field set to a value the simulator proves to break the invariant fails with its label. Without such a value the violation case stays skipped as a registry task |
+| transitions | unless a [scenario](#scenarios) calls the action, a test in `<entity>_test.go` per transition an action runs: `valid<Entity>()` in a `from` state goes to the `to` state through the action, and the action refuses a state no transition of it leaves with `ErrInvalidTransition`. Once the model has a policy, the test passes the first declared actor (`access.New<Actor>()`) the simulator proves the policies let run the action. The test stays skipped as a registry task when the simulator cannot prove that the preconditions and the guard hold for the record and the sample inputs, when an earlier transition of the action could take the record, when a policy involved has no Go translation, when no actor is proven allowed, or when the action, the entity and the machine are in different modules; so do transitions on an event |
+| entity policies | a test in `<entity>_test.go` per policy on a whole entity whose condition reads the actor only through `actor.is(...)` of actors or of roles without a condition: `allows permitted actors` passes the first declared actor (`access.New<Actor>()`) the simulator proves the policy lets through, with `valid<Entity>()`, to `Can<Op><Entity>` and expects true for each operation the policy covers where every whole record policy of that operation reads the actor that way and lets the actor through; `denies other actors` expects false for every covered operation for the first actor the simulator proves the policy keeps out. A case without such an actor stays skipped as a registry task. Field policies, policies on actions, queries and use cases, conditions that read actor fields or the tenant, and entities without a valid record keep the test skipped |
+| preconditions | skipped tests in the test file beside the action; an action a scenario calls gets none |
 | `scenario` | a test in `scenarios_test.go`, see [Scenarios](#scenarios) |
 
 Expressions are translated with their types: decimals use `Add`, `GreaterThanOrEqual` and friends, times use `Before`, `After` and `Add`, `sum(lines.map(l, l.amount))` becomes a loop, and `has(field)` checks the pointer.
@@ -114,7 +199,7 @@ A role or actor name that is not unique across modules is prefixed with its modu
 
 ## Policies
 
-Each policy becomes an unexported function in its module's `policies.go`, such as `orderPolicyRead(actor, order)`, translated like any expression: `actor.is(Clerk)` calls `access.IsClerk(actor)`, `actor.account` reads `actor.Account`, and `customer == actor.account` compares IDs with `access.Same`. The exported checks combine them with `&&`:
+Each policy becomes an unexported function in the file of its element, such as `orderPolicyRead(actor, order)`, translated like any expression: `actor.is(Clerk)` calls `access.IsClerk(actor)`, `actor.account` reads `actor.Account`, and `customer == actor.account` compares IDs with `access.Same`. The exported checks combine them with `&&`:
 
 | Element | Checks |
 |---|---|
@@ -122,6 +207,8 @@ Each policy becomes an unexported function in its module's `policies.go`, such a
 | `action` | `Can<Action>(actor, record, inputs...)`: the update check of its entity and the action's own policies, false when there is neither; the action calls it first. An action without an entity that creates records and has no policy of its own checks `CanCreate<Entity>` on each record instead |
 | `query` | `Can<Query>(actor, record, inputs...)`: the read check of its entity and the query's own policies, for the storage layer to apply per record |
 | `usecase` | `Can<UseCase>(actor, params...)` from its own policies; the actions it runs check themselves |
+
+An action, query or use case whose check would have the name of an entity check of its module takes its kind after the name: beside the entity `Card`, the action `CreateCard` gets `CanCreateCardAction`, since `CanCreateCard` is the create check of `Card`.
 
 Once the model has any policy, an operation that no policy covers is denied, the same rule as the [Django extension](django.md): an entity without policies gets checks that all return false, so its actions are forbidden too. A model without policies generates no checks, and its actions take no actor; only a [tenant](../language/access.md) then guards the actions on records in the tenant. Transitions on an event run without an actor and check nothing, and so does an action called with `access.System()`. A policy whose condition has no Go translation returns false, so it grants nothing until you write it; the registry lists it as a task.
 
@@ -199,7 +286,7 @@ Lines indented deeper than the rest of the text become a preformatted block, the
 
 ## What becomes a task
 
-Queries, projections, interfaces, pages, navigations, flows, messages, use cases, external systems and jobs: they need storage, HTTP and scheduling decisions that the model leaves open. Queries and use cases still get their `Can...` check, and a query whose filter translates gets `In<Query>(record, inputs...) bool` in `queries.go`, which says whether a record belongs to its results, so the storage layer can apply it. Also derived fields, defaults, preconditions, guards, policies and effects that have no Go translation, such as `actor` outside a policy or a role, a `create`, `update` or `delete` effect that runs in a transition on an event, a `create` effect that leaves a required field without default unset, and an `emit` effect that leaves a required field of its event unset. The settings and secrets of an external system are not generated: each is a `todo` entry with the task `@appling/codegen-go does not generate ExternalKey yet`. The extension stays at the domain and behavior layers on purpose: generating the layers above means picking a storage, HTTP and scheduling stack, and that choice is deferred while Django and Ash catch up.
+Queries, projections, interfaces, pages, navigations, flows, messages, use cases, external systems and jobs: they need storage, HTTP and scheduling decisions that the model leaves open. Queries and use cases still get their `Can...` check, and a query whose filter translates gets `In<Query>(record, inputs...) bool`, which says whether a record belongs to its results, so the storage layer can apply it. Also derived fields, defaults, preconditions, guards, policies and effects that have no Go translation, such as `actor` outside a policy or a role, a `create`, `update` or `delete` effect that runs in a transition on an event, a `create` effect that leaves a required field without default unset, and an `emit` effect that leaves a required field of its event unset. The settings and secrets of an external system are not generated: each is a `todo` entry with the task `@appling/codegen-go does not generate ExternalKey yet`. The extension stays at the domain and behavior layers on purpose: generating the layers above means picking a storage, HTTP and scheduling stack, and that choice is deferred while Django and Ash catch up.
 
 The extension maps no [migration steps](migrations.md): with pending steps, `appling generate --migrate` fails with `@appling/codegen-go does not generate migrations.`, and [`--sync`](sync.md) merges the new generation without migrating.
 

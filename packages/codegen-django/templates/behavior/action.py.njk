@@ -1,4 +1,4 @@
-{# An action: a function that checks the actor's policies and the preconditions, applies the state transitions and runs the effects, in one transaction unless its consistency is eventual. In <app>/actions.py. #}
+{# An action: a function that checks the actor's policies and the preconditions, applies the state transitions and runs the effects, in one transaction unless its consistency is eventual. In <app>/actions/<entity>.py. #}
 {% import "python/macros.njk" as py %}
 {% if atomic %}
 @transaction.atomic

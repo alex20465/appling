@@ -1,6 +1,7 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { GraphNode } from '@appling/model';
 import { lastOf } from './elixir.js';
+import { dataCase } from './generator.js';
 import { app, snake, task, typeModule } from './naming.js';
 
 /** A test case: its name, and its body when the model says enough to write it. */
@@ -18,7 +19,7 @@ export function testSteps(node: GraphNode, resource: GraphNode, title: string, c
     const module = `${typeModule(resource, context)}Test`;
     const file = ['test', app(context), ...resource.module.split('.').map(snake), `${snake(lastOf(resource.qn))}_test.exs`].join('/');
     const all = cases.map(c => typeof c === 'string' ? { name: c } : c);
-    const data = { module, title, qn: node.qn, cases: all };
+    const data = { module, dataCase: dataCase(context), title, qn: node.qn, cases: all };
     const missing = all.filter(c => !c.body);
     return [
         {

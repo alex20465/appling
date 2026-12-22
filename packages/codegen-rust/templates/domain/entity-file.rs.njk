@@ -1,0 +1,11 @@
+{# The file of an entity, src/models/<module>/<entity>.rs: what belongs to the entity, written as in its module's file, which exports it. #}
+//! {{ holds }}
+
+#[allow(unused_imports)]
+use super::*;
+
+{% block tests %}
+#[cfg(test)]
+mod tests {
+}
+{% endblock %}

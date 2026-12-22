@@ -26,6 +26,7 @@ description: What @appling/codegen-django generates from a model, how the genera
 | Option | Meaning |
 |---|---|
 | `name` | The Python project name passed to `uv init`. Default: the name of the output folder. |
+| `structure` | `"flat"` keeps one file per kind in each app, the paths of projects generated before the structure per entity (see [the flat structure](#the-flat-structure)). Default: one module per entity (see [project structure](#project-structure)). |
 
 The Django settings package is always `config`.
 
@@ -40,47 +41,160 @@ The extension creates the project with uv and Django's own commands, then patche
 | Python project | `uv init --bare --name <name>` |
 | Dependencies | `uv add django~=6.1.0`, plus `djangorestframework~=3.16` when the model has projections or interfaces, and [`rules~=3.5`](https://github.com/dfunckt/django-rules) when it has roles or actors |
 | Django project | `uv run django-admin startproject config .`, and `rest_framework` in `INSTALLED_APPS` when REST framework is installed |
-| Apps | `uv run python manage.py startapp <app>` per module, added to `INSTALLED_APPS` |
+| Apps | per module `<app>/__init__.py`, `apps.py` and `migrations/__init__.py` as `startapp` writes them, added to `INSTALLED_APPS`. The extension writes them itself, because the `models.py`, `tests.py` and `views.py` of `startapp` would stand in the way of the packages of those names; the flat structure runs `uv run python manage.py startapp <app>` |
 | Migrations | `uv run python manage.py makemigrations`, as the very last step |
 
 Because the project ends with `makemigrations`, its migration history starts with the generated models. [`appling generate --migrate`](migrations.md#django) continues that history later.
 
+## Project structure
+
+Each kind of code of an app is a package with one module per entity, so no file grows with the model and the code of one entity is found by its name. For a model with the modules `crm` and `sales`:
+
+```text
+build/shop/
+  pyproject.toml, uv.lock, manage.py, AGENTS.md
+  config/
+    settings.py                INSTALLED_APPS with rest_framework and every app
+    urls.py                    includes the page and API urls of the apps
+  sales/
+    apps.py                    ready() connects handlers.py and groups.py
+    enums.py, values.py        enums and value types
+    errors.py                  InvalidTransition and declared errors
+    events.py                  signals
+    externals.py               protocols for external systems
+    roles.py, actors.py        role and actor predicates
+    groups.py                  creates the groups of roles and actors after migrate
+    tenants.py                 the current tenant and its middleware
+    messages.py                labels per language
+    models/order.py            the entity Order
+    actions/order.py           the actions on Order
+    queries/order.py           the queries from Order
+    policies/order.py          the policies of Order
+    serializers/order.py       the projections of Order
+    usecases/checkout.py       the use case Checkout
+    handlers.py                receivers for event transitions and event jobs
+    tasks.py                   scheduled jobs
+    management/commands/<job>.py
+    api/public_api.py          the REST interface PublicApi
+    api_urls.py                its routes
+    views/orders.py            the page Orders
+    views/order.py             the runners of the actions on Order that pages post to
+    helpers.py                 what the page views share
+    urls.py                    the routes of the pages and runners
+    templates/sales/           base.html with the navigation, page.html
+    tests/test_order.py        tests of Order's rules, skipped where the model does not say enough
+    tests/test_checkout.py     tests of the use case and of the scenario of that name
+    tests/factories.py         a make_<entity>() per entity the tests create
+    migrations/
+  crm/
+    ...
+  .appling/
+    tasks.json                 the task registry
+```
+
+An app only gets the files its module needs. Every package has an `__init__.py`.
+
+| Package | One module per | Holds |
+|---|---|---|
+| `models/` | entity | the model class of the entity |
+| `actions/` | entity | the actions `on` the entity and the transitions its machine runs on events; an action without an entity has a module of its own name |
+| `queries/` | entity | the queries `from` the entity |
+| `policies/` | entity | the checks of the entity's policies |
+| `serializers/` | entity | the projections of the entity and of its queries, and the input serializers of those queries |
+| `usecases/` | use case | the function of the use case |
+| `api/` | interface | the views of a REST interface |
+| `views/` | page | the view of a page; the `run_<action>` views that pages post to are in the module of the action's entity |
+| `tests/` | entity, use case, scenario | `test_<entity>.py` with the tests of the entity's invariants, policies, transitions and actions, `test_<use case>.py`, `test_<scenario>.py`, and `factories.py` |
+
+The module is named after the entity in snake case, in the app that declares the code: an action of `sales` on `crm.Account` is in `sales/actions/account.py`. A module never moves when the model grows; it moves only when its entity is renamed. [`--migrate`](migrations.md#django) then moves the model's module. The entity's other modules follow with the next [`--sync`](sync.md), which writes them under the new name and removes the old ones you did not change; an old module you changed stays, so carry your changes over and delete it.
+
+The `__init__.py` of a package imports what its modules define, so code imports from the package and does not follow where a function lives:
+
+```python
+# sales/actions/__init__.py
+from sales.actions.order import cancel, order_flow_on_payment_received, place_order
+```
+
+```python
+from sales.actions import place_order
+```
+
+When you add a function to a module, add its name to the package's `__init__.py`. `tests/__init__.py` stays empty.
+
+Kinds that hold one short declaration per element stay one module: enums, value types, errors, events, externals, roles, actors, groups, tenants, messages, the signal receivers in `handlers.py` and the tasks in `tasks.py`.
+
+The structure follows what Django and its community practice:
+
+| Practice | Source |
+|---|---|
+| A `models` package whose `__init__.py` imports every model | [Django: organizing models in a package](https://docs.djangoproject.com/en/6.1/topics/db/models/#organizing-models-in-a-package) |
+| A `tests` package of `test_*.py` modules once the suite grows | [Django: writing and running tests](https://docs.djangoproject.com/en/6.1/topics/testing/overview/) |
+| Writes and reads as plain functions outside models and views, the actions and queries here, split into a package when they grow | [HackSoft Django styleguide](https://github.com/HackSoftware/Django-Styleguide), [Zulip's `actions`](https://zulip.readthedocs.io/en/latest/overview/directory-structure.html) |
+| Tasks in `tasks.py` | [Django: tasks](https://docs.djangoproject.com/en/6.1/topics/tasks/) |
+| No logic in signal receivers: a receiver calls a function | [Django: signals](https://docs.djangoproject.com/en/6.1/topics/signals/), the styleguide above |
+
+### The flat structure
+
+Projects generated before the structure per entity have one file per kind in each app. [`appling generate --sync`](sync.md) merges per file path, so such a project keeps its paths with the option `structure`:
+
+```json
+{ "extension": "@appling/codegen-django", "out": "build/shop", "options": { "structure": "flat" } }
+```
+
+The code is the same in both structures; only the files differ:
+
+| Flat | Default |
+|---|---|
+| `<app>/models.py` | `<app>/models/<entity>.py` |
+| `<app>/actions.py` | `<app>/actions/<entity>.py` |
+| `<app>/queries.py` | `<app>/queries/<entity>.py` |
+| `<app>/policies.py` | `<app>/policies/<entity>.py` |
+| `<app>/serializers.py` | `<app>/serializers/<entity>.py` |
+| `<app>/usecases.py` | `<app>/usecases/<use case>.py` |
+| `<app>/api.py` | `<app>/api/<interface>.py` |
+| `<app>/pages.py`, with the helpers at its head | `<app>/views/<page>.py` and `<app>/helpers.py` |
+| `<app>/tests.py` | `<app>/tests/test_<entity>.py` |
+| `<app>/factories.py` | `<app>/tests/factories.py` |
+| `<app>/jobs.py` | `<app>/tasks.py` |
+
+To move a project to the default structure, generate it again without the option into a new folder and carry your changes over; sync cannot move code between files.
+
 ## Model to Django
 
-The app of a module is its qualified name with dots replaced by underscores: the nested module `a.b` becomes the app `a_b`. Names of functions and signals are the snake case form of the element name, such as `place_order` for `PlaceOrder`.
+The paths below are those of the default structure. The app of a module is its qualified name with dots replaced by underscores: the nested module `a.b` becomes the app `a_b`. Names of functions and signals are the snake case form of the element name, such as `place_order` for `PlaceOrder`.
 
 | Model | Django |
 |---|---|
-| `module` | an app created by `startapp`, in `INSTALLED_APPS` |
+| `module` | an app, in `INSTALLED_APPS` |
 | `enum` | a `models.TextChoices` class in `<app>/enums.py`; each value becomes an upper case member, such as `DRAFT = "draft"` |
 | `value` | a `TypedDict` in `<app>/values.py` |
-| `entity` | a `models.Model` in `<app>/models.py`; the entity that actors are bound to with `is` (exactly one) extends `AbstractUser` instead, and `AUTH_USER_MODEL` in `config/settings.py` points at it (see [actors](#actors)) |
+| `entity` | a `models.Model` in `<app>/models/<entity>.py`; the entity that actors are bound to with `is` (exactly one) extends `AbstractUser` instead, and `AUTH_USER_MODEL` in `config/settings.py` points at it (see [actors](#actors)) |
 | stored field | a model field (see the next table) |
 | derived field | a `@property` that returns the expression translated to Python |
 | `invariant` | a `CheckConstraint` in `Meta.constraints`, named `<app>_<entity>_<label>`, when the condition compares stored fields of the row with constants or other stored fields (a check constraint cannot follow references); a test class |
-| `policy` | functions in `<app>/policies.py` that actions, queries, use cases, serializers and pages call (see [access](#access)); a test class |
+| `policy` | functions in `<app>/policies/<entity>.py` that actions, queries, use cases, serializers and pages call (see [access](#access)); a test class |
 | `role` | a django-rules predicate `is_<role>(user)` in `<app>/roles.py` and a Django group (see [roles](#roles)) |
 | `actor` | a Django group, a predicate `is_<actor>(user)` in `<app>/actors.py`, and its fields on the user model (see [actors](#actors)) |
 | `tenant` | a context variable and a middleware in `<app>/tenants.py` (see [tenants](#tenants)) |
 | `event` | a `Signal` in `<app>/events.py` |
 | `errors` | exception classes in `<app>/errors.py`, which also defines `InvalidTransition`; errors of the same name in several actions share one class |
-| `action` | a function in `<app>/actions.py` (see [actions](#actions)) |
-| `machine` | transitions of actions become part of the action function; transitions on events become signal receivers in `<app>/handlers.py`, connected in `AppConfig.ready` |
+| `action` | a function in `<app>/actions/<entity>.py` (see [actions](#actions)) |
+| `machine` | transitions of actions become part of the action function; transitions on an event become a function `<machine>_on_<event>(record)` beside the entity's actions, which a signal receiver in `<app>/handlers.py` calls; the receivers are connected in `AppConfig.ready` |
 | `transition` | a test class |
-| scheduled `job` | a `django.tasks` task in `<app>/jobs.py` and a management command named after the job |
+| scheduled `job` | a `django.tasks` task in `<app>/tasks.py` and a management command named after the job |
 | `job` on an event | a signal receiver in `<app>/handlers.py` |
-| `query` | a function in `<app>/queries.py` returning a queryset with filter and ordering, plus a `<QUERY>_PAGE_SIZE` constant for `paginate`; the filter follows references (`list.owner == actor` becomes `models.Q(list__owner=getattr(actor, "pk", None))`, the actor compared by its key) and a `Bool` field alone holds when it is true; its inputs are parameters, required ones first and optional ones defaulting to `None`, and callers pass them by name. A query with inputs also gets `<Query>Input` in `<app>/serializers.py`, a REST framework serializer that parses the inputs from URL parameters (entities by primary key, enums by value, lists from repeated parameters) |
-| `projection` | a REST framework `ModelSerializer` in `<app>/serializers.py`; derived fields and computed fields that follow references, such as `customer.name`, become read only fields |
+| `query` | a function in `<app>/queries/<entity>.py` returning a queryset with filter and ordering, plus a `<QUERY>_PAGE_SIZE` constant for `paginate`; the filter follows references (`list.owner == actor` becomes `models.Q(list__owner=getattr(actor, "pk", None))`, the actor compared by its key) and a `Bool` field alone holds when it is true; its inputs are parameters, required ones first and optional ones defaulting to `None`, and callers pass them by name. A query with inputs also gets `<Query>Input` in `<app>/serializers/<entity>.py`, a REST framework serializer that parses the inputs from URL parameters (entities by primary key, enums by value, lists from repeated parameters) |
+| `projection` | a REST framework `ModelSerializer` in `<app>/serializers/<entity>.py`; derived fields and computed fields that follow references, such as `customer.name`, become read only fields |
 | `external` | a `typing.Protocol` in `<app>/externals.py` |
 | `setting`, `secret` of an external | a constant in `config/settings.py` read from the environment and a line in `.env.example` (see [settings and secrets](#settings-and-secrets)) |
 | `interface webhook` | tasks: register each endpoint at the vendor, receive it and verify its signature |
-| `usecase` | a function in `<app>/usecases.py` that calls its steps in order |
-| `interface rest` | views in `<app>/api.py` and routes in `<app>/api_urls.py`, included under `api/` in `config/urls.py`, so `GET "/orders"` answers at `/api/orders` |
-| `page` | a view in `<app>/pages.py` and a route in `<app>/urls.py`, included at the site root (see [pages](#pages)) |
+| `usecase` | a function in `<app>/usecases/<use case>.py` that calls its steps in order |
+| `interface rest` | views in `<app>/api/<interface>.py` and routes in `<app>/api_urls.py`, included under `api/` in `config/urls.py`, so `GET "/orders"` answers at `/api/orders` |
+| `page` | a view in `<app>/views/<page>.py` and a route in `<app>/urls.py`, included at the site root (see [pages](#pages)) |
 | `navigation` | the menu of `<app>/templates/<app>/base.html` |
 | `messages` | labels in `<app>/messages.py`, used for the columns and fields of pages |
 | `flow` | not generated; a `todo` entry in the [registry](registry.md) |
-| `scenario` | a test class in `<app>/tests.py` (see [scenarios](#scenarios)) |
+| `scenario` | a test class in `<app>/tests/test_<scenario>.py` (see [scenarios](#scenarios)) |
 
 ### Fields
 
@@ -211,24 +325,24 @@ A job needs an action on an entity without required inputs; otherwise it becomes
 
 ### Tests
 
-Invariants, policies, transitions and actions with preconditions get a `TestCase` class in `<app>/tests.py`, with one method per case. A case the model says everything about gets a body and runs; every other case is skipped, its skip reason names the registry entry, and writing the missing bodies is a task of that entry (the task lists the methods when only some are skipped). See [test skeletons](registry.md#test-skeletons).
+Invariants, policies, transitions and actions with preconditions get a `TestCase` class in the `tests/test_<entity>.py` of their entity (a policy of a use case in `test_<use case>.py`), with one method per case. A case the model says everything about gets a body and runs; every other case is skipped, its skip reason names the registry entry, and writing the missing bodies is a task of that entry (the task lists the methods when only some are skipped). See [test skeletons](registry.md#test-skeletons).
 
 | Rule | Test methods | Body |
 |---|---|---|
 | invariant | `test_holds_for_valid_rows`, `test_rejects_violations` | for an invariant enforced as a `CheckConstraint`: stores the factory's row; then sets one field the condition compares to a value (`-1`, `0` or `1000000` for numbers, either boolean, each enum literal) that breaks this invariant and no other, and asserts `IntegrityError` |
 | policy | `test_allows_permitted_actors`, `test_denies_other_actors` | for a policy on a whole entity whose condition reads the actor only through `actor.is(...)` (of actors or of roles without a condition): signs in a user who is only in the group of one declared actor, takes the factory's row and asserts `can_<operation>_<entity>` for each operation the policy covers; true for an actor the policy and every other policy of that operation let through, false for an actor the policy keeps out. A policy on an action calls the action with `actor=user`: it runs through for an actor that `can_update_<entity>` and every policy of the action let through, and raises `PermissionDenied` for an actor the policy keeps out. A policy on a query calls the query with `actor=user`: the factory's row is in the result for an actor that the entity's read policies and every policy of the query let through, and not in it for an actor the policy keeps out. A policy on a use case calls the use case with `actor=user` (and `None` for each external it takes) and expects `PermissionDenied` for an actor the policy keeps out, raised before the first step; its allowed case runs the steps and stays skipped. Every policy checked on the way must read the actor only through `actor.is(...)`. Field policies, conditions that read actor fields or the tenant, policies that name an actor that is anyone (see [actors](#actors)), and the allowed case of an action with an annotation, whose code may refuse the call (a log in checks a password), stay skipped |
-| transition | `test_moves_from_allowed_states`, `test_refuses_other_states` | creates the entity in each allowed state, runs the action (or sends the event) and asserts the target state; in every state no transition of that action or event leaves, asserts `InvalidTransition` |
+| transition | `test_moves_from_allowed_states`, `test_refuses_other_states` | creates the entity in each allowed state, runs the action (or the function of the event's transitions) and asserts the target state; in every state no transition of that action or event leaves, asserts `InvalidTransition` |
 | action with preconditions | `test_precondition_<n>_is_enforced` | creates a row for which the precondition fails and asserts its error (`ValueError` without one) |
 
-Test bodies create rows through factories in `<app>/factories.py`, one `make_<entity>(**fields)` per entity: every required stored field without a default gets a sample value (`"<field>-<n>"` for strings, `1` for numbers, `False`, the current date or time, one hour, a new UUID, the first enum literal), and a required reference gets a row from the referenced entity's factory. An entity with a required file, a value type or a cycle of required references has no factory.
+Test bodies create rows through factories in `<app>/tests/factories.py`, one `make_<entity>(**fields)` per entity: every required stored field without a default gets a sample value (`"<field>-<n>"` for strings, `1` for numbers, `False`, the current date or time, one hour, a new UUID, the first enum literal), and a required reference gets a row from the referenced entity's factory. An entity with a required file, a value type or a cycle of required references has no factory.
 
-A case only gets a body when the Appling simulator proves, on the factory's row, that the invariants hold (for an invariant test, also that the changed row breaks it; a field read only by `has()` may stay null, any other field the condition compares must not be null, because a database check passes on null), that the preconditions and the guard hold (or, for a precondition test, that the earlier preconditions hold and this one fails), and that the effects do not create, update or delete other rows or depend on the actor. Otherwise it stays skipped. In the examples, `PlaceOrder` requires order lines that the factory does not add, so its precondition test runs, while the tests of `draft -> placed` stay tasks. Event transitions are tested only when no job or other machine also handles the event. The actions run without an actor, which skips their policy checks, except in the tests of action policies. The allowed case of an action policy also needs an action that only sets fields: one that moves a state, creates, updates or deletes rows or emits an event keeps that case skipped. The allowed case of a query policy needs the query's filter to hold for the factory's row. A use case policy only gets its denied case, which the use case's guard decides before any step runs; the allowed case stays a task.
+A case only gets a body when the Appling simulator proves, on the factory's row, that the invariants hold (for an invariant test, also that the changed row breaks it; a field read only by `has()` may stay null, any other field the condition compares must not be null, because a database check passes on null), that the preconditions and the guard hold (or, for a precondition test, that the earlier preconditions hold and this one fails), and that the effects do not create, update or delete other rows or depend on the actor. Otherwise it stays skipped. In the examples, `PlaceOrder` requires order lines that the factory does not add, so its precondition test runs, while the tests of `draft -> placed` stay tasks. The actions run without an actor, which skips their policy checks, except in the tests of action policies. The allowed case of an action policy also needs an action that only sets fields: one that moves a state, creates, updates or deletes rows or emits an event keeps that case skipped. The allowed case of a query policy needs the query's filter to hold for the factory's row. A use case policy only gets its denied case, which the use case's guard decides before any step runs; the allowed case stays a task.
 
 An action or use case that a [scenario](../language/scenarios.md) runs gets no precondition tests, and the transitions that action triggers get no transition tests: the scenario test replaces these guessed tests, so their registry entries gain no tasks for them. Policy tests stay, as they check every declared actor.
 
 ### Scenarios
 
-Each scenario becomes a `<Scenario>ScenarioTest` class in the `tests.py` of its module, with one method `test_<scenario>` that reproduces what the simulator runs in `appling check`:
+Each scenario becomes a `<Scenario>ScenarioTest` class in `tests/test_<scenario>.py` of its module, with one method `test_<scenario>` that reproduces what the simulator runs in `appling check`:
 
 | Scenario | Test |
 |---|---|
@@ -273,50 +387,6 @@ A page is rendered on the server. Its view collects the page's components for th
 Each input gets a field of its type: a checkbox for `Bool`, a number field for `Int`, `Decimal` and `Money`, a date or a date and time field for `Date` and `DateTime`, a text area for `Text` and value types (as JSON), a select of the values of an enum or of the rows of an entity, a password or email field for a `String` input whose name says so, and a text field otherwise. The runner reads each posted value as the type the action takes through `posted()` in `pages.py`: an unchecked box is `False`, an empty field `None`, an entity is looked up by its key (`404` when it does not exist).
 
 Buttons and forms post to `/<app>/<action>/<id>/`, a runner view that calls the action as the signed in user, shows `<Action> done.` or `<Action> failed: <error>` through Django's messages, and returns to the page. A page whose route answers the path of a runner as well gets a task to move its route. Projection fields that follow references, such as `customer_name = customer.name`, are shown by following the path. Column and field labels come from the module's `messages` (`OrderSummary.total = "Total"`), in the active language, and default to the field name. A navigation item becomes a link in the menu of `base.html`. When a page's route is `/admin` or lies under it, Django's admin site moves from `admin/` to `django-admin/` in `config/urls.py`, so it does not catch the page.
-
-## Project layout
-
-For a model with the modules `crm` and `sales`:
-
-```text
-build/shop/
-  pyproject.toml, uv.lock, manage.py
-  config/
-    settings.py          INSTALLED_APPS with rest_framework and every app
-    urls.py              includes the page and API urls of the apps
-  sales/
-    models.py            entities
-    enums.py             enums
-    values.py            value types
-    errors.py            InvalidTransition and declared errors
-    roles.py, actors.py  role and actor predicates
-    groups.py            creates the groups of roles and actors after migrate
-    policies.py          entity policies
-    tenants.py           the current tenant and its middleware
-    events.py            signals
-    actions.py           actions
-    handlers.py          receivers for event transitions and event jobs
-    apps.py              ready() connects handlers.py
-    jobs.py              scheduled jobs
-    management/commands/<job>.py
-    queries.py           queries
-    serializers.py       projections
-    externals.py         protocols for external systems
-    usecases.py          use cases
-    api.py, api_urls.py  REST interface
-    pages.py, urls.py    pages and the action runners they post to
-    messages.py          labels per language
-    templates/sales/     base.html with the navigation, page.html
-    tests.py             tests of the rules, skipped where the model does not say enough
-    factories.py         a make_<entity>() per entity the tests create
-    migrations/
-  crm/
-    ...
-  .appling/
-    tasks.json           the task registry
-```
-
-An app only gets the files its module needs.
 
 ## Roles
 

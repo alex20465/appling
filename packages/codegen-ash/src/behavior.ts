@@ -1,6 +1,7 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { ashExpr, constant, lastOf, parentOf, referenceId, validation } from './elixir.js';
+import { actionFunction } from './interface.js';
 import { addAuthorizer, addExtension, addToSection, prependToSection } from './resource.js';
 import { enforced } from './roles.js';
 import { coveredByScenario } from './scenario-tests.js';
@@ -10,13 +11,14 @@ import { argumentType, children, fileOf, patch, relationTarget, sectionLines, sn
 /**
  * An action on an entity becomes an update action of its resource: arguments, precondition validations, changes and
  * its state transition. An action that deletes its record (`delete self`) without a transition becomes a destroy action.
+ * Its domain gets a function that calls it.
  */
 export function actionSteps(action: GraphNode, context: MapContext): Step[] {
     const entity = action.data.entity ? context.node(action.data.entity as string) : undefined;
     if (!entity) return [task(`implement ${lastOf(action.qn)} as a generic action`)];
     const tasks: Step[] = [];
     const transitions = context.graph.nodes.filter(n => n.kind === 'Transition' && n.data.action === action.qn);
-    const destroy = !transitions.length && children(action, context).find(c => c.kind === 'DeleteEffect' && c.data.self);
+    const destroy = destroyEffect(action, context);
     const args = children(action, context, 'Param').map(input => {
         const type = input.data.type as TypeData;
         return { name: lastOf(input.qn), type: argumentType(type, context), optional: type.optional };
@@ -50,7 +52,13 @@ export function actionSteps(action: GraphNode, context: MapContext): Step[] {
     if (action.data.consistency === 'eventual') tasks.push(task(`run ${lastOf(action.qn)} with eventual consistency, for example through AshOban`));
     // A scenario that runs the action replaces its guessed precondition tests.
     const tests = preconditions.length && !coveredByScenario(action.qn, context) ? preconditionTests(action, entity, context) : [];
-    return [patch(fileOf(entity, context), existing => addToSection(existing, 'actions', lines)), ...tasks, ...tests];
+    return [patch(fileOf(entity, context), existing => addToSection(existing, 'actions', lines)), actionFunction(entity, snake(lastOf(action.qn)), context).define, ...tasks, ...tests];
+}
+
+/** The `delete self` that makes an action a destroy action: one without a transition, which needs the record after it. */
+export function destroyEffect(action: GraphNode, context: MapContext): GraphNode | undefined {
+    if (context.graph.nodes.some(n => n.kind === 'Transition' && n.data.action === action.qn)) return undefined;
+    return children(action, context).find(c => c.kind === 'DeleteEffect' && c.data.self);
 }
 
 export function effectChange(effect: GraphNode, context: MapContext): string | undefined {
@@ -86,14 +94,15 @@ export function machineSteps(machine: GraphNode, context: MapContext): Step[] {
     });
     const eventActions = [...byEvent].flatMap(([event, list]) => {
         const targets = [...new Set(list.map(t => t.data.to as string))];
-        return targets.length === 1 ? [sectionLines(context, 'behavior/action.ex.njk', { type: 'update', name: snake(lastOf(event)), arguments: [], validations: [], changes: [], state: targets[0] })] : [];
+        return targets.length === 1 ? [{ name: snake(lastOf(event)), state: targets[0] }] : [];
     });
     return [
         patch(fileOf(entity, context), existing => {
             let text = addToSection(addToSection(addExtension(existing, 'AshStateMachine'), 'state_machine', settings), 'state_machine', lines, 'transitions');
-            for (const action of eventActions) text = addToSection(text, 'actions', action);
+            for (const { name, state } of eventActions) text = addToSection(text, 'actions', sectionLines(context, 'behavior/action.ex.njk', { type: 'update', name, arguments: [], validations: [], changes: [], state }));
             return text;
         }),
+        ...eventActions.map(({ name }) => actionFunction(entity, name, context).define),
         ...[...byEvent.keys()].map(event => task(`call ${typeModule(entity, context)} :${snake(lastOf(event))} when ${lastOf(event)} happens`))
     ];
 }

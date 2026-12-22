@@ -58,11 +58,11 @@ The extension turns each change into steps. Command steps that are identical are
 ```text
 $ appling generate --migrate
 shop.Item.number: template: shop/migrations/0002_appling_since_v1_0_0.py
-shop.Item.number: template: shop/models.py
+shop.Item.number: template: shop/models/item.py
 shop.Item.price: template: shop/migrations/0002_appling_since_v1_0_0.py
-shop.Item.price: template: shop/models.py
+shop.Item.price: template: shop/models/item.py
 shop.Item.legacy: template: shop/migrations/0002_appling_since_v1_0_0.py
-shop.Item.legacy: template: shop/models.py
+shop.Item.legacy: template: shop/models/item.py
 build/shop: 3 migration step(s) applied, 3 task(s) added to the registry
 $ appling generate --migrate
 build/shop: no pending migration steps
@@ -89,11 +89,11 @@ Every run writes new migration files, so a migration that was already applied ne
 
 | Model step | Django migration | Code change |
 |---|---|---|
-| rename a field of an entity | `RenameField` | the field in `<app>/models.py` |
-| retype a field of an entity | `AlterField` with the new field | the field in `<app>/models.py` |
-| remove a field of an entity | `RemoveField` | the field line removed from `<app>/models.py` |
-| rename an entity | `RenameModel` | the class in `<app>/models.py` |
-| remove an entity | `DeleteModel` | the class removed from `<app>/models.py` |
+| rename a field of an entity | `RenameField` | the field in the entity's module `<app>/models/<entity>.py` |
+| retype a field of an entity | `AlterField` with the new field | the field in the entity's module |
+| remove a field of an entity | `RemoveField` | the field line removed from the entity's module |
+| rename an entity | `RenameModel` | the class, moved to the module of its new name, and its import in `<app>/models/__init__.py` |
+| remove an entity | `DeleteModel` | the entity's module and its import in `<app>/models/__init__.py` removed |
 | rename an enum value | `AlterField` for every entity field of that enum, and a separate data migration `<n>_appling_<block>_data.py` that runs after it and updates the stored values with a module level function | the member in `<app>/enums.py` and every use of it in the Python files of the apps |
 
 For the example above, the generated migration is:

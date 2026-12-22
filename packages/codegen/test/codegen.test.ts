@@ -117,6 +117,13 @@ test('a failing command stops the run', async () => {
     expect(existsSync(join(out, '.appling/tasks.json'))).toBe(false);
 });
 
+test('a template step that returns nothing removes its file', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'appling-codegen-'));
+    const write = (file: string, text: string | undefined) => ({ node: 'm.A', step: { kind: 'template' as const, file, write: () => text } });
+    await runPlan({ extension: 'x', steps: [write('old.py', 'A = 1\n'), write('new.py', 'A = 1\n'), write('old.py', undefined), write('gone.py', undefined)], entries: [] }, out);
+    expect([existsSync(join(out, 'old.py')), existsSync(join(out, 'new.py')), existsSync(join(out, 'gone.py'))]).toEqual([false, true, false]);
+});
+
 test('prerequisites report what is missing', () => {
     expect(checkPrerequisites(fake.prerequisites!)).toEqual([]);
     expect(checkPrerequisites([{ name: 'nothing', command: ['appling-no-such-tool'], hint: 'install it' }])).toEqual(['nothing: install it']);

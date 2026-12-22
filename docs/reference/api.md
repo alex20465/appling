@@ -190,6 +190,7 @@ Planning and running:
 | `coverageBadge(report)` | A shields.io endpoint badge with the overall completion |
 | `extensionLabel(name)` | The short name of an extension package: `@appling/codegen-django` gives `django` |
 | `mapContext(graph, name, options, render)` | The `MapContext` passed to extensions, with `render` from `templateRenderer` |
+| `flatStructure(context)` | Whether the target option `structure` is `"flat"`: the extension keeps the file paths of projects generated before its structure per entity |
 | `checkPrerequisites(prerequisites, graph?)` | One message per missing tool; with a graph, only for the tools that model needs |
 | `runPlan(plan, out, log)` | Runs the steps into `out`, marks the code each element got with its `@appling` marker, writes the registry and the baseline (async); stops at the first failing command |
 | `runSteps(steps, out, log, written?)` | Runs steps without writing a registry; with `written`, collects what each step wrote |

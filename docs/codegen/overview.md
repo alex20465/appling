@@ -69,17 +69,23 @@ $ appling generate --plan examples
   (project): command: uv add django~=6.1.0 djangorestframework~=3.16 rules~=3.5
   (project): command: uv run django-admin startproject config .
   (project): template: config/settings.py
-  crm: command: uv run python manage.py startapp crm
+  crm: template: crm/__init__.py
+  crm: template: crm/apps.py
+  crm: template: crm/migrations/__init__.py
   crm: template: config/settings.py
-  sales: command: uv run python manage.py startapp sales
-  sales: template: config/settings.py
-  crm.Account: template: crm/models.py
-  crm.Account: template: crm/policies.py
-  crm.Account.policy[read]: template: crm/tests.py
+  ...
+  crm.Account: template: crm/models/__init__.py
+  crm.Account: template: crm/models/account.py
+  crm.Account: template: crm/policies/__init__.py
+  crm.Account: template: crm/policies/account.py
+  crm.Account.policy[read]: template: crm/tests/__init__.py
+  crm.Account.policy[read]: template: crm/tests/test_account.py
   sales.OrderStatus: template: sales/enums.py
   sales.Line: template: sales/values.py
-  sales.Order: template: sales/models.py
-  sales.Order: template: sales/policies.py
+  sales.Order: template: sales/models/__init__.py
+  sales.Order: template: sales/models/order.py
+  sales.Order: template: sales/policies/__init__.py
+  sales.Order: template: sales/policies/order.py
   ...
   crm.Clerk: template: crm/roles.py
   crm.Clerk: template: crm/groups.py
@@ -89,13 +95,17 @@ $ appling generate --plan examples
   crm.Company: template: crm/tenants.py
   crm.Company: template: config/settings.py
   ...
-  sales.PublicApi: template: sales/api.py
+  sales.PublicApi: template: sales/api/__init__.py
+  sales.PublicApi: template: sales/api/public_api.py
   sales.PublicApi: template: sales/api_urls.py
   sales.PublicApi: template: config/urls.py
   sales.Orders: template: sales/messages.py
-  sales.Orders: template: sales/pages.py
+  sales.Orders: template: sales/helpers.py
+  sales.Orders: template: sales/views/__init__.py
+  sales.Orders: template: sales/views/orders.py
   ...
-  sales.OnlyOwnOrders: template: sales/tests.py
+  sales.OnlyOwnOrders: template: sales/tests/__init__.py
+  sales.OnlyOwnOrders: template: sales/tests/test_only_own_orders.py
   (project): command: uv run python manage.py makemigrations
 
 | kind | generated | partial | todo | tasks | left to code |
@@ -147,7 +157,7 @@ An extension answers every node with a list of steps of three kinds:
 
 | Step | Does |
 |---|---|
-| `command` | Runs the framework's own command line tool, such as `manage.py startapp` or `mix ash.gen.resource`. It runs without a shell, in a folder relative to the output folder that is created when missing. |
+| `command` | Runs the framework's own command line tool, such as `django-admin startproject` or `mix ash.gen.resource`. It runs without a shell, in a folder relative to the output folder that is created when missing. |
 | `template` | Writes or patches one file relative to the output folder. It receives the current content, so many steps can add to the same file. |
 | `task` | Records work the generator cannot do. It never runs; it becomes an open task in the registry entry of its node. |
 
@@ -171,6 +181,36 @@ Every target ends with an `AGENTS.md` in the output folder, the instructions fil
 - the stack of the target: where its pages, layouts and styles live and which UI library to use, written by the extension.
 
 The section stands between `<!-- appling:agents -->` and `<!-- /appling:agents -->`. A later run replaces only that section, and a file that has none, such as the `AGENTS.md` that `loco new` writes, keeps its text with the section added at the end. The text comes from the template `agents/AGENTS.md.njk`; override it like any other [template](templates.md), for example to fill the `stack` block with your own UI library.
+
+## Project structure
+
+A generated project is meant to grow, so no extension collects a kind of code in one file. All four follow the same practice:
+
+| Rule | Why |
+|---|---|
+| One file per entity, always, not once a file gets long | The code of an entity is found by its name, and a file never has to be split later, which would move code you changed |
+| The folders and file names the framework itself uses | The project reads like one written by hand, and the framework's own tools and guides fit it |
+| What belongs to an entity lives with it: its actions, queries, policies and tests | A change to one entity touches the files of that entity |
+| What belongs to no entity stays in the file of its module | Short declarations such as enums, errors and events do not need a file each |
+| Import paths do not follow the files | A package or module exports what its files define, so code that uses an element does not change when the element's file does |
+| A file moves only when its entity is renamed | [`--sync`](sync.md) merges per file path, so stable paths keep your changes |
+
+For the entity `Order` of the module `sales`:
+
+| Target | The code of `Order` | Its tests |
+|---|---|---|
+| [Django](django.md#project-structure) | `sales/models/order.py`, `sales/actions/order.py`, `sales/queries/order.py`, `sales/policies/order.py`, `sales/serializers/order.py` | `sales/tests/test_order.py` |
+| [Ash](ash.md#project-structure) | `lib/shop/sales/order.ex`, in the domain `lib/shop/sales.ex` | `test/shop/sales/order_test.exs` |
+| [Go](go.md#project-structure) | `internal/sales/order.go` | `internal/sales/order_test.go` |
+| [Rust](rust.md#project-structure) | `src/models/sales/order.rs`, exported by `src/models/sales.rs` | in the same file, as Rust unit tests are |
+
+Each page shows the whole tree, the rule that places every element, and the sources of the practice in the framework's own documentation.
+
+A project generated before this structure has one file per kind or per module. Give its target the option `"structure": "flat"` to keep those paths, so `--sync` still finds its files:
+
+```json
+{ "extension": "@appling/codegen-django", "out": "build/shop", "options": { "structure": "flat" } }
+```
 
 ## What each element becomes
 

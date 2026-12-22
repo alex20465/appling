@@ -53,7 +53,7 @@ export function partitionOf(resource: GraphNode, context: MapContext): string | 
 }
 
 /** Every resource: the entities and the human actors without `is`. */
-function resources(context: MapContext): GraphNode[] {
+export function resources(context: MapContext): GraphNode[] {
     return [
         ...context.graph.nodes.filter(n => n.kind === 'Entity'),
         ...homes(context).filter(h => h.resource && h.node.kind === 'Actor').map(h => h.node)

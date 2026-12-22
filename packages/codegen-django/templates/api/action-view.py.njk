@@ -1,4 +1,4 @@
-{# A write endpoint on an action: a REST framework view that loads the instance by its id, calls the action as the requesting user and answers the action's errors with 400. In <app>/api.py. #}
+{# A write endpoint on an action: a REST framework view that loads the instance by its id, calls the action as the requesting user and answers the action's errors with 400. In <app>/api/<interface>.py. #}
 class {{ name }}(views.APIView):
 {% block attributes %}
 {% if throttle %}

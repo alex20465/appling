@@ -1,6 +1,6 @@
-import type { MapContext, MigrationChange, ProjectFiles, Step } from '@appling/codegen';
+import { flatStructure, type MapContext, type MigrationChange, type ProjectFiles, type Step } from '@appling/codegen';
 import type { GraphNode, TypeData } from '@appling/model';
-import { task, template } from './files.js';
+import { fileOf, moduleOf, task, template } from './files.js';
 import { djangoField } from './models.js';
 import { appOf, constantOf, lastOf, parentOf, snake } from './python.js';
 
@@ -18,7 +18,7 @@ export function migrationSteps(change: MigrationChange, context: MapContext, fil
         const app = appOf(parent.module);
         const model = lastOf(parent.qn);
         const imports = new Set<string>();
-        const models = `${app}/models.py`;
+        const models = modelFile(app, model, context, files);
         if (change.kind === 'rename') {
             return [
                 operation(app, change.block, files, `migrations.RenameField(model_name=${JSON.stringify(model.toLowerCase())}, old_name=${JSON.stringify(old)}, new_name=${JSON.stringify(change.newName)})`, imports, context),
@@ -42,9 +42,10 @@ export function migrationSteps(change: MigrationChange, context: MapContext, fil
     }
     if (element?.kind === 'Entity' && change.kind === 'rename') {
         const app = appOf(element.module);
+        const renamed = (text: string) => text.replace(new RegExp(`\\nclass ${old}\\(models\\.Model\\):`), `\nclass ${change.newName}(models.Model):`);
         return [
             operation(app, change.block, files, `migrations.RenameModel(old_name=${JSON.stringify(old)}, new_name=${JSON.stringify(change.newName)})`, new Set(), context),
-            template(`${app}/models.py`, text => text!.replace(new RegExp(`\\nclass ${old}\\(models\\.Model\\):`), `\nclass ${change.newName}(models.Model):`)),
+            ...movedModel(app, old, change.newName!, renamed, context, files),
             follow
         ];
     }
@@ -52,12 +53,42 @@ export function migrationSteps(change: MigrationChange, context: MapContext, fil
         const app = appOf(parent.qn);
         return [
             operation(app, change.block, files, `migrations.DeleteModel(name=${JSON.stringify(old)})`, new Set(), context),
-            template(`${app}/models.py`, text => text!.replace(new RegExp(`\\n\\n\\nclass ${old}\\(models\\.Model\\):[\\s\\S]*?(?=\\n\\n\\n|\\n?$)`), '')),
+            ...movedModel(app, old, undefined, text => text.replace(new RegExp(`\\n\\n\\nclass ${old}\\(models\\.Model\\):[\\s\\S]*?(?=\\n\\n\\n|\\n?$)`), ''), context, files),
             follow
         ];
     }
     if (element?.kind === 'EnumLiteral' && change.kind === 'rename') return enumRename(change, element, context, files, follow);
     return [task(`carry the ${change.kind} of ${change.target} into the database and the code`)];
+}
+
+/** The Python files of an app and of its packages, such as `sales/actions/order.py`; migrations are history and stay. */
+function pythonFiles(app: string, files: ProjectFiles): string[] {
+    const inFolder = (dir: string) => files.list(dir).filter(f => f.endsWith('.py')).map(f => `${dir}/${f}`);
+    return [...inFolder(app), ...files.list(app).filter(f => f !== 'migrations').flatMap(f => inFolder(`${app}/${f}`))];
+}
+
+/** The file that holds a model class in the project: `models.py`, or the module in `models/` that defines it. */
+function modelFile(app: string, model: string, context: MapContext, files: ProjectFiles): string {
+    const own = fileOf(moduleOf(context, app, 'models', snake(model)));
+    const holds = (file: string) => files.read(file)?.includes(`\nclass ${model}(`);
+    return holds(own) ? own : files.list(`${app}/models`).map(f => `${app}/models/${f}`).find(holds) ?? own;
+}
+
+/**
+ * A model class under a new name, or removed without one. Its own module in `models/` moves with it: the new
+ * module gets the changed code, the old one is removed and `__init__.py` imports the new name.
+ */
+function movedModel(app: string, old: string, name: string | undefined, change: (text: string) => string, context: MapContext, files: ProjectFiles): Step[] {
+    const from = modelFile(app, old, context, files);
+    if (flatStructure(context)) return [template(from, text => change(text!))];
+    const to = name ? fileOf(moduleOf(context, app, 'models', snake(name))) : undefined;
+    const module = (file: string) => file.replace(/\.py$/, '').replaceAll('/', '.');
+    const code = files.read(from);
+    return [
+        ...(to === from ? [] : [{ kind: 'template' as const, file: from, write: () => undefined }]),
+        ...(to ? [template(to, () => change(code!))] : []),
+        template(`${app}/models/__init__.py`, text => text!.replace(new RegExp(`from ${module(from).replaceAll('.', '\\.')} import [^\\n]*\\n`), to ? `from ${module(to)} import ${name}\n` : ''))
+    ];
 }
 
 /** A renamed enum value: the stored values change in a data migration, the choices and the enum class follow. */
@@ -80,7 +111,7 @@ function enumRename(change: MigrationChange, literal: GraphNode, context: MapCon
     });
     const [from, to] = [`${lastOf(enumNode.qn)}.${constantOf(old)}`, `${lastOf(enumNode.qn)}.${constantOf(change.newName!)}`];
     const apps = context.graph.nodes.filter(n => n.kind === 'Module').map(m => appOf(m.qn));
-    const references = apps.flatMap(app => files.list(app).filter(f => f.endsWith('.py')).map(f => `${app}/${f}`)).filter(f => files.read(f)?.includes(from));
+    const references = apps.flatMap(app => pythonFiles(app, files)).filter(f => files.read(f)?.includes(from));
     return [
         ...steps,
         template(`${appOf(enumNode.module)}/enums.py`, text => text!.replace(`    ${constantOf(old)} = ${JSON.stringify(old)}`, `    ${constantOf(change.newName!)} = ${JSON.stringify(change.newName)}`)),

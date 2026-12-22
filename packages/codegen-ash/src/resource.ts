@@ -51,3 +51,17 @@ export function addAuthorizer(text: string): string {
     if (!match || match[0].includes('Ash.Policy.Authorizer')) return text;
     return text.replace(match[0], `${match[0].replace(/,$/, '')},\n    authorizers: [Ash.Policy.Authorizer]`);
 }
+
+/**
+ * Adds a `define` to a resource's entry in the `resources` section of its domain file, opening the entry's block
+ * for the first one.
+ */
+export function addDefine(text: string, resource: string, define: string): string {
+    const entry = `\n    resource ${resource}`;
+    const opened = text.replace(`${entry}\n`, `${entry} do\n    end\n`);
+    const at = opened.indexOf(`${entry} do\n`);
+    if (at < 0) return text;
+    const end = opened.indexOf('\n    end\n', at);
+    const line = `\n      ${define}`;
+    return opened.slice(at, end + 1).includes(`${line}\n`) ? opened : `${opened.slice(0, end)}${line}${opened.slice(end)}`;
+}

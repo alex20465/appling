@@ -3,7 +3,7 @@
 {% import "rust/macros.njk" as rust %}
 /// The action {{ qn }}. It returns the events it emits.{{ " The records it creates, updates or deletes go to the store functions, which write them." if stores else "" }}
 {{ rust.doc(about) -}}
-pub fn {{ name }}({{ params | join(", ") }}) -> Result<Vec<Event>, Error> {
+{{ signature }} {
     let {{ "mut " if emits else "" }}events = Vec::new();
 {% block body %}
 {% for line in body %}

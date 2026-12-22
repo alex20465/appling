@@ -1,4 +1,4 @@
-{# The user model of actors that are bound to no entity: it stores the fields the actors declare. In <app>/models.py. #}
+{# The user model of actors that are bound to no entity: it stores the fields the actors declare. In <app>/models/<entity>.py. #}
 {% import "python/macros.njk" as py %}
 class {{ name }}(AbstractUser):
 {% for field in fields %}

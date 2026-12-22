@@ -1,7 +1,9 @@
-import { pageLayout, shellCss, shellOf, type MapContext, type Step } from '@appling/codegen';
+import { flatStructure, pageLayout, shellCss, shellOf, type MapContext, type Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
+import { destroyEffect } from './behavior.js';
 import { ashExpr, lastOf, moduledoc } from './elixir.js';
-import { app, calculation, children, pascal, patch, snake, task, typeModule, TYPES } from './naming.js';
+import { actionFunction, callArguments, getFunction } from './interface.js';
+import { app, calculation, children, pascal, patch, snake, task, TYPES } from './naming.js';
 
 interface Column {
     label: string;
@@ -19,13 +21,33 @@ export function web(context: MapContext): string {
 }
 
 /**
+ * The LiveView of a page: its module under `<App>Web` and its file, which Phoenix expects to match. LiveViews are
+ * grouped by the page's model module; the flat structure keeps them in one folder, as projects generated earlier have them.
+ */
+function liveView(page: GraphNode, context: MapContext): { name: string, file: string } {
+    const group = flatStructure(context) ? [] : page.module.split('.');
+    return {
+        name: [...group.map(pascal), `${lastOf(page.qn)}Live`].join('.'),
+        file: [`lib/${app(context)}_web/live`, ...group.map(snake), `${snake(lastOf(page.qn))}_live.ex`].join('/')
+    };
+}
+
+/**
  * A page becomes a LiveView: lists read through the query's read action into a `.table`, details load
  * the record of the route's `:id` into a `.list`, forms are AshPhoenix forms for the action. Row actions
- * and forms run the action and report the outcome as a flash.
+ * and forms run the action and report the outcome as a flash. Every read and action goes through its function
+ * of the domain, and a page that loads a record adds the function that gets it by id.
  */
 export function pageSteps(page: GraphNode, context: MapContext): Step[] {
     const tasks: Step[] = [];
-    const name = `${lastOf(page.qn)}Live`;
+    const defines = new Map<string, Step>();
+    /** `<Domain>.get_<resource>_by_id!(<arguments>)`, with the function defined on the domain. */
+    const get = (entity: GraphNode, args: string) => {
+        const read = getFunction(entity, context);
+        defines.set(`${read.domain}.${read.name}`, read.define);
+        return `${read.domain}.${read.name}!(${args})`;
+    };
+    const { name, file } = liveView(page, context);
     const route = String(page.data.route).replace(/\{(\w+)\}/g, ':$1');
     const byId = route.includes(':id');
     const components: object[] = [];
@@ -40,7 +62,10 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
             return ok;
         }).map(action => {
             const event = `run_${snake(lastOf(action.qn))}`;
-            events.set(event, { kind: 'run', event, resource: typeModule(context.node(action.data.entity as string)!, context), action: snake(lastOf(action.qn)), label: lastOf(action.qn) });
+            const entity = context.node(action.data.entity as string)!;
+            const run = actionFunction(entity, snake(lastOf(action.qn)), context);
+            // A destroy action answers `:ok`, without the record.
+            events.set(event, { kind: 'run', event, call: `${run.domain}.${run.name}(${get(entity, 'id')})`, ok: destroyEffect(action, context) ? ':ok' : '{:ok, _}', label: lastOf(action.qn) });
             return { event, label: lastOf(action.qn) };
         });
         if (component.$type === 'ListView') {
@@ -48,13 +73,12 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
             const entity = context.node(query.data.entity as string)!;
             const columns = columnsOf(component.projection!, component.picks, context, tasks);
             const load = columns.filter(c => c.load).map(c => `:${c.field}`);
-            const options = `${load.length ? `, load: [${load.join(', ')}]` : ''}${query.data.pageSize ? `, page: [limit: ${query.data.pageSize}]` : ''}`;
+            const options = [...(load.length ? [`load: [${load.join(', ')}]`] : []), ...(query.data.pageSize ? [`page: [limit: ${query.data.pageSize}]`] : [])];
             // The query's inputs come from the page's parameters, the route and the query string.
             const inputs = children(query, context, 'Param').map(p => JSON.stringify(lastOf(p.qn)));
             if (inputs.length) params = true;
-            const read = inputs.length
-                ? `Ash.read!(Ash.Query.for_read(${typeModule(entity, context)}, :${snake(lastOf(query.qn))}, Map.take(socket.assigns.params, [${inputs.join(', ')}]))${options})`
-                : `Ash.read!(${typeModule(entity, context)}, action: :${snake(lastOf(query.qn))}${options})`;
+            const list = actionFunction(entity, snake(lastOf(query.qn)), context);
+            const read = `${list.domain}.${list.name}!(${[...(inputs.length ? [`Map.take(socket.assigns.params, [${inputs.join(', ')}])`] : []), ...options].join(', ')})`;
             components.push({ span: layout?.spans[i] ?? 0, type: 'list', id, domId: id.replace('_', '-'), load: query.data.pageSize ? `${read}.results` : read, columns, actions });
         } else if (component.$type === 'DetailView') {
             if (!byId) {
@@ -64,7 +88,7 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
             const entity = sourceEntity(component.projection!, context);
             const columns = columnsOf(component.projection!, component.picks, context, tasks);
             const load = columns.filter(c => c.load).map(c => `:${c.field}`);
-            components.push({ span: layout?.spans[i] ?? 0, type: 'detail', id, load: `Ash.get!(${typeModule(entity, context)}, socket.assigns.id${load.length ? `, load: [${load.join(', ')}]` : ''})`, columns, actions });
+            components.push({ span: layout?.spans[i] ?? 0, type: 'detail', id, load: get(entity, callArguments('socket.assigns.id', [], load.length ? [`load: [${load.join(', ')}]`] : [])), columns, actions });
         } else if (component.$type === 'FormView') {
             const action = context.node(component.submits!)!;
             const entity = action.kind === 'Action' && action.data.entity ? context.node(action.data.entity as string) : undefined;
@@ -76,7 +100,7 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
             events.set(event, { kind: 'submit', event, id, label: lastOf(action.qn) });
             components.push({
                 span: layout?.spans[i] ?? 0, type: 'form', id, event, label: lastOf(action.qn),
-                load: `AshPhoenix.Form.for_update(Ash.get!(${typeModule(entity, context)}, socket.assigns.id), :${snake(lastOf(action.qn))}) |> to_form()`,
+                load: `AshPhoenix.Form.for_update(${get(entity, 'socket.assigns.id')}, :${snake(lastOf(action.qn))}) |> to_form()`,
                 inputs: children(action, context, 'Param').map(p => ({ name: lastOf(p.qn), label: title(lastOf(p.qn)) }))
             });
         }
@@ -87,7 +111,8 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
         nav: layout ? [] : navigationLinks(page.module, context), layout: layout ? `${layoutModule(layout.layout, context)}.shell` : 'Layouts.app'
     });
     return [
-        { kind: 'template', file: `lib/${app(context)}_web/live/${snake(lastOf(page.qn))}_live.ex`, write: () => `${code}\n`, phase: 2 },
+        { kind: 'template', file, write: () => `${code}\n`, phase: 2 },
+        ...defines.values(),
         patch(`lib/${app(context)}_web/router.ex`, existing => existing.includes(`live "${route}", ${name}`) ? existing
             : existing.replace(/(\n(\s*)get "\/", PageController, :home\n)/, `$1$2live "${route}", ${name}\n`)),
         ...tasks

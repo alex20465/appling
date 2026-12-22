@@ -1,5 +1,5 @@
 {# A GET endpoint on a query with a projection: a REST framework list view, with a serializer narrowed to the picked fields and page number pagination when the query pages.
-   The query's inputs come from the path and the query string. In <app>/api.py. #}
+   The query's inputs come from the path and the query string. In <app>/api/<interface>.py. #}
 {% import "python/macros.njk" as py %}
 {% block serializer %}
 {% if serializer != projection %}

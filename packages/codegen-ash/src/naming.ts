@@ -44,6 +44,11 @@ export function fileOf(node: GraphNode, context: MapContext): string {
     return ['lib', app(context), ...node.module.split('.').map(snake), `${snake(lastOf(node.qn))}.ex`].join('/');
 }
 
+/** The file of the domain of a model module, `<App>.<Module>`. */
+export function domainFile(module: string, context: MapContext): string {
+    return ['lib', app(context), ...module.split('.').map(snake)].join('/') + '.ex';
+}
+
 export function pascal(name: string): string {
     return name.split('_').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('');
 }

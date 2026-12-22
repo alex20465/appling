@@ -2,12 +2,16 @@ import { fileURLToPath } from 'node:url';
 import { aboutOf, type CodegenExtension, type MapContext, type Step } from '@appling/codegen';
 import { coveredByScenarios, scenarioSteps, Simulator, throughPath, UNKNOWN, type Actor as SimActor, type ExprData, type Graph, type GraphNode, type Record as SimRecord, type ScenarioStepData, type TypeData, type Value } from '@appling/model';
 import { accessFile, accessOf, accessSteps, actorFields, actorFieldType, declareStep, durationAttribute, durationSteps, PRIMITIVES, roleCondition, tenantOf, tenantPaths } from './access.js';
-import { encryptionSetup, storeSteps, tableOf } from './store.js';
+import { encryptionSetup, moduleBlock, storeSteps, tableOf } from './store.js';
 import { interfaceSteps } from './web.js';
 import { layoutSteps, messagesSteps, navigationSteps, pageSteps } from './pages.js';
-import { enumVariant, moduleFile, modulePath, pascal, qualify, rustExpr, rustTerm, snake, type RustScope } from './rust.js';
+import { placeOf } from './place.js';
+import { enumVariant, KEYWORDS, moduleFile, modulePath, pascal, qualify, rustExpr, rustTerm, signature, snake, type RustScope } from './rust.js';
 
 const OPERATIONS = ['read', 'create', 'update', 'delete'];
+
+/** The phase of `cargo fmt`, after the last step that writes Rust. */
+const FORMATTED = 2;
 
 const extension: CodegenExtension = {
     name: '@appling/codegen-rust',
@@ -16,6 +20,7 @@ const extension: CodegenExtension = {
     syncExclude: ['target/**', 'Cargo.lock', '*.sqlite', '*.sqlite-*'],
     prerequisites: [
         { name: 'Rust', command: ['cargo', '--version'], expect: /cargo 1\.(9[4-9]|\d{3})/, hint: 'install Rust 1.94 or later' },
+        { name: 'rustfmt', command: ['cargo', 'fmt', '--version'], hint: 'install rustfmt: rustup component add rustfmt' },
         { name: 'Loco', command: ['loco', '--version'], expect: /\b1\.4\./, hint: 'install the Loco CLI: cargo install loco --version 1.4.0 --locked' }
     ],
 
@@ -24,21 +29,23 @@ const extension: CodegenExtension = {
         { kind: 'command', run: ['loco', 'new', '-p', '.', '-n', crate(context), '--db', 'sqlite', '--bg', 'async', '--assets', 'serverside', '-a'], cwd: '..', creates: ['Cargo.toml', 'src/', 'migration/', 'config/', 'assets/', 'tests/'] },
         { kind: 'command', run: ['cargo', 'add', 'chrono', '--features', 'serde'] },
         { kind: 'command', run: ['cargo', 'add', 'rust_decimal', '--features', 'serde'] },
-        ...encryptionSetup(context)
+        ...encryptionSetup(context),
+        // After every template: the CI that `loco new` ships checks the formatting, of Loco's own files too.
+        { kind: 'command', run: ['cargo', 'fmt', '--all'], phase: FORMATTED }
     ],
 
     steps(node, context) {
         switch (node.kind) {
             case 'Module': return moduleSteps(node, context);
-            case 'Enum': return [append(node.module, enumBlock(node, context))];
-            case 'ValueType': return [append(node.module, structBlock(node, context, 'value type')), ...storedDurations(node, context)];
+            case 'Enum': return [append(node, context, enumBlock(node, context))];
+            case 'ValueType': return [append(node, context, structBlock(node, context, 'value type')), ...storedDurations(node, context)];
             case 'Event': return [
-                append(node.module, structBlock(node, context, 'event')),
+                append(node, context, structBlock(node, context, 'event')),
                 ...storedDurations(node, context),
-                rustFile(node.module, text => text.replace(/(pub enum Event \{[\s\S]*?)(\n\})/, (_, head, end) => `${head}\n    ${last(node.qn)}(${last(node.qn)}),${end}`))
+                patch(moduleFile(node.module), text => text.replace(/(pub enum Event \{[\s\S]*?)(\n\})/, (_, head, end) => `${head}\n    ${last(node.qn)}(${last(node.qn)}),${end}`))
             ];
-            case 'ErrorDecl': return [rustFile(node.module, text => text.includes(`    ${last(node.qn)},\n`) ? text : text.replace(/(pub enum Error \{[\s\S]*?)(\n\})/, (_, head, end) => `${head}\n    ${last(node.qn)},${end}`))];
-            case 'Entity': return [append(node.module, entityBlock(node, context)), ...storedDurations(node, context), ...storeSteps(node, context), ...guardSteps(node, context)];
+            case 'ErrorDecl': return [patch(moduleFile(node.module), text => text.includes(`    ${last(node.qn)},\n`) ? text : text.replace(/(pub enum Error \{[\s\S]*?)(\n\})/, (_, head, end) => `${head}\n    ${last(node.qn)},${end}`))];
+            case 'Entity': return [...entityFileSteps(node, context), append(node, context, entityBlock(node, context)), ...storedDurations(node, context), ...storeSteps(node, context), ...guardSteps(node, context)];
             case 'Field': return fieldSteps(node, context);
             case 'Invariant': return [...(validation(node, context) ? [] : [task(`check the invariant "${node.data.label}" in validate: ${node.props.condition}`)]), ...invariantTestSteps(node, context)];
             case 'Policy': return [...policySteps(node, context), ...policyTestSteps(node, context)];
@@ -85,9 +92,32 @@ export default extension;
 
 /** A module becomes `src/models/<module>.rs` with its error and event enums and a test module, declared by its parent. */
 function moduleSteps(module: GraphNode, context: MapContext): Step[] {
-    const parent = module.qn.includes('.') ? moduleFile(module.qn.slice(0, module.qn.lastIndexOf('.'))) : 'src/models/mod.rs';
     const start = `${context.render('domain/module.rs.njk', { qn: module.qn })}\n`;
-    return [declareStep(parent, `pub mod ${last(module.qn)};`), rustFile(module.qn, existing => existing || start)];
+    const declaration = `pub mod ${last(module.qn)};`;
+    return [
+        module.qn.includes('.') ? declared(moduleFile(module.qn.slice(0, module.qn.lastIndexOf('.'))), `${declaration}\n`) : declareStep('src/models/mod.rs', declaration),
+        patch(moduleFile(module.qn), existing => existing || start)
+    ];
+}
+
+/** Declares the files below a module's file at its top, after the header: its test module stays the end of the file. */
+function declared(file: string, lines: string): Step {
+    return patch(file, text => text.includes(lines) ? text : text.replace(/^(\/\/![^\n]*\n\n(?:pub (?:mod|use) [\w:*]+;\n)*)\n?/, (_, head: string) => `${head}${lines}\n`));
+}
+
+/**
+ * The file of an entity that has one of its own: declared in its module's file, which exports what the file holds,
+ * so every name keeps its path `<module>::<name>`.
+ */
+function entityFileSteps(entity: GraphNode, context: MapContext): Step[] {
+    const place = placeOf(entity, context);
+    const root = moduleFile(entity.module);
+    if (place.file === root) return [];
+    const name = snake(last(entity.qn));
+    return [
+        declared(root, `pub mod ${name};\npub use ${name}::*;\n`),
+        patch(place.file, text => text || `${context.render('domain/entity-file.rs.njk', place)}\n`)
+    ];
 }
 
 function enumBlock(node: GraphNode, context: MapContext): string {
@@ -141,7 +171,7 @@ function entityBlock(entity: GraphNode, context: MapContext): string {
     return context.render('domain/entity.rs.njk', {
         qn: entity.qn, name, about: about(entity),
         fields: stored.map(f => fieldData(f, scope)),
-        params: requiredFields(entity, context, scope).map(f => `${last(f.qn)}: ${typeOf(f.data.type as TypeData, scope)}`),
+        create: signature('pub fn new', requiredFields(entity, context, scope).map(f => `${last(f.qn)}: ${typeOf(f.data.type as TypeData, scope)}`), ' -> Self', '    '),
         initial, derived, checks,
         tenant: tenant && {
             trait: accessPath(scope, 'Tenanted'),
@@ -182,7 +212,7 @@ function validation(invariant: GraphNode, context: MapContext): string | undefin
  */
 function actionSteps(action: GraphNode, context: MapContext): Step[] {
     const { code, tasks } = actionCode(action, context);
-    return [append(action.module, code), ...guardSteps(action, context), ...tasks, ...(covered(context).has(action.qn) ? [] : testSteps(action, context))];
+    return [append(action, context, code), ...guardSteps(action, context), ...tasks, ...(covered(context).has(action.qn) ? [] : testSteps(action, context))];
 }
 
 /** The function of an action, the tasks for what Rust cannot say in it, and the entities it creates through `create_<entity>`. */
@@ -217,9 +247,8 @@ export function actionCode(action: GraphNode, context: MapContext): { code: stri
     const stores = storeFunctions(creating).map(([name, e, verb]) => `${name}: &mut dyn FnMut(${verb === 'create' ? '' : '&'}${qualify(e, scope)}) -> Result<(), Error>`);
     const code = context.render('behavior/action.rs.njk', {
         qn: action.qn,
-        name: snake(last(action.qn)),
         about: about(action),
-        params: [...actor, ...(entity ? [`${self}: &mut ${qualify(entity, scope)}`] : []), ...params, ...stores],
+        signature: signature(`pub fn ${snake(last(action.qn))}`, [...actor, ...(entity ? [`${self}: &mut ${qualify(entity, scope)}`] : []), ...params, ...stores], ' -> Result<Vec<Event>, Error>'),
         stores: stores.length > 0, emits, body
     });
     return { code, tasks, creating };
@@ -247,7 +276,8 @@ function queryFilterSteps(query: GraphNode, context: MapContext): Step[] {
         `${used(self)}: &${qualify(entity, scope)}`,
         ...inputs.map(p => `${used(last(p.qn))}: ${borrowed(p, context) ? `&${qualify(context.node((p.data.type as TypeData).decl!)!, scope)}` : typeOf(p.data.type as TypeData, scope)}`)
     ];
-    return [append(query.module, context.render('application/query-filter.rs.njk', { qn: query.qn, name: snake(last(query.qn)), about: about(query), inputs: inputs.length > 0, params, condition }))];
+    const code = context.render('application/query-filter.rs.njk', { qn: query.qn, about: about(query), inputs: inputs.length > 0, signature: signature(`pub fn in_${snake(last(query.qn))}`, params, ' -> bool'), condition });
+    return [append(query, context, code)];
 }
 
 /**
@@ -277,8 +307,9 @@ function queryLoadSteps(query: GraphNode, context: MapContext): Step[] {
         ...(size ? ['page: usize'] : [])
     ];
     const code = context.render('application/query.rs.njk', {
-        qn: query.qn, about: about(query), record: `${modulePath(entity.module)}::${last(entity.qn)}`, name: snake(last(query.qn)),
-        params, self, keep: keep.join(' && '), order: (sorts as string[]).reduce((all, key) => all ? `${all}.then_with(|| ${key})` : key, ''), size
+        qn: query.qn, about: about(query), record: `${modulePath(entity.module)}::${last(entity.qn)}`,
+        signature: signature(`pub async fn ${snake(last(query.qn))}<C: ConnectionTrait + Sync>`, params, ' -> Result<Vec<Self>, DbErr>', '    '),
+        self, keep: keep.join(' && '), order: (sorts as string[]).reduce((all, key) => all ? `${all}.then_with(|| ${key})` : key, ''), size
     });
     return [{ kind: 'template', file: `src/models/${tableOf(entity)}.rs`, write: existing => `${existing!.trimEnd()}\n\n${code}\n` }];
 }
@@ -316,12 +347,13 @@ export function projectedEntity(projection: GraphNode, context: MapContext): Gra
 }
 
 /**
- * A projection becomes a struct with `From<&Entity>`: a field of the entity is copied (a record as its id), a
+ * A projection becomes a response type in `src/dtos/<module>.rs`, a struct with `From<&Entity>`: a field of the entity is copied (a record as its id), a
  * derived field calls its method, a computed field translates its expression. A task for a field Rust cannot say.
  */
 function projectionSteps(projection: GraphNode, context: MapContext): Step[] {
     const entity = projectedEntity(projection, context);
-    const scope = { ...rustScope(projection, context), self: 'record' };
+    // The file is outside the models, so every name is written by its crate path.
+    const scope = { ...rustScope(projection, context), module: '', self: 'record' };
     const tasks: Step[] = [];
     const fields = context.children(projection.qn).filter(c => c.kind === 'ProjectionField').flatMap(field => {
         const name = last(field.qn);
@@ -330,7 +362,7 @@ function projectionSteps(projection: GraphNode, context: MapContext): Step[] {
         return shown ? [{ name, ...shown }] : [];
     });
     const code = context.render('application/projection.rs.njk', { qn: projection.qn, source: entity.qn, about: about(projection), name: last(projection.qn), entity: qualify(entity, scope), fields });
-    return [append(projection.module, code), ...tasks];
+    return [...moduleBlock('dtos', projection.module, context.render('application/dtos.rs.njk', { module: projection.module }), code), ...tasks];
 }
 
 function projectedField(field: GraphNode, entity: GraphNode, scope: RustScope, context: MapContext): { type: string, value: string } | undefined {
@@ -415,13 +447,13 @@ export function borrowed(param: GraphNode, context: MapContext): boolean {
 }
 
 /** The parameters of a check, with `_` before those the body does not read. */
-function guardSignature(guard: Guard, scope: RustScope, context: MapContext, body: string): string {
+function guardParams(guard: Guard, scope: RustScope, context: MapContext, body: string): string[] {
     const used = (name: string) => new RegExp(`\\b${name}\\b`).test(body) ? name : `_${name}`;
     return [
         `${used('actor')}: &${accessPath(scope, 'Actor')}`,
         ...(guard.entity ? [`${used(snake(last(guard.entity.qn)))}: &${qualify(guard.entity, scope)}`] : []),
         ...guard.params.map(p => `${used(last(p.qn))}: ${borrowed(p, context) ? `&${qualify(context.node((p.data.type as TypeData).decl!)!, scope)}` : typeOf(p.data.type as TypeData, scope)}`)
-    ].join(', ');
+    ];
 }
 
 /** The arguments of a call to a check: from an action, which holds the inputs by value, or from another check. */
@@ -449,7 +481,7 @@ function guardSteps(owner: GraphNode, context: MapContext): Step[] {
     const call = (policy: GraphNode) => `${policyName(policy, context)}(${args})`;
     const check = (doc: string, name: string, parts: string[]) => {
         const body = parts.join(' && ');
-        return { doc, name, params: guardSignature(guard, scope, context, body), body };
+        return { doc, signature: signature(`pub fn ${name}`, guardParams(guard, scope, context, body), ' -> bool'), body };
     };
     const blocks: ReturnType<typeof check>[] = [];
     if (owner.kind === 'Entity') {
@@ -477,7 +509,7 @@ function guardSteps(owner: GraphNode, context: MapContext): Step[] {
         const parts = [...inherited, ...policies.map(call)];
         blocks.push(check(`Whether the actor may ${what}${inherited.length ? `, including the ${inherited[0] === tenant ? 'tenant' : op} check of ${entity!.qn}` : ''}${parts.length ? '' : '; no policy grants it'}.`, guard.name, parts.length ? parts : ['false']));
     }
-    return [append(owner.module, context.render('access/checks.rs.njk', { checks: blocks })), ...accessFile(context, accessOf(context))];
+    return [append(owner, context, context.render('access/checks.rs.njk', { checks: blocks })), ...accessFile(context, accessOf(context))];
 }
 
 /** One function per policy, `<owner>_policy_<operations>`, with the arguments of its element's check; false with a task when Rust cannot say the condition. */
@@ -487,8 +519,8 @@ function policySteps(policy: GraphNode, context: MapContext): Step[] {
     const condition = rustExpr(policy.data.condition as ExprData, scope);
     const name = policyName(policy, context);
     const body = condition ?? 'false';
-    const code = context.render('access/policy.rs.njk', { qn: policy.qn, condition: policy.props.condition, name, params: guardSignature(guard, scope, context, body), body });
-    return [append(policy.module, code), ...(condition ? [] : [task(`implement the policy ${policy.qn} in ${name}: ${policy.props.condition}`)])];
+    const code = context.render('access/policy.rs.njk', { qn: policy.qn, condition: policy.props.condition, signature: signature(`fn ${name}`, guardParams(guard, scope, context, body), ' -> bool'), body });
+    return [append(policy, context, code), ...(condition ? [] : [task(`implement the policy ${policy.qn} in ${name}: ${policy.props.condition}`)])];
 }
 
 function policyName(policy: GraphNode, context: MapContext): string {
@@ -770,7 +802,7 @@ function machineSteps(machine: GraphNode, context: MapContext): Step[] {
         const body = transitionMatch(transitions, scope.self, last(eventQn), scope, context, tasks);
         const emits = body.some(l => l.includes('events.push('));
         const name = `${snake(last(machine.qn))}_on_${snake(last(eventQn))}`;
-        steps.push(append(machine.module, context.render('behavior/machine.rs.njk', {
+        steps.push(append(machine, context, context.render('behavior/machine.rs.njk', {
             qn: machine.qn, about: about(machine), event: last(eventQn), name, eventType: qualify(event, scope), record: scope.self, carrier: last(carrier.qn), emits, body
         })), ...tasks);
     }
@@ -779,7 +811,7 @@ function machineSteps(machine: GraphNode, context: MapContext): Step[] {
 
 /** An ignored test per rule in the module's test module; writing its body is a registry task, with the reason when one is known. */
 function testSteps(node: GraphNode, context: MapContext, name = testName(node), why?: string): Step[] {
-    return [testBlock(node.module, context.render('tests/ignored.rs.njk', { qn: node.qn, name }), false), task(`write the test ${name}${why ? `: ${why}` : ''}`)];
+    return [testBlock(node, context, context.render('tests/ignored.rs.njk', { qn: node.qn, name }), false), task(`write the test ${name}${why ? `: ${why}` : ''}`)];
 }
 
 const POLICY_CASES = [{ label: 'allows permitted actors', suffix: 'allows_permitted_actors' }, { label: 'denies other actors', suffix: 'denies_other_actors' }];
@@ -823,7 +855,7 @@ function policyTestSteps(policy: GraphNode, context: MapContext): Step[] {
     });
     const code = context.render('tests/policy.rs.njk', { qn: policy.qn, record, valid: valid.name, cases: [testCase(allows, allowed, true), testCase(denies, denied, false)] });
     const missing = [allowed ? undefined : allows, denied ? undefined : denies].filter(c => c !== undefined);
-    return [valid.step, testBlock(policy.module, code), ...missing.map(fn => task(`write the test ${fn}`))];
+    return [valid.step, testBlock(policy, context, code), ...missing.map(fn => task(`write the test ${fn}`))];
 }
 
 /**
@@ -846,9 +878,9 @@ function testName(node: GraphNode): string {
     return snake(`${last(parentOf(node.qn))}_${String(node.data.label ?? last(node.qn))}`).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 }
 
-/** Adds a block to the test module of a module's file, which then imports the module (`use super::*;`). */
-function testBlock(module: string, block: string, glob = true): Step {
-    return rustFile(module, text => text.replace(/(#\[cfg\(test\)\]\nmod tests \{\n)([\s\S]*?)(\}\n?$)/, (_, head, body, end) => {
+/** Adds a block to the test module of the file that holds the node's code, which then imports that code (`use super::*;`). */
+function testBlock(node: GraphNode, context: MapContext, block: string, glob = true): Step {
+    return rustFile(node, context, text => text.replace(/(#\[cfg\(test\)\]\nmod tests \{\n)([\s\S]*?)(\}\n?$)/, (_, head: string, body: string, end: string) => {
         const uses = !glob || body.startsWith('    use super::*;\n') ? body : `    use super::*;\n\n${body}`;
         return `${head}${uses}${block.split('\n').map(l => l ? `    ${l}` : l).join('\n')}\n${end}`;
     }));
@@ -881,7 +913,7 @@ function invariantTestSteps(invariant: GraphNode, context: MapContext): Step[] {
         validMessage: rustMessage(`a valid ${last(entity.qn)}`),
         violationMessage: violation && rustMessage(`${violation} breaks ${String(invariant.data.label)}`, ': {errors:?}')
     });
-    return [valid.step, testBlock(invariant.module, code), ...(violation ? [] : [task(`write the violation case of the test ${name}`)])];
+    return [valid.step, testBlock(invariant, context, code), ...(violation ? [] : [task(`write the violation case of the test ${name}`)])];
 }
 
 /**
@@ -906,7 +938,7 @@ function transitionTestSteps(transition: GraphNode, context: MapContext): Step[]
         goes: rustMessage(`${fn} from ${from.label} goes to ${to.label}`),
         refuses: invalid && rustMessage(`${fn} refuses ${invalid.label}`)
     });
-    return [valid.step, testBlock(transition.module, code)];
+    return [valid.step, testBlock(transition, context, code)];
 }
 
 interface Literal { rust: string, label: string }
@@ -1016,14 +1048,10 @@ interface Assignment { name: string, value: ExprData }
 class Unsupported extends Error {}
 
 /** Names a given row cannot have in the test: Rust keywords and the test's own variables. */
-const RESERVED = new Set([
-    'as', 'async', 'await', 'box', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum', 'extern', 'false', 'fn', 'for', 'gen', 'if', 'impl',
-    'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self', 'static', 'struct', 'super', 'trait', 'true', 'try', 'type',
-    'unsafe', 'use', 'where', 'while', 'yield', 'actor', 'outcome', 'events', 'emitted', 'fired', 'error'
-]);
+const RESERVED = new Set([...KEYWORDS, 'actor', 'outcome', 'events', 'emitted', 'fired', 'error']);
 
 /**
- * A scenario becomes one test in its module's test module, `scenario_<name>`: the given rows built with `new`
+ * A scenario becomes one test in the test module of its file, `scenario_<name>`: the given rows built with `new`
  * (samples for the required fields the scenario does not give) and distinct ids, then per step the actor, one
  * call of the action and its `then`. What Rust cannot reproduce exactly as the simulator runs it leaves the test
  * ignored, with a registry task.
@@ -1032,7 +1060,7 @@ function scenarioTestSteps(scenario: GraphNode, context: MapContext): Step[] {
     const name = `scenario_${snake(last(scenario.qn))}`;
     try {
         const { code, local } = scenarioTest(scenario, name, context);
-        return [testBlock(scenario.module, code, local)];
+        return [testBlock(scenario, context, code, local)];
     } catch (error) {
         if (!(error instanceof Unsupported)) throw error;
         return testSteps(scenario, context, name, error.message);
@@ -1390,7 +1418,7 @@ function validRecord(entity: GraphNode, scope: RustScope, context: MapContext): 
     if (!checked.every(i => simulator(context).evaluate(i.data.condition as ExprData, { self: built.value }) === true)) return undefined;
     const name = `valid_${snake(last(entity.qn))}`;
     const code = `${context.render('tests/valid-record.rs.njk', { article: /^[AEIOU]/.test(last(entity.qn)) ? 'An' : 'A', entity: last(entity.qn), name, code: built.rust })}\n`;
-    const block = testBlock(entity.module, code) as Extract<Step, { kind: 'template' }>;
+    const block = testBlock(entity, context, code) as Extract<Step, { kind: 'template' }>;
     return { name, record: built.value, step: { ...block, write: existing => existing?.includes(`\n    fn ${name}() `) ? existing : block.write(existing) } };
 }
 
@@ -1530,13 +1558,17 @@ export function typeOf(type: TypeData, scope: RustScope): string {
     return type.optional ? `Option<${base}>` : base;
 }
 
-/** Inserts a block before the test module of a module's file. */
-function append(module: string, block: string): Step {
-    return rustFile(module, text => text.replace('#[cfg(test)]\nmod tests {', `${block}\n\n#[cfg(test)]\nmod tests {`));
+/** Inserts a block before the test module of the file that holds the node's code. */
+function append(node: GraphNode, context: MapContext, block: string): Step {
+    return rustFile(node, context, text => text.replace('#[cfg(test)]\nmod tests {', `${block}\n\n#[cfg(test)]\nmod tests {`));
 }
 
-function rustFile(module: string, write: (text: string) => string): Step {
-    return { kind: 'template', file: moduleFile(module), write: existing => write(existing ?? '') };
+function rustFile(node: GraphNode, context: MapContext, write: (text: string) => string): Step {
+    return patch(placeOf(node, context).file, write);
+}
+
+function patch(file: string, write: (text: string) => string): Step {
+    return { kind: 'template', file, write: existing => write(existing ?? '') };
 }
 
 function rustScope(node: GraphNode, context: MapContext): RustScope {

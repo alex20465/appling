@@ -102,6 +102,7 @@ The codegen tests apply the steps in memory and compare snapshots; they never ru
 pnpm build
 node scripts/ci/codegen-e2e.mjs go                         # both models, in a new temp folder
 node scripts/ci/codegen-e2e.mjs django examples --out /tmp/e2e
+node scripts/ci/codegen-e2e.mjs django --flat              # with the target option "structure": "flat"
 scripts/ci/codegen-e2e-docker.sh rust                      # the same inside the official image
 ```
 

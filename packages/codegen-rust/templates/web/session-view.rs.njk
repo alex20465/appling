@@ -1,0 +1,8 @@
+{# src/views/session.rs: the view function of the sign in form. #}
+//! The view of signing in.
+use loco_rs::prelude::*;
+
+/// The sign in form, `assets/views/appling/sign_in.html`.
+pub fn sign_in(v: &impl ViewRenderer, notice: Option<String>) -> Result<Response> {
+    format::render().view(v, "appling/sign_in.html", data!({ "title": "Sign in", "notice": notice }))
+}

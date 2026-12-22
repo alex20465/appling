@@ -1,6 +1,6 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
-import { children, doc, importOnReady, leftToCode, pythonFile, task, template } from './files.js';
+import { blockSteps, children, doc, importOnReady, leftToCode, pythonFile, task, template } from './files.js';
 import { actorFields, actorUserSteps, scope, storedFields, userModel } from './models.js';
 import { policyTests } from './policy-tests.js';
 import { appOf, lastOf, parentOf, python, rolePredicate, snake, tenantGetter, wrap, type PythonScope } from './python.js';
@@ -171,14 +171,14 @@ function readableName(entity: GraphNode): string {
     return `readable_${snake(lastOf(entity.qn))}_rows`;
 }
 
-/** Imports a function of the entity's `policies.py`. */
+/** Imports a function of the entity's policies. */
 export function policyImport(entity: GraphNode, name: string, imports: Set<string>): string {
     imports.add(`from ${appOf(entity.module)}.policies import ${name}`);
     return name;
 }
 
 /**
- * The policies of an entity become functions in `<app>/policies.py`: `can_<operation>_<entity>(actor, record)` per
+ * The policies of an entity become functions in the app's policies: `can_<operation>_<entity>(actor, record)` per
  * operation (the conjunction of the policies that cover it, False when none does), `can_read_<entity>_<field>` per
  * field with a read policy, and `readable_<entity>_rows(actor, rows)` that narrows a queryset to the readable rows.
  */
@@ -212,7 +212,8 @@ export function entityPolicySteps(entity: GraphNode, context: MapContext): Step[
             : `rows.filter(pk__in=[${record}.pk for ${record} in rows if ${canName(entity, 'read')}(actor, ${record})])`;
     if (narrowed.includes('models.')) imports.add('from django.db import models');
     const code = context.render('access/policies.py.njk', { record, checks, fieldReads, readable: readableName(entity), entity: lastOf(entity.qn), narrowed });
-    return [template(`${appOf(entity.module)}/policies.py`, existing => pythonFile(existing, imports, code))];
+    const names = [...checks.map(c => c.name), ...fieldReads.map(f => f.name), readableName(entity)];
+    return blockSteps(entity, 'policies', names, imports, code, context);
 }
 
 function conjunction(conditions: string[]): string {

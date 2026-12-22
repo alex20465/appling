@@ -9,9 +9,9 @@ import { buildWorkspace, constructs, examples } from '../../lang/test/workspace.
 import django from '../src/index.js';
 
 /** Applies the template steps to the files `startproject` and `startapp` would create, without running commands. */
-async function generate(sources: Record<string, string>, root?: string) {
+async function generate(sources: Record<string, string>, root?: string, options: Record<string, unknown> = {}) {
     const { documents, services } = await buildWorkspace(sources);
-    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), django, 'shop', {}, root);
+    const result = plan(buildGraph(documents.map(d => d.parseResult.value as Model), services), django, 'shop', options, root);
     const files = new Map<string, string>([
         ['config/settings.py', "INSTALLED_APPS = [\n    'django.contrib.admin',\n]\n\nMIDDLEWARE = [\n    'django.contrib.auth.middleware.AuthenticationMiddleware',\n]\n"],
         ['config/urls.py', "from django.contrib import admin\nfrom django.urls import path\n\nurlpatterns = [\n    path('admin/', admin.site.urls),\n]\n"]
@@ -27,6 +27,11 @@ async function generate(sources: Record<string, string>, root?: string) {
     return { files: Object.fromEntries(files), entries: Object.fromEntries(result.entries.map(e => [e.qn, e])) };
 }
 
+/** The code of one kind of an app, such as `shop/actions`: the modules of its package in one text. */
+function code(files: Record<string, string>, kind: string): string {
+    return Object.keys(files).filter(f => f.startsWith(`${kind}/`) && !f.endsWith('__init__.py')).sort().map(f => files[f]).join('\n');
+}
+
 test('examples generate apps, enums, value types and models', async () => {
     const { files, entries } = await generate(examples());
     expect(files).toMatchSnapshot();
@@ -36,12 +41,48 @@ test('examples generate apps, enums, value types and models', async () => {
     expect(entries['sales.PlaceOrder'].missing).toEqual([]);
     // Scenarios run PlaceOrder and Cancel: their tests replace the guessed transition and precondition tests.
     expect(entries['sales.OrderFlow.transition[draft->placed]'].status).toBe('generated');
-    expect(files['sales/tests.py']).not.toContain('class PlaceOrderPreconditionsTest');
-    expect(files['sales/tests.py']).not.toContain('class OrderFlowDraftToPlacedTest');
+    expect(code(files, 'sales/tests')).not.toContain('class PlaceOrderPreconditionsTest');
+    expect(code(files, 'sales/tests')).not.toContain('class OrderFlowDraftToPlacedTest');
     expect(entries['sales.EmptyOrderIsRefused'].status).toBe('generated');
     expect(entries['sales.OrderFlow.transition[placed->paid]'].status).toBe('generated');
     expect(entries['sales.Checkout'].missing.map(m => m.what)).toEqual(['continue Checkout when PaymentReceived happens, or after 24h with the timeout call; the steps from here on are not generated']);
     expect(entries['sales.ExpireDrafts'].missing.map(m => m.what)).toEqual(['schedule "python manage.py expire_drafts" with cron "0 3 * * *"']);
+});
+
+test('each kind of an app is a package with one module per entity, imported by its __init__', async () => {
+    const { files } = await generate(examples());
+    const sales = Object.keys(files).filter(f => /^sales\/[^/]+(\/[^/]+)?\.py$/.test(f)).sort();
+    expect(sales).toEqual([
+        'sales/__init__.py', 'sales/actions/__init__.py', 'sales/actions/order.py', 'sales/actors.py', 'sales/api/__init__.py', 'sales/api/public_api.py',
+        'sales/api_urls.py', 'sales/apps.py', 'sales/enums.py', 'sales/errors.py', 'sales/events.py', 'sales/externals.py', 'sales/groups.py', 'sales/handlers.py',
+        'sales/helpers.py', 'sales/management/__init__.py', 'sales/messages.py', 'sales/migrations/__init__.py', 'sales/models/__init__.py', 'sales/models/order.py',
+        'sales/models/user.py', 'sales/policies/__init__.py', 'sales/policies/order.py', 'sales/queries/__init__.py', 'sales/queries/order.py', 'sales/roles.py',
+        'sales/serializers/__init__.py', 'sales/serializers/order.py', 'sales/tasks.py', 'sales/tests/__init__.py', 'sales/tests/factories.py',
+        'sales/tests/test_cancel_order.py', 'sales/tests/test_checkout.py', 'sales/tests/test_clerk_cancels_draft.py', 'sales/tests/test_empty_order_is_refused.py',
+        'sales/tests/test_only_own_orders.py', 'sales/tests/test_order.py', 'sales/urls.py', 'sales/usecases/__init__.py', 'sales/usecases/cancel_order.py',
+        'sales/usecases/checkout.py', 'sales/values.py', 'sales/views/__init__.py', 'sales/views/order.py', 'sales/views/order_detail.py', 'sales/views/orders.py'
+    ]);
+    expect(files['sales/models/__init__.py']).toBe('from sales.models.order import Order\nfrom sales.models.user import User\n');
+    expect(files['sales/actions/__init__.py']).toBe('from sales.actions.order import cancel, order_flow_on_payment_received, place_order\n');
+    expect(files['sales/tests/__init__.py']).toBe('');
+    expect(files['sales/apps.py']).toContain("from django.apps import AppConfig\n\n\nclass SalesConfig(AppConfig):\n    name = 'sales'\n");
+    // The package's names are imported from the package, so a caller does not follow where the code lives.
+    expect(files['sales/usecases/cancel_order.py']).toContain('from sales.actions import cancel');
+    expect(files['sales/views/orders.py']).toContain('from sales.helpers import label, value');
+    expect(files['sales/urls.py']).toContain('from sales import views');
+    expect(files['sales/management/commands/expire_drafts.py']).toContain('from sales.tasks import expire_drafts');
+});
+
+test('the flat structure keeps one file per kind, at the paths of projects generated before', async () => {
+    const { files } = await generate(examples(), undefined, { structure: 'flat' });
+    expect(Object.keys(files).filter(f => /^sales\/[^/]+(\/[^/]+)?\.py$/.test(f)).sort()).toEqual([
+        'sales/actions.py', 'sales/actors.py', 'sales/api.py', 'sales/api_urls.py', 'sales/apps.py', 'sales/enums.py', 'sales/errors.py', 'sales/events.py',
+        'sales/externals.py', 'sales/factories.py', 'sales/groups.py', 'sales/handlers.py', 'sales/jobs.py', 'sales/management/__init__.py', 'sales/messages.py',
+        'sales/models.py', 'sales/pages.py', 'sales/policies.py', 'sales/queries.py', 'sales/roles.py', 'sales/serializers.py', 'sales/tests.py', 'sales/urls.py',
+        'sales/usecases.py', 'sales/values.py'
+    ]);
+    expect(files['sales/urls.py']).toContain('from sales import pages');
+    expect(files['sales/management/commands/expire_drafts.py']).toContain('from sales.jobs import expire_drafts');
 });
 
 test('invariants over stored fields become check constraints, defaults and derived fields become Python', async () => {
@@ -63,7 +104,7 @@ test('invariants over stored fields become check constraints, defaults and deriv
             }
         }`
     });
-    expect(files['shop/models.py']).toContain([
+    expect(code(files, 'shop/models')).toContain([
         '    code = models.CharField(max_length=255)',
         '    status = models.CharField(max_length=32, choices=Status.choices, default=Status.OPEN)',
         '    quantity = models.IntegerField(default=1)',
@@ -87,12 +128,12 @@ test('invariants over stored fields become check constraints, defaults and deriv
     ].join('\n'));
     expect(entries['shop.Item.invariant["not derived"]'].missing.map(m => m.what)).toEqual([
         'enforce the invariant "not derived": big || quantity < 5',
-        'write the test bodies of ItemNotDerivedTest in shop/tests.py'
+        'write the test bodies of ItemNotDerivedTest in shop/tests/test_item.py'
     ]);
     // An enforced invariant gets active tests: the factory row is stored, a proven violation raises.
     expect(entries['shop.Item.invariant["positive"]'].missing).toEqual([]);
     expect(entries['shop.Item.invariant["noted when done"]'].missing).toEqual([]);
-    const tests = files['shop/tests.py'];
+    const tests = code(files, 'shop/tests');
     expect(tests).toContain('from django.db import IntegrityError, transaction');
     expect(tests).toContain([
         '    def test_holds_for_valid_rows(self):',
@@ -105,7 +146,7 @@ test('invariants over stored fields become check constraints, defaults and deriv
     ].join('\n'));
     // A field only tested by has() may stay null: SQL treats IS NOT NULL as false, not unknown.
     expect(tests).toContain('            make_item(status=Status.DONE)');
-    expect(files['shop/factories.py']).toContain('def make_item(**fields):');
+    expect(files['shop/tests/factories.py']).toContain('def make_item(**fields):');
 });
 
 test('an invariant without a proven violation keeps its rejects case as a task', async () => {
@@ -117,9 +158,9 @@ test('an invariant without a proven violation keeps its rejects case as a task',
             }
         }`
     });
-    expect(files['shop/tests.py']).toContain('self.assertTrue(Item.objects.filter(pk=item.pk).exists())');
+    expect(code(files, 'shop/tests')).toContain('self.assertTrue(Item.objects.filter(pk=item.pk).exists())');
     expect(entries['shop.Item.invariant["any"]'].missing.map(m => m.what))
-        .toEqual(['write the test bodies of ItemAnyTest in shop/tests.py (test_rejects_violations)']);
+        .toEqual(['write the test bodies of ItemAnyTest in shop/tests/test_item.py (test_rejects_violations)']);
 });
 
 test('an invariant the sample row cannot be proven to meet keeps both cases as a task', async () => {
@@ -131,9 +172,9 @@ test('an invariant the sample row cannot be proven to meet keeps both cases as a
             }
         }`
     });
-    expect(files['shop/tests.py']).not.toContain('make_item');
+    expect(code(files, 'shop/tests')).not.toContain('make_item');
     expect(entries['shop.Item.invariant["named"]'].missing.map(m => m.what))
-        .toEqual(['write the test bodies of ItemNamedTest in shop/tests.py']);
+        .toEqual(['write the test bodies of ItemNamedTest in shop/tests/test_item.py']);
 });
 
 test('roles become django-rules predicates, and the entity actors are bound to becomes the user model', async () => {
@@ -158,11 +199,11 @@ test('roles become django-rules predicates, and the entity actors are bound to b
         'import rules', '', '', '@rules.predicate', 'def is_operator(user):', '    return user is not None and getattr(user, "active", None)',
         '', '', '@rules.predicate', 'def is_viewer(user):', '    return user is not None and user.groups.filter(name__in=["Viewer", "Employee"]).exists()', ''
     ].join('\n'));
-    expect(files['ops/models.py']).toContain('from django.contrib.auth.models import AbstractUser');
-    expect(files['ops/models.py']).toContain('class User(AbstractUser):');
+    expect(code(files, 'ops/models')).toContain('from django.contrib.auth.models import AbstractUser');
+    expect(code(files, 'ops/models')).toContain('class User(AbstractUser):');
     expect(files['config/settings.py']).toContain('AUTH_USER_MODEL = "ops.User"');
-    expect(files['ops/actions.py']).toContain('from ops.roles import is_operator');
-    expect(files['ops/actions.py']).toContain('is_operator(actor)');
+    expect(code(files, 'ops/actions')).toContain('from ops.roles import is_operator');
+    expect(code(files, 'ops/actions')).toContain('is_operator(actor)');
     // the condition alone decides Operator, carried only by an actor bound to the user model: no group of its own
     expect(files['ops/groups.py']).toContain('GROUPS = [\n    "Viewer",\n    "Employee",\n]');
     expect(files['ops/apps.py']).toContain('    def ready(self):\n        from . import groups  # noqa: F401\n');
@@ -217,7 +258,7 @@ const ACCESS = `module shop {
 
 test('actors, tenants and policies are generated and enforced', async () => {
     const { files, entries } = await generate({ 'shop.appling': ACCESS });
-    expect(files['shop/models.py']).toContain([
+    expect(code(files, 'shop/models')).toContain([
         'class User(AbstractUser):',
         '    account = models.ForeignKey("shop.Account", on_delete=models.PROTECT, null=True, blank=True)',
         '    nickname = models.CharField(max_length=255, null=True, blank=True)'
@@ -227,25 +268,25 @@ test('actors, tenants and policies are generated and enforced', async () => {
     expect(files['shop/roles.py']).toContain('user.groups.filter(name__in=["Customer", "Shopper"]).exists()');
     expect(files['shop/tenants.py']).toContain('token = _company.set(getattr(request.user, "account", None))');
     expect(files['config/settings.py']).toContain("MIDDLEWARE = [\n    'django.contrib.auth.middleware.AuthenticationMiddleware',\n    \"shop.tenants.CompanyMiddleware\",\n]");
-    expect(files['shop/policies.py']).toContain([
+    expect(code(files, 'shop/policies')).toContain([
         'def can_update_order(actor, order) -> bool:',
         '    return is_clerk(actor) and (order.account == current_company())'
     ].join('\n'));
-    expect(files['shop/policies.py']).toContain('def can_read_order_total(actor, order) -> bool:\n    return can_read_order(actor, order) and (is_clerk(actor) or (is_customer(actor) and (order.status != Status.DRAFT)))');
-    expect(files['shop/policies.py']).toContain('return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(pk=getattr(getattr(actor, "account", None), "pk", None)))))');
-    expect(files['shop/policies.py']).toContain('def can_read_note(actor, note) -> bool:\n    return False  # no policy grants read');
-    expect(files['shop/actions.py']).toContain([
+    expect(code(files, 'shop/policies')).toContain('def can_read_order_total(actor, order) -> bool:\n    return can_read_order(actor, order) and (is_clerk(actor) or (is_customer(actor) and (order.status != Status.DRAFT)))');
+    expect(code(files, 'shop/policies')).toContain('return rows.filter(((models.Q(pk__isnull=False) if is_clerk(actor) else models.Q(pk__in=[]))) | (((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(pk=getattr(getattr(actor, "account", None), "pk", None)))))');
+    expect(code(files, 'shop/policies')).toContain('def can_read_note(actor, note) -> bool:\n    return False  # no policy grants read');
+    expect(code(files, 'shop/actions')).toContain([
         'def place(order: Order, *, actor=None) -> None:',
         '    if actor is not None and not (can_update_order(actor, order) and (is_customer(actor) and (order.account == getattr(actor, "account", None)))):',
         '        raise PermissionDenied("Place")'
     ].join('\n'));
-    expect(files['shop/actions.py']).toContain([
+    expect(code(files, 'shop/actions')).toContain([
         '    created = Note(text=text)',
         '    if actor is not None and not can_create_note(actor, created):',
         '        raise PermissionDenied("Jot")',
         '    created.save()'
     ].join('\n'));
-    expect(files['shop/queries.py']).toContain([
+    expect(code(files, 'shop/queries')).toContain([
         'def mine(actor=None):',
         '    rows = Order.objects.filter(models.Q(status="placed"))',
         '    if actor is None:',
@@ -254,8 +295,8 @@ test('actors, tenants and policies are generated and enforced', async () => {
         '    rows = rows.filter(((models.Q(pk__isnull=False) if is_customer(actor) else models.Q(pk__in=[]))) & (models.Q(account=getattr(actor, "account", None))))',
         '    return rows'
     ].join('\n'));
-    expect(files['shop/serializers.py']).toContain('        if "total" in data and not can_read_order_total(actor, instance):\n            data["total"] = None');
-    expect(files['shop/usecases.py']).toContain('    if actor is not None and not is_employee(actor):\n        raise PermissionDenied("Close")\n    place(order, actor=actor)');
+    expect(code(files, 'shop/serializers')).toContain('        if "total" in data and not can_read_order_total(actor, instance):\n            data["total"] = None');
+    expect(code(files, 'shop/usecases')).toContain('    if actor is not None and not is_employee(actor):\n        raise PermissionDenied("Close")\n    place(order, actor=actor)');
     for (const qn of ['shop.Shopper', 'shop.Shopper.account', 'shop.Employee', 'shop.Company', 'shop.Clerk']) expect(entries[qn].status, qn).toBe('generated');
     for (const policy of Object.values(entries).filter(e => e.kind === 'Policy')) {
         expect(policy.missing.map(m => m.what), policy.qn).toEqual([expect.stringMatching(/^write the test bodies of /)]);
@@ -276,7 +317,7 @@ test('an entity policy over actor kinds gets active tests for an allowed and a d
             }
         }`
     });
-    const tests = files['shop/tests.py'];
+    const tests = code(files, 'shop/tests');
     expect(tests).toContain('from django.contrib.auth import get_user_model');
     expect(tests).toContain('from django.contrib.auth.models import Group');
     expect(tests).toContain('from shop.policies import can_create_order, can_delete_order, can_read_order, can_update_order');
@@ -301,7 +342,7 @@ test('an entity policy over actor kinds gets active tests for an allowed and a d
     expect(policies.map(p => p.missing.map(m => m.what))).toEqual([
         [],
         [],
-        ['write the test bodies of OrderCreatePolicyTest in shop/tests.py (test_allows_permitted_actors)']
+        ['write the test bodies of OrderCreatePolicyTest in shop/tests/test_order.py (test_allows_permitted_actors)']
     ]);
 });
 
@@ -334,7 +375,7 @@ test('action and query policies over actor kinds get active tests', async () => 
             }
         }`
     });
-    const tests = files['shop/tests.py'];
+    const tests = code(files, 'shop/tests');
     expect(tests).toContain('from django.core.exceptions import PermissionDenied');
     expect(tests).toContain('from shop.queries import all, unseen');
     expect(tests).toContain([
@@ -394,8 +435,9 @@ test('a use case policy over actor kinds gets an active denied test', async () =
             }
         }`
     });
-    const tests = files['shop/tests.py'];
-    expect(tests).toContain('from shop.usecases import audit, settle');
+    const tests = code(files, 'shop/tests');
+    expect(files['shop/tests/test_settle.py']).toContain('from shop.usecases import settle');
+    expect(files['shop/tests/test_audit.py']).toContain('from shop.usecases import audit');
     expect(tests).toContain([
         'class SettleAnyPolicyTest(TestCase):',
         '    """shop.Settle.policy[by]: actor.is(Clerk)"""',
@@ -411,7 +453,7 @@ test('a use case policy over actor kinds gets an active denied test', async () =
     ].join('\n'));
     const missing = (owner: string) => Object.values(entries).filter(e => e.kind === 'Policy' && e.qn.startsWith(`shop.${owner}.`)).flatMap(e => e.missing.map(m => m.what));
     expect(missing('Settle')).toEqual([expect.stringMatching(/\(test_allows_permitted_actors\)$/)]);
-    expect(missing('Audit')).toContain('write the test bodies of AuditAnyPolicyTest in shop/tests.py');
+    expect(missing('Audit')).toContain('write the test bodies of AuditAnyPolicyTest in shop/tests/test_audit.py');
 });
 
 test('a visitor beside signed in users is anyone, a role over a bound actor is its condition, and pages type their inputs', async () => {
@@ -488,30 +530,30 @@ test('a visitor beside signed in users is anyone, a role over a bound actor is i
         }`
     });
     // false stays False in defaults and effects; an optional value is null
-    expect(files['shop/models.py']).toContain('blocked = models.BooleanField(default=False)');
-    expect(files['shop/models.py']).toContain('repeat = models.JSONField(encoder=DjangoJSONEncoder, null=True, blank=True)\n');
-    expect(files['shop/actions.py']).toContain('card.starred = False');
+    expect(code(files, 'shop/models')).toContain('blocked = models.BooleanField(default=False)');
+    expect(code(files, 'shop/models')).toContain('repeat = models.JSONField(encoder=DjangoJSONEncoder, null=True, blank=True)\n');
+    expect(code(files, 'shop/actions')).toContain('card.starred = False');
     expect(files['shop/actors.py']).toContain('def is_visitor(user):\n    return True');
     expect(files['shop/groups.py']).not.toContain('"Visitor"');
     expect(files['shop/roles.py']).toContain('def is_member(user):\n    return user is not None and (getattr(user, "blocked", None) == False)');
     // the action that names an error two actions declare imports one class
     expect(files['shop/errors.py'].match(/class NotStarred\(/g)).toHaveLength(1);
-    expect(files['shop/queries.py']).toContain('Card.objects.filter((models.Q(board__owner=getattr(actor, "pk", None))) & (models.Q(starred=True)))');
-    expect(files['shop/pages.py']).toContain('def board_page(request, id):');
-    expect(files['shop/pages.py']).toContain('params.update({"of": id})');
-    expect(files['shop/pages.py']).toContain('{"name": "due", "label": "Due", "widget": "datetime-local"}');
-    expect(files['shop/pages.py']).toContain('{"name": "onto", "label": "Onto", "widget": "select", "choices": [(row.pk, str(row)) for row in Board.objects.all()]}');
-    expect(files['shop/pages.py']).toContain('plan(card, due=posted(request, "due", "datetime"), rule=posted(request, "rule", "json"), onto=posted(request, "onto", "record", Board), sticky=posted(request, "sticky", "bool"), actor=request.user)');
+    expect(code(files, 'shop/queries')).toContain('Card.objects.filter((models.Q(board__owner=getattr(actor, "pk", None))) & (models.Q(starred=True)))');
+    expect(code(files, 'shop/views')).toContain('def board_page(request, id):');
+    expect(code(files, 'shop/views')).toContain('params.update({"of": id})');
+    expect(code(files, 'shop/views')).toContain('{"name": "due", "label": "Due", "widget": "datetime-local"}');
+    expect(code(files, 'shop/views')).toContain('{"name": "onto", "label": "Onto", "widget": "select", "choices": [(row.pk, str(row)) for row in Board.objects.all()]}');
+    expect(code(files, 'shop/views')).toContain('plan(card, due=posted(request, "due", "datetime"), rule=posted(request, "rule", "json"), onto=posted(request, "onto", "record", Board), sticky=posted(request, "sticky", "bool"), actor=request.user)');
     expect(files['config/urls.py']).toContain("path('django-admin/', admin.site.urls)");
     // what LogIn does is left to the code, so a call with made up credentials proves nothing
-    expect(files['shop/tests.py']).toContain('    def test_allows_permitted_actors(self):\n        self.skipTest("registry task: shop.LogIn.policy[]")');
+    expect(code(files, 'shop/tests')).toContain('    def test_allows_permitted_actors(self):\n        self.skipTest("registry task: shop.LogIn.policy[]")');
 });
 
 test('a model without policies keeps open queries and actions', async () => {
     const { files } = await generate({ 'shop.appling': 'module shop {\n role Clerk\n entity Order {\n note: String?\n }\n action Touch on Order {\n effect { set note = "seen" }\n }\n query All from Order {\n }\n}' });
-    expect(files['shop/policies.py']).toBeUndefined();
-    expect(files['shop/queries.py']).toContain('def all():\n    return Order.objects.all()');
-    expect(files['shop/actions.py']).not.toContain('PermissionDenied');
+    expect(code(files, 'shop/policies')).toBe('');
+    expect(code(files, 'shop/queries')).toContain('def all():\n    return Order.objects.all()');
+    expect(code(files, 'shop/actions')).not.toContain('PermissionDenied');
 });
 
 test('describe and does texts become docstrings and help texts, and each does a registry task', async () => {
@@ -527,8 +569,8 @@ test('describe and does texts become docstrings and help texts, and each does a 
             external Clerk { op Ban (id: String) describe "Bans the user" }
         }`
     });
-    expect(files['shop/models.py']).toContain('class Account(models.Model):\n    """Someone who buys.\n      Pays by "card".\n    """\n    email = models.CharField(max_length=255, help_text="Login address")');
-    expect(files['shop/actions.py']).toContain('def close(account: Account, *, actor=None) -> None:\n    """Closes the @Account"""\n    pass');
+    expect(code(files, 'shop/models')).toContain('class Account(models.Model):\n    """Someone who buys.\n      Pays by "card".\n    """\n    email = models.CharField(max_length=255, help_text="Login address")');
+    expect(code(files, 'shop/actions')).toContain('def close(account: Account, *, actor=None) -> None:\n    """Closes the @Account"""\n    pass');
     expect(files['shop/externals.py']).toContain('    def ban(self, id: str) -> None:\n        """Bans the user"""\n        ...');
     expect(entries['shop.Account'].missing.map(m => m.what)).toEqual([]);
     expect(entries['shop.Account.email'].status).toBe('generated');
@@ -547,10 +589,10 @@ test('the annotation of each level lands in the generated code and adds one regi
             messages en shows "Reviewed by the shop team" { OrderView.note = "Note" }
         }`
     });
-    expect(files['shop/models.py']).toContain('class Order(models.Model):\n    """Mirrors the ERP order"""');
-    expect(files['shop/queries.py']).toContain('    """Reads the ERP replica"""');
-    expect(files['shop/api.py']).toContain('# Also a CSV export\nclass ApiOpen(');
-    expect(files['shop/pages.py']).toContain('def orders(request):\n    """Highlights old orders"""');
+    expect(code(files, 'shop/models')).toContain('class Order(models.Model):\n    """Mirrors the ERP order"""');
+    expect(code(files, 'shop/queries')).toContain('    """Reads the ERP replica"""');
+    expect(code(files, 'shop/api')).toContain('# Also a CSV export\nclass ApiOpen(');
+    expect(code(files, 'shop/views')).toContain('def orders(request):\n    """Highlights old orders"""');
     expect(files['shop/templates/shop/base.html']).toContain('{# Pinned to the top #}');
     expect(files['shop/messages.py']).toContain('# Reviewed by the shop team\nLABELS["en"]');
     for (const [qn, keyword, text] of [['shop.Order', 'holds', 'Mirrors the ERP order'], ['shop.Open', 'handles', 'Reads the ERP replica'],
@@ -598,24 +640,24 @@ test('transition and precondition tests get bodies where the simulator proves th
             }
         }`
     });
-    expect(files['shop/factories.py']).toContain([
+    expect(files['shop/tests/factories.py']).toContain([
         'def make_ticket(**fields):',
         '    """A Ticket with a value for every required field; the fields given replace them."""',
         '    values = {"customer": make_customer(), "priority": 1, "due": timedelta(hours=1)}'
     ].join('\n'));
-    expect(files['shop/factories.py']).toContain('    values = {"name": f"name-{next(_sequence)}"}');
-    expect(files['shop/factories.py']).not.toContain('make_scan');
+    expect(files['shop/tests/factories.py']).toContain('    values = {"name": f"name-{next(_sequence)}"}');
+    expect(files['shop/tests/factories.py']).not.toContain('make_scan');
     // The fixture's priority 1 fails Close's precondition: that case runs, the transitions of Close cannot.
-    expect(files['shop/tests.py']).toContain([
+    expect(code(files, 'shop/tests')).toContain([
         '    def test_precondition_1_is_enforced(self):',
         '        ticket = make_ticket()',
         '        with self.assertRaises(TooLow):',
         '            close(ticket)'
     ].join('\n'));
     expect(entries['shop.Close'].missing.map(m => m.what)).toEqual([]);
-    expect(entries['shop.TicketFlow.transition[open,held->closed]'].missing.map(m => m.what)).toEqual(['write the test bodies of TicketFlowOpenHeldToClosedTest in shop/tests.py']);
+    expect(entries['shop.TicketFlow.transition[open,held->closed]'].missing.map(m => m.what)).toEqual(['write the test bodies of TicketFlowOpenHeldToClosedTest in shop/tests/test_ticket.py']);
     // Hold's guard needs a note the fixture lacks; refusing the other states needs none.
-    expect(files['shop/tests.py']).toContain([
+    expect(code(files, 'shop/tests')).toContain([
         '    def test_refuses_other_states(self):',
         '        for state in (Status.HELD, Status.CLOSED):',
         '            with self.subTest(state=state):',
@@ -623,9 +665,9 @@ test('transition and precondition tests get bodies where the simulator proves th
         '                with self.assertRaises(InvalidTransition):',
         '                    hold(ticket, reason="reason")'
     ].join('\n'));
-    expect(entries['shop.TicketFlow.transition[open->held]'].missing.map(m => m.what)).toEqual(['write the test bodies of TicketFlowOpenToHeldTest in shop/tests.py (test_moves_from_allowed_states)']);
+    expect(entries['shop.TicketFlow.transition[open->held]'].missing.map(m => m.what)).toEqual(['write the test bodies of TicketFlowOpenToHeldTest in shop/tests/test_ticket.py (test_moves_from_allowed_states)']);
     // A required file has no sample, so Scan has no factory.
-    expect(entries['shop.ScanFlow.transition[open->closed]'].missing.map(m => m.what)).toEqual(['write the test bodies of ScanFlowOpenToClosedTest in shop/tests.py']);
+    expect(entries['shop.ScanFlow.transition[open->closed]'].missing.map(m => m.what)).toEqual(['write the test bodies of ScanFlowOpenToClosedTest in shop/tests/test_scan.py']);
 });
 
 const QUERY_INPUTS = `module shop {
@@ -655,18 +697,18 @@ test('query inputs become parameters, read from the path and the query string by
     const { files, entries } = await generate({ 'shop.appling': QUERY_INPUTS });
     expect(entries['shop.OrdersOf'].missing).toEqual([]);
     // Required inputs come first so optional ones can default to None; the null case decides before the lookup is built.
-    expect(files['shop/queries.py']).toContain([
+    expect(code(files, 'shop/queries')).toContain([
         'def orders_of(of: Customer, since: date | None = None, states: list[Status] | None = None, actor=None):',
         '    rows = Order.objects.filter((models.Q(customer=of)) & (models.Q(pk__isnull=False) if since is None else models.Q(placed__gte=since)))'
     ].join('\n'));
-    expect(files['shop/serializers.py']).toContain([
+    expect(code(files, 'shop/serializers')).toContain([
         'class OrdersOfInput(serializers.Serializer):',
         '    """The inputs of OrdersOf, read from URL parameters."""',
         '    since = serializers.DateField(required=False, allow_null=True)',
         '    of = serializers.PrimaryKeyRelatedField(queryset=Customer.objects.all())',
         '    states = serializers.ListField(child=serializers.ChoiceField(choices=Status.choices), required=False, allow_null=True)'
     ].join('\n'));
-    expect(files['shop/api.py']).toContain([
+    expect(code(files, 'shop/api')).toContain([
         '    def get_queryset(self):',
         '        params = self.request.query_params.copy()',
         '        params.update(self.kwargs)',
@@ -676,8 +718,8 @@ test('query inputs become parameters, read from the path and the query string by
     ].join('\n'));
     expect(files['shop/api_urls.py']).toContain('path("customers/<str:of>/orders", api.ApiOrdersOf.as_view())');
     // Calls pass every input by name, in the declared order of the arguments.
-    expect(files['shop/usecases.py']).toContain('    orders_of(since=None, of=c, actor=actor)');
-    expect(files['shop/pages.py']).toContain([
+    expect(code(files, 'shop/usecases')).toContain('    orders_of(since=None, of=c, actor=actor)');
+    expect(code(files, 'shop/views')).toContain([
         '    inputs = OrdersOfInput(data=request.GET)',
         '    if not inputs.is_valid():',
         '        raise BadRequest(inputs.errors)',
@@ -715,7 +757,7 @@ const CHECKOUT = `module shop {
 
 test('loops, updates of related records, deletes and created rows by name become ORM calls', async () => {
     const { files, entries } = await generate({ 'shop.appling': CHECKOUT });
-    expect(files['shop/actions.py']).toContain([
+    expect(code(files, 'shop/actions')).toContain([
         '@transaction.atomic',
         'def checkout(cart: Cart, *, actor=None) -> None:',
         '    for item in cart.items.all():',
@@ -735,7 +777,7 @@ test('loops, updates of related records, deletes and created rows by name become
 
 test('scenarios become tests with their rows, actor, call and checks, replacing the guessed tests of what they run', async () => {
     const { files, entries } = await generate(constructs());
-    const tests = files['shop/tests.py'];
+    const tests = code(files, 'shop/tests');
     expect(tests).toContain([
         '    def test_place_full_order(self):',
         '        acme = Company.objects.create(name="Acme")',
@@ -763,7 +805,7 @@ test('scenarios become tests with their rows, actor, call and checks, replacing 
         '            cancel(order, reason="changed", actor=actor)'
     ].join('\n'));
     // A list of entities is a many to many relation, read through `.all()`.
-    expect(files['shop/models.py']).toContain('        return sum([l.amount for l in self.lines.all()])');
+    expect(code(files, 'shop/models')).toContain('        return sum([l.amount for l in self.lines.all()])');
     expect(entries['shop.EmptyCheckout'].missing).toEqual([]);
     expect(entries['shop.ShopperCannotCancel'].missing).toEqual([]);
     expect(entries['shop.OrderFlow.transition[draft->placed]'].missing).toEqual([]);
@@ -826,7 +868,7 @@ test('a scenario of several steps becomes one test that switches the actor where
         }`
     });
     // Given rows once, then each step with its call and outcome; a later step reloads the rows its call reads.
-    expect(files['desk/tests.py']).toContain([
+    expect(code(files, 'desk/tests')).toContain([
         '    def test_close_twice(self):',
         '        ticket = Ticket.objects.create(title="Printer")',
         '        actor = get_user_model().objects.create(username="actor")',
@@ -874,8 +916,8 @@ test('a scenario the generated code cannot reproduce stays a skipped test with a
             }
         }`
     });
-    expect(files['docs/tests.py']).toContain('        self.skipTest("registry task: docs.ArchiveDoc")');
-    expect(entries['docs.ArchiveDoc'].missing.map(m => m.what)).toEqual(['write the test bodies of ArchiveDocScenarioTest in docs/tests.py: there is no sample value for Doc.scan']);
+    expect(code(files, 'docs/tests')).toContain('        self.skipTest("registry task: docs.ArchiveDoc")');
+    expect(entries['docs.ArchiveDoc'].missing.map(m => m.what)).toEqual(['write the test bodies of ArchiveDocScenarioTest in docs/tests/test_archive_doc.py: there is no sample value for Doc.scan']);
 });
 
 test('a project template extends the original and replaces one block', async () => {
@@ -883,7 +925,7 @@ test('a project template extends the original and replaces one block', async () 
     mkdirSync(join(root, '.appling/templates/django/models'), { recursive: true });
     writeFileSync(join(root, '.appling/templates/django/models/entity.py.njk'), '{% extends "original:models/entity.py.njk" %}\n{% block meta %}\n\n    class Meta:\n        ordering = ["pk"]\n{% endblock %}\n');
     const { files } = await generate({ 'shop.appling': 'module shop {\n  enum Status { open done }\n  entity Item { code: String }\n}' }, root);
-    expect(files['shop/models.py']).toContain('class Item(models.Model):\n    code = models.CharField(max_length=255)\n\n    class Meta:\n        ordering = ["pk"]\n');
+    expect(code(files, 'shop/models')).toContain('class Item(models.Model):\n    code = models.CharField(max_length=255)\n\n    class Meta:\n        ordering = ["pk"]\n');
     expect(files['shop/enums.py']).toContain('class Status(models.TextChoices):');
 });
 
@@ -909,8 +951,8 @@ test('a page whose route the runner of an action answers as well gets a task to 
             }
         }`
     });
-    expect(files['shop/urls.py']).toContain('path("shop/close/<int:id>/", pages.run_close),');
-    expect(files['shop/pages.py']).toContain('"url": "/shop/close/"');
+    expect(files['shop/urls.py']).toContain('path("shop/close/<int:id>/", views.run_close),');
+    expect(code(files, 'shop/views')).toContain('"url": "/shop/close/"');
     expect(entries['shop.List'].missing.map(t => t.what)).toEqual(['move the route of the page Taken: the runner of Close answers /shop/close/ as well']);
 });
 
@@ -939,10 +981,10 @@ test('a layout becomes the base template of its pages, with its regions, its siz
     expect(shell).toContain('<nav class="shell-tabs"><a class="shell-link" href="/orders"');
     // without a header the menu button of the drawer stands in main
     expect(shell).toContain('<main class="shell-main">\n        <label class="shell-burger" for="shell-toggle"');
-    expect(files['shop/pages.py']).toContain('    "span": 4,\n');
-    expect(files['shop/pages.py']).toContain('{"title": "Orders", "components": components, "layout": "shop/layouts/shell.html"})');
+    expect(code(files, 'shop/views')).toContain('    "span": 4,\n');
+    expect(code(files, 'shop/views')).toContain('{"title": "Orders", "components": components, "layout": "shop/layouts/shell.html"})');
     // a page without a layout keeps the app's base template
-    expect(files['shop/pages.py']).toContain('{"title": "Help", "components": components})');
+    expect(code(files, 'shop/views')).toContain('{"title": "Help", "components": components})');
     expect(files['shop/templates/shop/page.html']).toContain('{% extends layout|default:"shop/base.html" %}');
     expect(entries['shop.Shell'].status).toBe('generated');
 });
@@ -956,17 +998,17 @@ test('a machine in a module without declared errors still gets InvalidTransition
             machine LeadFlow on Lead.status { transition open -> won via Win }
         }`
     });
-    expect(files['crm/actions.py']).toContain('from crm.errors import InvalidTransition');
+    expect(code(files, 'crm/actions')).toContain('from crm.errors import InvalidTransition');
     expect(files['crm/errors.py']).toContain('class InvalidTransition(');
 });
 
 test('a sensitive field is an encrypted field of django-fernet-encrypted-fields, keyed by a secret from the environment', async () => {
     const { files, entries } = await generate({ 'clinic.appling': `module clinic { role Doctor entity Patient { name: String ssn: String sensitive history: Text? sensitive policy { actor.is(Doctor) } policy read fields ssn, history { actor.is(Doctor) } } }` });
-    expect(files['clinic/models.py']).toContain('from encrypted_fields.fields import EncryptedTextField');
-    expect(files['clinic/models.py']).toContain('    ssn = EncryptedTextField()\n    history = EncryptedTextField(null=True, blank=True)');
+    expect(code(files, 'clinic/models')).toContain('from encrypted_fields.fields import EncryptedTextField');
+    expect(code(files, 'clinic/models')).toContain('    ssn = EncryptedTextField()\n    history = EncryptedTextField(null=True, blank=True)');
     expect(files['config/settings.py']).toContain('SALT_KEY = required_env("SALT_KEY")');
     expect(files['.env.example']).toContain('# secret of the sensitive fields');
-    expect(files['clinic/tests.py']).toContain('class PatientSsnEncryptionTest(TestCase):');
-    expect(files['clinic/tests.py']).toContain('field = Patient._meta.get_field("ssn")');
+    expect(code(files, 'clinic/tests')).toContain('class PatientSsnEncryptionTest(TestCase):');
+    expect(code(files, 'clinic/tests')).toContain('field = Patient._meta.get_field("ssn")');
     expect(entries['clinic.Patient.ssn'].status).toBe('generated');
 });
