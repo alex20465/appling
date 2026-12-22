@@ -1,0 +1,792 @@
+// Identity and access management: nested groups with their members, applications people sign in to, access rules that bind an application to people and groups, invitations to enrol, personal access tokens and an audit trail.
+module identity {
+  export Group, Application, AccessRule, Invitation, AccessToken, AuditEvent
+  export DirectoryManager, Invitee
+  export Groups, Applications, MyApplications, RulesOf, Invitations, MyTokens, AuditLog
+  export GroupRow, ApplicationRow, RuleRow, InvitationRow, TokenRow, EventRow
+  export CreateGroup, AddMember, RemoveMember, AddApplication, BindGroup, BindUser, SignIn, CreateInvitation, Redeem, IssueToken, RevokeToken
+  export InvitePerson, Enrol, GrantAccess, OpenApplication, IssueAppPassword
+  export MembershipChanged, ApplicationAuthorized, InvitationUsed, TokenIssued
+
+  role DirectoryManager describe "Maintains groups, applications and invitations without being a superuser" { actor.enabled }
+  role Invitee
+
+  actor human Operator is auth.User roles DirectoryManager
+  actor human Employee is auth.User roles auth.Member
+  actor human Superuser is auth.User roles auth.Admin
+  actor human Newcomer roles Invitee
+
+  // L1 Domain
+  entity Group core {
+    name: String unique
+    parent: Group? describe "Members of a group also count as members of its parents"
+    superuser: Bool default false describe "Members of such a group may do everything"
+    members: auth.User[]
+    member_count: Int = members.size()
+
+    invariant "not its own parent" { !has(parent) || parent != this }
+
+    policy read { actor.is(DirectoryManager) || actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, update { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+    policy update fields superuser { actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum Protocol {
+    oauth2
+    saml
+    ldap
+    scim
+    proxy
+    radius
+  }
+
+  enum EngineMode {
+    any_rule
+    all_rules
+  }
+
+  entity AccessRule supporting describe "Binds an application to one person or one group; without any rule everybody may use the application" {
+    user: auth.User?
+    group: Group?
+    enabled: Bool default true
+    negate: Bool default false describe "Turns the rule around: it passes for everybody it does not match"
+    position: Int default 0
+    matches: Bool = (has(user) && user.email == actor.email) || (has(group) && group.members.exists(m, m.email == actor.email))
+    passes: Bool = matches != negate
+
+    invariant "a person or a group, not both" { has(user) != has(group) }
+
+    policy read { actor.is(DirectoryManager) || actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, update { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  entity Application core {
+    name: String
+    slug: String unique
+    label: String? describe "The heading the application stands under in a person's library"
+    description: Text?
+    publisher: String?
+    launch_url: String?
+    open_in_new_tab: Bool default false
+    hidden: Bool default false describe "Usable, but not shown in the library"
+    protocol: Protocol? describe "How the application signs people in; empty for a plain link"
+    mode: EngineMode default any_rule describe "Whether one passing rule is enough or every rule must pass"
+    rules: AccessRule[]
+    permitted: Bool = rules.filter(r, r.enabled).size() == 0 || (mode == any_rule && rules.exists(r, r.enabled && r.passes)) || (mode == all_rules && rules.filter(r, r.enabled).all(r, r.passes))
+
+    invariant "slug is not an endpoint name" { !(slug in ["authorize", "token", "device", "userinfo", "introspect", "revoke"]) }
+
+    policy read { actor.is(DirectoryManager) || actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy create, update { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum InvitationStatus {
+    open
+    used
+    revoked
+    expired
+  }
+
+  entity Invitation core {
+    name: String unique
+    created_by: auth.User
+    created_at: DateTime
+    expires_at: DateTime?
+    single_use: Bool default true
+    fixed_data: Text? describe "Values such as the email or a department that the newcomer cannot change when enrolling"
+    uses: Int default 0
+    status: InvitationStatus state default open
+
+    policy read { actor.is(DirectoryManager) || actor.is(auth.Admin) || (actor.is(Invitee) && status == open) }
+    policy create { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+    policy update { actor.is(DirectoryManager) || actor.is(auth.Admin) || actor.is(Invitee) }
+    policy update fields name, expires_at, single_use, fixed_data { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum TokenIntent {
+    api
+    app_password
+  }
+
+  enum TokenStatus {
+    active
+    revoked
+  }
+
+  entity AccessToken core {
+    identifier: String unique
+    owner: auth.User describe "Never changes after the token is issued"
+    intent: TokenIntent default api
+    description: String?
+    key: String sensitive
+    lifetime: Duration
+    expires_at: DateTime
+    created_at: DateTime
+    rotated_at: DateTime?
+    status: TokenStatus state default active
+    lapsed: Bool = expires_at <= now
+    usable: Bool = status == active && !lapsed
+
+    policy read { actor.is(auth.Admin) || (actor.is(auth.Member) && owner.email == actor.email) }
+    policy read fields key { actor.is(auth.Admin) || (actor.is(auth.Member) && owner.email == actor.email) }
+    policy create { actor.is(auth.Admin) || actor.is(auth.Member) }
+    policy update { actor.is(auth.Admin) || (actor.is(auth.Member) && owner.email == actor.email) }
+    policy delete { actor.is(auth.Admin) }
+  }
+
+  enum EventKind {
+    application_authorized
+    invitation_used
+    membership_changed
+    secret_rotated
+  }
+
+  entity AuditEvent supporting {
+    kind: EventKind
+    user: auth.User?
+    subject: String? describe "Whom or what the event is about"
+    application: Application?
+    note: Text?
+    occurred_at: DateTime
+
+    policy read { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+    policy create { actor.is(DirectoryManager) || actor.is(auth.Admin) || actor.is(auth.Member) || actor.is(Invitee) }
+    policy update, delete { false }
+  }
+
+  // L2 Behavior
+  event MembershipChanged {
+    group: Group
+  }
+
+  event ApplicationAuthorized {
+    application: Application
+    user: auth.User
+  }
+
+  event InvitationUsed {
+    invitation: Invitation
+  }
+
+  event TokenIssued {
+    owner: auth.User
+  }
+
+  action CreateGroup {
+    input {
+      name: String
+      parent: Group?
+    }
+    effect {
+      create Group { name = name, parent = parent }
+    }
+    policy { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+  }
+
+  action AddMember on Group core {
+    input {
+      user: auth.User
+    }
+    requires { !members.exists(m, m.email == user.email) } else AlreadyMember
+    effect {
+      set members = members + [user]
+      create AuditEvent { kind = membership_changed, user = user, subject = name, occurred_at = now }
+      emit MembershipChanged { group = this }
+    }
+    errors AlreadyMember
+    policy { actor.is(auth.Admin) || (actor.is(DirectoryManager) && !superuser) }
+  }
+
+  action RemoveMember on Group {
+    input {
+      user: auth.User
+    }
+    requires { members.exists(m, m.email == user.email) } else NotAMember
+    effect {
+      set members = members.filter(m, m.email != user.email)
+      create AuditEvent { kind = membership_changed, user = user, subject = name, occurred_at = now }
+      emit MembershipChanged { group = this }
+    }
+    errors NotAMember
+    policy { actor.is(auth.Admin) || (actor.is(DirectoryManager) && !superuser) }
+  }
+
+  action SetSuperuser on Group {
+    input {
+      enable: Bool
+    }
+    effect {
+      set superuser = enable
+    }
+    policy { actor.is(auth.Admin) }
+  }
+
+  action AddApplication core {
+    input {
+      name: String
+      slug: String
+      protocol: Protocol?
+      launch_url: String?
+    }
+    requires { !(slug in ["authorize", "token", "device", "userinfo", "introspect", "revoke"]) } else ReservedSlug
+    effect {
+      create Application { name = name, slug = slug, protocol = protocol, launch_url = launch_url }
+    }
+    errors ReservedSlug
+    policy { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+  }
+
+  action SetMode on Application {
+    input {
+      engine: EngineMode
+    }
+    effect {
+      set mode = engine
+    }
+    policy { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+  }
+
+  action BindGroup on Application core {
+    input {
+      group: Group
+    }
+    requires { !rules.exists(r, has(r.group) && r.group == group) } else AlreadyBound
+    effect {
+      create AccessRule as rule { group = group, enabled = true, negate = false, position = rules.size() }
+      set rules = rules + [rule]
+    }
+    errors AlreadyBound
+    policy { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+  }
+
+  action BindUser on Application {
+    input {
+      user: auth.User
+    }
+    requires { !rules.exists(r, has(r.user) && r.user.email == user.email) } else AlreadyBound
+    effect {
+      create AccessRule as rule { user = user, enabled = true, negate = false, position = rules.size() }
+      set rules = rules + [rule]
+    }
+    errors AlreadyBound
+    policy { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+  }
+
+  action SetRule on AccessRule {
+    input {
+      enable: Bool
+      invert: Bool
+    }
+    effect {
+      set enabled = enable
+      set negate = invert
+    }
+    policy { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+  }
+
+  action SignIn core does "Signs the person in to the application through its protocol and hands it the profile and group memberships it asked for" {
+    input {
+      application: Application
+      user: auth.User
+    }
+    requires { application.permitted } else AccessDenied
+    effect {
+      create AuditEvent { kind = application_authorized, user = user, application = application, occurred_at = now }
+      emit ApplicationAuthorized { application = application, user = user }
+    }
+    errors AccessDenied
+    policy { actor.is(auth.Member) && user.email == actor.email }
+  }
+
+  action CreateInvitation core {
+    input {
+      name: String
+      created_by: auth.User
+      expires_at: DateTime?
+      single_use: Bool
+      fixed_data: Text?
+    }
+    effect {
+      create Invitation { name = name, created_by = created_by, created_at = now, expires_at = expires_at, single_use = single_use, fixed_data = fixed_data }
+    }
+    policy { (actor.is(DirectoryManager) && created_by.email == actor.email) || (actor.is(auth.Admin) && created_by.email == actor.email) }
+  }
+
+  action Redeem on Invitation core does "Creates the newcomer's account from what they typed, with the invitation's fixed data on top" {
+    input {
+      email: String
+      full_name: String
+    }
+    requires { !has(expires_at) || expires_at > now } else InvitationExpired
+    effect {
+      set uses = uses + 1
+      create AuditEvent { kind = invitation_used, subject = email, note = name, occurred_at = now }
+      emit InvitationUsed { invitation = this }
+    }
+    errors InvitationExpired
+    policy { actor.is(Invitee) }
+  }
+
+  action RevokeInvitation on Invitation {
+    policy { actor.is(DirectoryManager) || actor.is(auth.Admin) }
+  }
+
+  action ExpireInvitation on Invitation internal {
+    policy { actor.is(auth.Admin) }
+  }
+
+  machine InvitationFlow on Invitation.status core {
+    transition open -> used via Redeem when { single_use }
+    transition open -> open via Redeem when { !single_use }
+    transition open -> revoked via RevokeInvitation
+    transition open -> expired via ExpireInvitation
+  }
+
+  job ExpireInvitations every "0 * * * *" run ExpireInvitation where { status == open && has(expires_at) && expires_at <= now }
+
+  action IssueToken core does "The key is drawn at random; for people who are not superusers the lifetime is cut to the longest one the installation allows" {
+    input {
+      identifier: String
+      owner: auth.User
+      intent: TokenIntent
+      key: String
+      lifetime: Duration
+    }
+    requires { lifetime > duration("0h") } else NoLifetime
+    effect {
+      create AccessToken { identifier = identifier, owner = owner, intent = intent, key = key, lifetime = lifetime, expires_at = now + lifetime, created_at = now }
+      emit TokenIssued { owner = owner }
+    }
+    errors NoLifetime
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && owner.email == actor.email) }
+  }
+
+  action Rotate on AccessToken does "Draws a new key for an API token whose time ran out and lets it run for another lifetime" {
+    requires { intent == api } else NotAnApiToken
+    effect {
+      set rotated_at = now
+      set expires_at = now + lifetime
+      create AuditEvent { kind = secret_rotated, user = owner, subject = identifier, occurred_at = now }
+    }
+    errors NotAnApiToken
+    policy { actor.is(auth.Admin) }
+  }
+
+  action RevokeToken on AccessToken core {
+    policy { actor.is(auth.Admin) || (actor.is(auth.Member) && owner.email == actor.email) }
+  }
+
+  machine TokenFlow on AccessToken.status core {
+    transition active -> active via Rotate
+    transition active -> revoked via RevokeToken
+  }
+
+  job RotateApiTokens every "*/5 * * * *" run Rotate where { status == active && intent == api && lapsed }
+  job DropAppPasswords every "*/5 * * * *" run RevokeToken where { status == active && intent == app_password && lapsed }
+
+  // L3 Application
+  query Groups from Group {
+    sort name asc
+    paginate 50
+  }
+
+  query Applications from Application {
+    sort name asc
+    paginate 50
+  }
+
+  query MyApplications from Application {
+    where { permitted && !hidden }
+    sort name asc
+  }
+
+  query RulesOf from AccessRule {
+    input {
+      of: Application
+    }
+    where { of.rules.exists(r, r == this) }
+    sort position asc
+  }
+
+  query Invitations from Invitation {
+    sort created_at desc
+    paginate 50
+  }
+
+  query MyTokens from AccessToken {
+    where { owner.email == actor.email && status == active }
+    sort created_at desc
+  }
+
+  query AuditLog from AuditEvent {
+    sort occurred_at desc
+    paginate 50
+  }
+
+  projection GroupRow from Group {
+    name
+    superuser
+    member_count
+    parent_name = parent.name
+    member_emails = members.map(m, m.email)
+  }
+
+  projection ApplicationRow from Application {
+    name
+    slug
+    label
+    description
+    publisher
+    launch_url
+    protocol
+    mode
+    hidden
+  }
+
+  projection RuleRow from AccessRule {
+    position
+    enabled
+    negate
+    user_email = user.email
+    group_name = group.name
+  }
+
+  projection InvitationRow from Invitation {
+    name
+    status
+    single_use
+    uses
+    expires_at
+    created_by_name = created_by.name
+  }
+
+  projection TokenRow from AccessToken {
+    identifier
+    intent
+    description
+    status
+    expires_at
+    usable
+    owner_email = owner.email
+  }
+
+  projection EventRow from AuditEvent {
+    occurred_at
+    kind
+    subject
+    note
+    user_email = user.email
+    application_name = application.name
+  }
+
+  usecase InvitePerson (name: String, created_by: auth.User, expires_at: DateTime?) by DirectoryManager core {
+    step CreateInvitation(name, created_by, expires_at, true, null)
+    step "send the invitation link to the newcomer"
+  }
+
+  usecase Enrol (invitation: Invitation, email: String, full_name: String) by Invitee core {
+    step "open the invitation link and fill in name, email and password"
+    step Redeem(invitation, email, full_name)
+  }
+
+  usecase GrantAccess (application: Application, group: Group) by DirectoryManager core {
+    step BindGroup(application, group)
+  }
+
+  usecase OpenApplication (application: Application, user: auth.User) by auth.Member core {
+    step "pick the application in the library"
+    step SignIn(application, user)
+  }
+
+  usecase IssueAppPassword (identifier: String, owner: auth.User, key: String) by auth.Member core {
+    step IssueToken(identifier, owner, app_password, key, duration("8760h"))
+    step "copy the password into the application that cannot sign in interactively"
+  }
+
+  // L4 Interfaces
+  interface rest DirectoryApi {
+    auth bearer
+    GET "/api/identity/groups" -> Groups as GroupRow
+    POST "/api/identity/groups/{id}/members" -> AddMember
+    GET "/api/identity/applications" -> MyApplications as ApplicationRow
+    GET "/api/identity/tokens" -> MyTokens as TokenRow
+    POST "/api/identity/tokens/{id}/revoke" -> RevokeToken
+    GET "/api/identity/events" -> AuditLog as EventRow
+  }
+
+  // L5 Experience
+  page Library route "/identity/library" {
+    list MyApplications as ApplicationRow { name, label, description, publisher, launch_url } actions SignIn
+  }
+
+  page ApplicationList route "/identity/applications" {
+    list Applications as ApplicationRow { name, slug, protocol, mode, hidden }
+    form AddApplication
+  }
+
+  page ApplicationDetail route "/identity/applications/{of}" {
+    detail ApplicationRow actions SetMode
+    list RulesOf as RuleRow { position, group_name, user_email, enabled, negate } actions SetRule
+    form BindGroup
+    form BindUser
+  }
+
+  page GroupList route "/identity/groups" {
+    list Groups as GroupRow { name, parent_name, member_count, superuser }
+    form CreateGroup
+  }
+
+  page GroupDetail route "/identity/groups/{id}" {
+    detail GroupRow actions SetSuperuser
+    form AddMember
+    form RemoveMember
+  }
+
+  page InvitationList route "/identity/invitations" {
+    list Invitations as InvitationRow { name, status, single_use, uses, expires_at, created_by_name } actions RevokeInvitation
+    form CreateInvitation
+  }
+
+  page EnrolPage route "/identity/enrol/{id}" {
+    detail InvitationRow { name, expires_at }
+    form Redeem
+  }
+
+  page EventLog route "/identity/events" {
+    list AuditLog as EventRow { occurred_at, kind, user_email, subject, application_name, note }
+  }
+
+  page MySettings route "/identity/settings" {
+    list MyTokens as TokenRow { identifier, intent, description, expires_at } actions RevokeToken
+    form IssueToken
+  }
+
+  navigation Directory {
+    "My applications" icon "layout-grid" -> Library
+    "Applications" icon "app-window" -> ApplicationList
+    "Directory" icon "users" -> GroupList {
+      "Groups" -> GroupList
+      "Invitations" -> InvitationList
+    }
+    "Events" icon "scroll-text" -> EventLog
+    "Settings" icon "settings" -> MySettings
+  }
+
+  flow InviteFlow for InvitePerson { InvitationList }
+
+  flow EnrolFlow for Enrol { EnrolPage }
+
+  flow GrantFlow for GrantAccess { ApplicationList -> ApplicationDetail }
+
+  flow OpenFlow for OpenApplication { Library }
+
+  flow AppPasswordFlow for IssueAppPassword { MySettings }
+
+  layout IdentityShell {
+    area top as banner
+    area menu as navigation {
+      navigation Directory
+    }
+    area page as main grid 12
+    area side as complementary
+    area panel as drawer right
+    area dialog as modal
+    arrange {
+      "top  top  top"
+      "menu page side"
+    }
+    show ApplicationDetail, GroupDetail in panel
+    place Library {
+      list span 12
+    }
+    place ApplicationList {
+      list span 12
+      form in dialog
+    }
+    place ApplicationDetail {
+      detail span 12
+      list span 12
+      form in dialog
+      form in dialog
+    }
+    place GroupList {
+      list span 12
+      form in dialog
+    }
+    place GroupDetail {
+      detail span 12
+      form in dialog
+      form in dialog
+    }
+    place InvitationList {
+      list span 12
+      form in dialog
+    }
+    place EnrolPage {
+      detail span 4
+      form span 8
+    }
+    place EventLog {
+      list span 12
+    }
+    place MySettings {
+      list span 12
+      form in dialog
+    }
+    when medium {
+      arrange {
+        "top  top"
+        "menu page"
+        "menu side"
+      }
+    }
+    when narrow {
+      area menu as drawer left
+      arrange {
+        "top"
+        "page"
+        "side"
+      }
+    }
+  }
+
+  // Scenarios
+  scenario InviteAndEnrol core describe "As a directory manager, I want to invite a newcomer with a link that works once, so that they create their own account and nobody else can reuse the link." {
+    given {
+      ops = create auth.User { email = "ops@example.com", name = "Ops", status = active, created_at = now }
+      invite = create Invitation { name = "new-hire", created_by = ops, created_at = now, expires_at = now + duration("48h") }
+    }
+    as Operator { email = "ops@example.com", status = active }
+    when InvitePerson("contractors", ops, now + duration("72h"))
+    then {
+      invite.status == open
+    }
+    as Newcomer
+    when Enrol(invite, "new@example.com", "New Hire")
+    then {
+      invite.status == used
+      invite.uses == 1
+      emitted InvitationUsed { invitation = invite }
+    }
+  }
+
+  scenario GroupOpensAnApplication core describe "As a directory manager, I want to bind an application to a group, so that its members can open it from their library and nobody else can." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      bob = create auth.User { email = "bob@example.com", name = "Bob", status = active, created_at = now }
+      staff = create Group { name = "Staff", members = [ann] }
+      staff_only = create AccessRule { group = staff }
+      wiki = create Application { name = "Wiki", slug = "wiki", protocol = oauth2, launch_url = "https://wiki.example.com", rules = [staff_only] }
+      chat = create Application { name = "Chat", slug = "chat", protocol = saml }
+    }
+    as Operator { email = "ops@example.com", status = active }
+    when GrantAccess(chat, staff)
+    then {
+      chat.rules.size() == 1
+    }
+    when BindGroup(chat, staff)
+    then fails AlreadyBound
+    as Employee { email = "ann@example.com", status = active }
+    when OpenApplication(wiki, ann)
+    then {
+      wiki.permitted
+      emitted ApplicationAuthorized
+    }
+    as Employee { email = "bob@example.com", status = active }
+    when SignIn(wiki, bob)
+    then fails AccessDenied
+  }
+
+  scenario MembersJoinAGroup core describe "As a directory manager, I want to add people to a group, so that they get what the group is allowed to use." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      bob = create auth.User { email = "bob@example.com", name = "Bob", status = active, created_at = now }
+      staff = create Group { name = "Staff", members = [ann] }
+    }
+    as Operator { email = "ops@example.com", status = active }
+    when AddMember(staff, bob)
+    then {
+      staff.member_count == 2
+      emitted MembershipChanged { group = staff }
+    }
+    when AddMember(staff, bob)
+    then fails AlreadyMember
+    when RemoveMember(staff, ann)
+    then {
+      staff.member_count == 1
+    }
+  }
+
+  scenario AppPasswordIsIssuedAndRevoked core describe "As a member, I want a password for an application that cannot sign in interactively, and to revoke it when I stop using that application." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      mail = create AccessToken { identifier = "mail", owner = ann, intent = app_password, key = "k1", lifetime = duration("720h"), expires_at = now + duration("720h"), created_at = now }
+    }
+    as Employee { email = "ann@example.com", status = active }
+    when IssueAppPassword("calendar", ann, "k2")
+    then {
+      emitted TokenIssued
+    }
+    when RevokeToken(mail)
+    then {
+      mail.status == revoked
+      !mail.usable
+    }
+  }
+
+  scenario ExpiredApiTokenIsRotated describe "As a superuser, I want an API token whose time ran out to get a new key and a new term, so that integrations are forced to pick up fresh keys." {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      ci = create AccessToken { identifier = "ci", owner = ann, intent = api, key = "k1", lifetime = duration("24h"), expires_at = now - duration("1h"), created_at = now - duration("25h") }
+      mail = create AccessToken { identifier = "mail", owner = ann, intent = app_password, key = "k2", lifetime = duration("24h"), expires_at = now - duration("1h"), created_at = now - duration("25h") }
+    }
+    as Superuser { email = "root@example.com", status = active }
+    when Rotate(ci)
+    then {
+      ci.usable
+      has(ci.rotated_at)
+    }
+    when Rotate(mail)
+    then fails NotAnApiToken
+  }
+
+  scenario ExpiredInvitationFails {
+    given {
+      ops = create auth.User { email = "ops@example.com", name = "Ops", status = active, created_at = now }
+      invite = create Invitation { name = "late", created_by = ops, created_at = now - duration("72h"), expires_at = now - duration("1h") }
+    }
+    as Newcomer
+    when Redeem(invite, "new@example.com", "New Hire")
+    then fails InvitationExpired
+  }
+
+  scenario ReservedSlugFails {
+    as Operator { email = "ops@example.com", status = active }
+    when AddApplication("Tokens", "token", oauth2, null)
+    then fails ReservedSlug
+  }
+
+  scenario SuperuserGroupsAreForSuperusers {
+    given {
+      bob = create auth.User { email = "bob@example.com", name = "Bob", status = active, created_at = now }
+      admins = create Group { name = "Administrators", superuser = true }
+    }
+    as Operator { email = "ops@example.com", status = active }
+    when AddMember(admins, bob)
+    then refused
+  }
+
+  scenario OnlyTheOwnerRevokesAToken {
+    given {
+      ann = create auth.User { email = "ann@example.com", name = "Ann", status = active, created_at = now }
+      mail = create AccessToken { identifier = "mail", owner = ann, intent = app_password, key = "k1", lifetime = duration("720h"), expires_at = now + duration("720h"), created_at = now }
+    }
+    as Employee { email = "bob@example.com", status = active }
+    when RevokeToken(mail)
+    then refused
+  }
+}
