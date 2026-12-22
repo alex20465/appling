@@ -13,7 +13,7 @@ pub struct {{ input.name }} {
 {% endif %}
 /// {{ verb }} {{ path }}: {{ what }}.
 #[debug_handler]
-async fn {{ name }}({{ params | join(", ") }}) -> Result<Response> {
+{{ signature }} {
 {% for line in body %}
     {{ line }}
 {% endfor %}

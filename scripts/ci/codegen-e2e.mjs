@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Generates a model with one codegen extension and builds the result with the target's real toolchain.
 //
-//   node scripts/ci/codegen-e2e.mjs <django|ash|go|rust> [examples|constructs ...] [--out <folder>]
+//   node scripts/ci/codegen-e2e.mjs <django|ash|go|rust> [examples|constructs ...] [--out <folder>] [--flat]
 //
 // Each model (default: both) is copied into its own workspace under --out (default: a new temp folder) with an
-// appling.config.json for the target, generated with the built CLI (packages/cli/out/main.js) and then built.
+// appling.config.json for the target (--flat: with the option "structure": "flat"), generated with the built CLI (packages/cli/out/main.js) and then built.
 // Needs the workspace built (`pnpm build`) and the target's toolchain on PATH: uv (Django), Elixir with Mix and
 // Postgres on localhost (Ash), Go, or Rust. scripts/ci/codegen-e2e-docker.sh runs it in the official images.
 import { spawnSync } from 'node:child_process';
@@ -56,8 +56,10 @@ const TARGETS = {
     },
     rust: {
         // `loco new` creates the project; the extension checks for the CLI first.
-        prepare: [['cargo', 'install', 'loco', '--version', '1.4.0', '--locked']],
+        // The extension's last step is `cargo fmt`; the official docker image comes without rustfmt.
+        prepare: [['rustup', 'component', 'add', 'rustfmt'], ['cargo', 'install', 'loco', '--version', '1.4.0', '--locked']],
         checks: [
+            ['cargo', 'fmt', '--all', '--', '--check'],
             ['cargo', 'check', '--all-targets'],
             ['cargo', 'test']
         ],
@@ -69,9 +71,11 @@ const TARGETS = {
 const args = process.argv.slice(2);
 const outAt = args.indexOf('--out');
 const outRoot = outAt >= 0 ? resolve(args.splice(outAt, 2)[1]) : undefined;
+const flatAt = args.indexOf('--flat');
+const options = flatAt >= 0 && args.splice(flatAt, 1) ? { structure: 'flat' } : undefined;
 const [target, ...models] = args;
 if (!TARGETS[target] || models.some(m => !MODELS[m])) {
-    console.error(`Usage: node scripts/ci/codegen-e2e.mjs <${Object.keys(TARGETS).join('|')}> [${Object.keys(MODELS).join('|')} ...] [--out <folder>]`);
+    console.error(`Usage: node scripts/ci/codegen-e2e.mjs <${Object.keys(TARGETS).join('|')}> [${Object.keys(MODELS).join('|')} ...] [--out <folder>] [--flat]`);
     process.exit(2);
 }
 if (!existsSync(CLI)) {
@@ -97,7 +101,7 @@ for (const model of models.length ? models : Object.keys(MODELS)) {
     group(`${target}: generate ${model}`);
     cpSync(MODELS[model], workspace, { recursive: true, filter: source => basename(source) !== '.appling' });
     const extension = `@appling/codegen-${target}`;
-    writeFileSync(join(workspace, 'appling.config.json'), JSON.stringify({ generate: [{ extension, out: name }] }, null, 2) + '\n');
+    writeFileSync(join(workspace, 'appling.config.json'), JSON.stringify({ generate: [{ extension, out: name, options }] }, null, 2) + '\n');
     // The extension resolves from the workspace's appling.config.json, so link the built package next to it.
     mkdirSync(join(workspace, 'node_modules/@appling'), { recursive: true });
     symlinkSync(join(ROOT, 'packages', `codegen-${target}`), join(workspace, 'node_modules', extension), 'dir');

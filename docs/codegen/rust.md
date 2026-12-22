@@ -3,11 +3,13 @@ title: Rust
 description: Generate a Loco web app in Rust from a model, with the domain and behavior layers as plain Rust, SeaORM storage, REST controllers and server rendered pages.
 ---
 
-The `@appling/codegen-rust` extension creates a [Loco](https://loco.rs) app (Rails style, on Axum and SeaORM) and fills it from the model. The domain and behavior layers are plain Rust with one module per Appling module: types, invariants, derived fields, actions with their state transitions, errors and events, and access (actors, roles, the tenant and the policies as pure checks). Around them it writes what Loco expects: migrations, SeaORM entities and model files that load and save the domain records, query finders, REST controllers, and pages as Tera views with their controllers. What it cannot translate becomes a [registry](registry.md) task.
+The `@appling/codegen-rust` extension creates a [Loco](https://loco.rs) app (Rails style, on Axum and SeaORM) and fills it from the model. The domain and behavior layers are plain Rust with one module per Appling module and one file per entity: types, invariants, derived fields, actions with their state transitions, errors and events, and access (actors, roles, the tenant and the policies as pure checks). Around them it writes what Loco expects: migrations, SeaORM entities and model files that load and save the domain records, query finders, response types, REST controllers, and pages as Tera views with their view functions and controllers. What it cannot translate becomes a [registry](registry.md) task.
 
 ## Requirements
 
-Rust 1.94 or later with Cargo, and the Loco CLI 1.4 (`cargo install loco --version 1.4.0 --locked`). Setup runs `loco new` with SQLite, the async background queue and server side assets, then adds `chrono` and `rust_decimal` with `cargo add`. `loco new` needs no network; the first `cargo` build fetches the crates.
+Rust 1.94 or later with Cargo and rustfmt (`rustup component add rustfmt`), and the Loco CLI 1.4 (`cargo install loco --version 1.4.0 --locked`). Setup runs `loco new` with SQLite, the async background queue and server side assets, then adds `chrono` and `rust_decimal` with `cargo add`. `loco new` needs no network; the first `cargo` build fetches the crates.
+
+The last step is `cargo fmt --all`, so the project passes `cargo fmt --all -- --check`, which the CI workflow of `loco new` runs. It formats the files of `loco new` too, which are not all in rustfmt's form.
 
 ## Configuration
 
@@ -19,11 +21,140 @@ Rust 1.94 or later with Cargo, and the Loco CLI 1.4 (`cargo install loco --versi
 }
 ```
 
-The crate name is the project name in snake case, and `loco new` creates the app in a folder of that name, so the last part of `out` must be the crate name (`build/shop` for the project `shop`), and the folder must not exist yet. The module `sales` is `src/models/sales.rs`, declared in `src/models/mod.rs`; nested modules `a.b` become `src/models/a/b.rs`, declared in `src/models/a.rs`.
+| Option | Meaning |
+|---|---|
+| `structure` | `"flat"` keeps one file per module and one controller per interface, page and form, the paths of projects generated before the structure per entity (see [the flat structure](#the-flat-structure)). Default: one file per entity (see [project structure](#project-structure)). |
+
+The crate name is the project name in snake case, and `loco new` creates the app in a folder of that name, so the last part of `out` must be the crate name (`build/shop` for the project `shop`), and the folder must not exist yet.
 
 Loco's own [AGENTS.md](overview.md#agentsmd) and its skills for coding agents stay; the generator adds its section about the model, the shell of the layouts and the stack.
 
 The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-rust`; to change it for your project, see [templates](templates.md).
+
+## Project structure
+
+Each entity has a file of its own, so no file grows with the model and the code of one entity is found by its name. For a model with the modules `crm` and `sales`:
+
+```text
+build/shop/
+  Cargo.toml, AGENTS.md, .rustfmt.toml
+  migration/src/                 one migration per table
+  assets/views/
+    appling/                     base.html, components.html, sign_in.html
+    layouts/sales_shell.html     the layout Shell
+    sales/orders.html            the page Orders
+  src/
+    app.rs                       takes the routes of every module's controller
+    models/
+      mod.rs                     declares the modules and Loco's files per table
+      access.rs                  roles, actors and the tenant
+      actors.rs, stored.rs       the signed in actor, what the model files share
+      sales.rs                   declares and exports the files below; Error, Event, enums, value types, events
+      sales/order.rs             the entity Order: record, invariants, policies, the actions on it, its queries, their tests
+      sales_orders.rs            Loco's model file of the table: find_by_id, save, delete, the query finders
+      _entities/                 the SeaORM entities
+    dtos/
+      sales.rs                   the projections
+    controllers/
+      sales.rs                   routes() merging the files below
+      sales/public_api.rs        the REST interface PublicApi
+      sales/orders.rs            the pages and form runners of Order
+      session.rs                 signing in
+    views/
+      sales.rs                   one function per page around its template
+      appling.rs, session.rs     what the pages share, the sign in form
+    tasks/actor.rs               cargo loco task actor
+  .appling/
+    tasks.json                   the task registry
+```
+
+A module only gets the files its elements need. The file that holds an element follows from the model alone:
+
+| Element | File |
+|---|---|
+| `entity` with its fields, derived fields, invariants and policies | `src/models/<module>/<entity>.rs` |
+| `action` `on` an entity, `query` `from` an entity, `machine` on a field of an entity, each with its policies | the file of that entity, when the entity is in the same module |
+| `scenario` | the file of the entity of the action its first `when` runs, when that entity is in the same module |
+| tests | the `tests` module at the end of the file that holds what they test |
+| `enum`, `value`, `event`, the `Error` and `Event` enums, an action without an entity or on an entity of another module, the check of a use case, a scenario that belongs to no entity | `src/models/<module>.rs` |
+| `projection` | `src/dtos/<module>.rs` |
+| `rest` interface | `src/controllers/<module>/<interface>.rs` |
+| `page` | `src/controllers/<module>/<entities>.rs`, named after the entity of its first component that names one: the entity of a list's query, of a detail's projection or of a form's action. A page whose components name no entity is `<page>.rs` |
+| form runner of an action | `src/controllers/<module>/<entities>.rs` of the action's entity, `<action>.rs` for an action without one |
+| view function of a page | `src/views/<module>.rs` |
+
+File names are in snake case, `<entities>` is the plural (`orders.rs` for `Order`). Enums, value types and events stay in the module's file because they have no owner: several entities, actions and events use them. A file never moves when the model grows; it moves only when its entity is renamed. The next [`--sync`](sync.md) then writes the file under the new name and removes the old one if you did not change it; an old file you changed stays, so carry your changes over and delete it.
+
+The module's file declares the files of its entities and exports what they hold, and an entity's file imports its module, so every name keeps the path of its module and code does not follow where a type lives:
+
+```rust
+// src/models/sales.rs
+pub mod order;
+pub use order::*;
+```
+
+```rust
+// src/models/sales/order.rs
+use super::*;
+```
+
+```rust
+use crate::models::sales::{place_order, Order};
+```
+
+A nested module `a.b` is `src/models/a/b.rs`, declared in `src/models/a.rs`. An entity whose file name is taken stays in its module's file: a Rust keyword (`Type`), `tests`, `mod`, or the name of a nested module. In the same way an interface, page or form whose controller name is taken goes into the module's controller, `src/controllers/<module>.rs`.
+
+The controller of a module merges the routes of its files, and `src/app.rs` takes them from it, at the place where `cargo loco generate controller` adds its own:
+
+```rust
+// src/controllers/sales.rs
+pub mod orders;
+pub mod public_api;
+
+use loco_rs::prelude::*;
+
+pub fn routes() -> Routes {
+    Routes::new()
+        .merge(public_api::routes())
+        .merge(orders::routes())
+}
+```
+
+The files Loco owns stay where Loco writes them: `src/models/<table>.rs` and `src/models/_entities/` per table, and every `mod.rs` of `loco new`. The tests the generator writes are unit tests of pure functions, so they stay in the file of the code they test. The tests of `loco new` in `tests/` stay as they are; a test that needs the database or a request belongs there, in `tests/models/` and `tests/requests/`.
+
+The structure follows what Rust and Loco practice:
+
+| Practice | Source |
+|---|---|
+| A module is `name.rs`, its submodules are files in the folder `name/`; no new `mod.rs` | [The Rust book: separating modules into different files](https://doc.rust-lang.org/book/ch07-05-separating-modules-into-different-files.html), [the Rust reference: module source filenames](https://doc.rust-lang.org/reference/items/modules.html) |
+| Unit tests in a `tests` module of the file they test, tests through the public surface in `tests/` | [The Rust book: test organization](https://doc.rust-lang.org/book/ch11-03-test-organization.html) |
+| One test crate with modules in `tests/`, as `loco new` sets it up, not one crate per file | [Delete Cargo integration tests](https://matklad.github.io/2021/02/27/delete-cargo-integration-tests.html) |
+| `src/models`, `src/controllers` and `src/views` as the folders of an app, models that hold the logic and slim controllers | [Loco: your first app](https://loco.rs/docs/tutorials/your-first-app/) |
+| A model file per table next to `_entities/`, declared in `src/models/mod.rs` | [Loco: generators](https://loco.rs/docs/reference/generators/), [`db/entities.rs` of Loco](https://github.com/loco-rs/loco/blob/master/src/db/entities.rs) |
+| A controller is a file with `routes()`, declared in `src/controllers/mod.rs` and added in `src/app.rs` | [Loco: add a controller](https://loco.rs/docs/how-to/add-controller/), [the templates of `loco-gen`](https://github.com/loco-rs/loco/tree/master/loco-gen/src/templates) |
+| A view function in `src/views/` wraps the template, so no controller names a template path | [Loco: render views](https://loco.rs/docs/how-to/render-views/) |
+
+### The flat structure
+
+Projects generated before the structure per entity have one file per module and one controller per interface, page and form. [`appling generate --sync`](sync.md) merges per file path, so such a project keeps its paths with the option `structure`:
+
+```json
+{ "extension": "@appling/codegen-rust", "out": "build/shop", "options": { "structure": "flat" } }
+```
+
+The code is the same in both structures; only the files differ, and with them the `mod` declarations and where the routes are added:
+
+| Flat | Default |
+|---|---|
+| `src/models/<module>.rs` with everything of the module | `src/models/<module>.rs` and `src/models/<module>/<entity>.rs` |
+| `src/controllers/<module>_<interface>.rs` | `src/controllers/<module>/<interface>.rs` |
+| `src/controllers/<module>_<page>_page.rs` | `src/controllers/<module>/<entities>.rs` or `<page>.rs` |
+| `src/controllers/<module>_<action>_form.rs` | `src/controllers/<module>/<entities>.rs` or `<action>.rs` |
+| each controller declared in `src/controllers/mod.rs` and added in `src/app.rs` | `src/controllers/<module>.rs` declared and added once, merging its files |
+
+`src/dtos/<module>.rs`, `src/views/<module>.rs` and `src/views/session.rs` are the same in both structures. A project generated before them gets these files with its next sync, and the projections leave `src/models/<module>.rs` for `crate::dtos::<module>`.
+
+To move a project to the default structure, generate it again without the option into a new folder and carry your changes over; sync cannot move code between files.
 
 ## Model to Rust
 
@@ -45,30 +176,42 @@ The code comes from the Nunjucks templates in `templates/` of `@appling/codegen-
 | `errors` | variants of the module's `Error` enum, next to `InvalidTransition` and `Forbidden` |
 | `role`, `actor`, `tenant` | the module `src/models/access.rs`, see [Access](#access) |
 | `policy` | a function per policy and the `can_...` checks, see [Policies](#policies) |
-| invariants | a test in the module's `tests` per invariant that `validate()` checks: `valid_<entity>()` (`<Entity>::new` with a sample for every argument, records through their own `new`, value types field by field) passes `validate()`, and the same record with one field set to a value the simulator proves to break the invariant fails with its label. Without such a value the violation case is a registry task; without a sample for every argument the test stays `#[ignore]`d |
-| transitions | a test in the module's `tests` per transition an action runs: `valid_<entity>()` in a `from` state goes to the `to` state through the action, and the action refuses a state no transition of it leaves with `Error::InvalidTransition`. Once the model has a policy, the test passes the first declared actor (`Actor::<actor>()`) the simulator proves the policies let run the action; records the action creates go to create functions that store nothing. The test stays `#[ignore]`d as a registry task when the simulator cannot prove that the preconditions and the guard hold for the record and the sample inputs, when an earlier transition of the action could take the record, when a policy involved has no Rust translation, when no actor is proven allowed, or when the action, the entity and the machine are in different modules; so do transitions on an event |
-| entity policies | two tests in the module's `tests` per policy on a whole entity whose condition reads the actor only through `actor.is(...)` of actors or of roles without a condition: `<test>_allows_permitted_actors` passes the first declared actor (`Actor::<actor>()`) the simulator proves the policy lets through, with `valid_<entity>()`, to `can_<op>_<entity>` and asserts true for each operation the policy covers where every whole record policy of that operation reads the actor that way and lets the actor through; `<test>_denies_other_actors` asserts false for every covered operation for the first actor the simulator proves the policy keeps out. A case without such an actor stays `#[ignore]`d as a registry task. Field policies, policies on actions, queries and use cases, conditions that read actor fields or the tenant, and entities without a valid record keep the test ignored |
-| preconditions | `#[ignore]`d tests in the module's `tests` |
-| `scenario` | a test `scenario_<name>` in the module's `tests` that builds the given rows, then per step calls the action and checks the `then`, see [Scenarios](#scenarios) |
+| invariants | a test in the `tests` of the entity's file per invariant that `validate()` checks: `valid_<entity>()` (`<Entity>::new` with a sample for every argument, records through their own `new`, value types field by field) passes `validate()`, and the same record with one field set to a value the simulator proves to break the invariant fails with its label. Without such a value the violation case is a registry task; without a sample for every argument the test stays `#[ignore]`d |
+| transitions | a test in the `tests` of the entity's file per transition an action runs: `valid_<entity>()` in a `from` state goes to the `to` state through the action, and the action refuses a state no transition of it leaves with `Error::InvalidTransition`. Once the model has a policy, the test passes the first declared actor (`Actor::<actor>()`) the simulator proves the policies let run the action; records the action creates go to create functions that store nothing. The test stays `#[ignore]`d as a registry task when the simulator cannot prove that the preconditions and the guard hold for the record and the sample inputs, when an earlier transition of the action could take the record, when a policy involved has no Rust translation, when no actor is proven allowed, or when the action, the entity and the machine are in different modules; so do transitions on an event |
+| entity policies | two tests in the `tests` of the entity's file per policy on a whole entity whose condition reads the actor only through `actor.is(...)` of actors or of roles without a condition: `<test>_allows_permitted_actors` passes the first declared actor (`Actor::<actor>()`) the simulator proves the policy lets through, with `valid_<entity>()`, to `can_<op>_<entity>` and asserts true for each operation the policy covers where every whole record policy of that operation reads the actor that way and lets the actor through; `<test>_denies_other_actors` asserts false for every covered operation for the first actor the simulator proves the policy keeps out. A case without such an actor stays `#[ignore]`d as a registry task. Field policies, policies on actions, queries and use cases, conditions that read actor fields or the tenant, and entities without a valid record keep the test ignored |
+| preconditions | `#[ignore]`d tests in the `tests` of the action's file |
+| `scenario` | a test `scenario_<name>` in the `tests` of its file that builds the given rows, then per step calls the action and checks the `then`, see [Scenarios](#scenarios) |
 
-This is the generated `place_order` of the [example](../../examples/sales.appling):
+This is the generated `place_order` of the [example](../../examples/sales.appling), in `src/models/sales/order.rs`:
 
 ```rust
 /// The action sales.PlaceOrder. It returns the events it emits.
-pub fn place_order(actor: &crate::models::access::Actor, order: &mut Order) -> Result<Vec<Event>, Error> {
+pub fn place_order(
+    actor: &crate::models::access::Actor,
+    order: &mut Order,
+) -> Result<Vec<Event>, Error> {
     let mut events = Vec::new();
     if !can_place_order(actor, order) {
-        return Err(Error::Forbidden { action: "PlaceOrder" });
+        return Err(Error::Forbidden {
+            action: "PlaceOrder",
+        });
     }
     if !((order.lines.len() as i64) > 0) {
         return Err(Error::EmptyOrder);
     }
     match order.status {
         OrderStatus::Draft => {
-            events.push(Event::OrderPlaced(OrderPlaced { order: Box::new((*order).clone()) }));
+            events.push(Event::OrderPlaced(OrderPlaced {
+                order: Box::new((*order).clone()),
+            }));
             order.status = OrderStatus::Placed;
         }
-        _ => return Err(Error::InvalidTransition { action: "PlaceOrder", from: format!("{:?}", order.status) }),
+        _ => {
+            return Err(Error::InvalidTransition {
+                action: "PlaceOrder",
+                from: format!("{:?}", order.status),
+            })
+        }
     }
     order.placed_at = Some(chrono::Utc::now());
     Ok(events)
@@ -90,7 +233,7 @@ A role or actor name that is not unique across modules is prefixed with its modu
 
 ## Policies
 
-Each policy becomes a private function in its module, such as `order_policy_read(actor, order)`: `actor.is(Clerk)` calls `crate::models::access::is_clerk(actor)`, `actor.account` reads `actor.account`, and `customer == actor.account` becomes `actor.account == Some(order.customer.id)`. The public checks combine them with `&&`:
+Each policy becomes a private function in the file of its element, such as `order_policy_read(actor, order)`: `actor.is(Clerk)` calls `crate::models::access::is_clerk(actor)`, `actor.account` reads `actor.account`, and `customer == actor.account` becomes `actor.account == Some(order.customer.id)`. The public checks combine them with `&&`:
 
 | Element | Checks |
 |---|---|
@@ -105,7 +248,7 @@ Checks borrow single required records and take every other input by value. A pol
 
 ## Scenarios
 
-Each [scenario](../language/scenarios.md) becomes one test, `scenario_<name>`, in the `tests` module of the scenario's module. It reproduces the run of the [simulator](../tools/simulator.md), which has to pass the scenario first.
+Each [scenario](../language/scenarios.md) becomes one test, `scenario_<name>`, in the `tests` module of [its file](#project-structure). It reproduces the run of the [simulator](../tools/simulator.md), which has to pass the scenario first.
 
 | Scenario | Rust |
 |---|---|
@@ -131,12 +274,19 @@ This is the test of `EmptyOrderIsRefused` in the [example](../../examples/sales.
 fn scenario_empty_order_is_refused() {
     let mut acme = crate::models::crm::Account::new("Acme".to_string(), "email-1".to_string());
     acme.id = 1;
-    let mut order = Order::new("A-2".to_string(), Box::new(acme.clone()), chrono::Utc::now());
+    let mut order = Order::new(
+        "A-2".to_string(),
+        Box::new(acme.clone()),
+        chrono::Utc::now(),
+    );
     order.id = 2;
     let mut actor = crate::models::access::Actor::shopper();
     actor.account = Some(acme.id);
     let outcome = place_order(&actor, &mut order);
-    assert!(matches!(outcome, Err(Error::EmptyOrder)), "place_order fails with EmptyOrder: {outcome:?}");
+    assert!(
+        matches!(outcome, Err(Error::EmptyOrder)),
+        "place_order fails with EmptyOrder: {outcome:?}"
+    );
 }
 ```
 
@@ -174,7 +324,7 @@ A query whose filter and sorts translate becomes a finder on its entity, `Order:
 
 ## Projections
 
-A projection becomes a struct with `serde::Serialize` and `From<&Entity>` in its module: a field of the entity is copied (a record as its id), a derived field calls its method, and a computed field translates its expression. A field Rust cannot say is a registry task.
+A projection is a response type, so it becomes a struct with `serde::Serialize` and `From<&Entity>` in `src/dtos/<module>.rs`, `crate::dtos::sales::OrderSummary`: a field of the entity is copied (a record as its id), a derived field calls its method, and a computed field translates its expression. A field Rust cannot say is a registry task.
 
 ## Signed in actors
 
@@ -188,7 +338,7 @@ cargo loco task actor email:user@example.com actor:sales.Shopper
 
 ## REST interfaces
 
-A `rest` interface becomes a Loco controller, `src/controllers/<module>_<interface>.rs`, under `/api`, registered in `src/app.rs`. Each endpoint is one handler:
+A `rest` interface becomes a Loco controller, `src/controllers/<module>/<interface>.rs`, with its routes under `/api`. Each endpoint is one handler:
 
 | Endpoint | Handler |
 |---|---|
@@ -207,10 +357,10 @@ Pages are server rendered with Tera, Loco's view engine, and need no JavaScript.
 | Model | Loco |
 |---|---|
 | `layout` | the view `assets/views/layouts/<module>_<layout>.html` with the shell of the model's layout: regions, links, drawer, main grid and screen sizes as CSS, then a `look` block with plain CSS to restyle |
-| `page` | a controller `src/controllers/<module>_<page>_page.rs` at the page's route, and the view `assets/views/<module>/<page>.html`, which extends its layout (`appling/base.html` without one) and includes `appling/components.html` |
+| `page` | a handler at the page's route in the controller of [its entity](#project-structure), the view `assets/views/<module>/<page>.html`, which extends its layout (`appling/base.html` without one) and includes `appling/components.html`, and the view function `crate::views::<module>::<page>(v, path, notice, components)`, the only code that names the view |
 | `list` | calls the query's finder, with the inputs from the route (`{id}` is the query's only input of a record) and the query string, and pages through `?page=` |
 | `detail` | loads the record of `{id}` and checks `can_read_<entity>` |
-| row and detail actions, `form` | post to a runner `src/controllers/<module>_<action>_form.rs` at `/_actions/<module>/<action>`, which runs the action and goes back to the page with the outcome as a notice |
+| row and detail actions, `form` | post to a runner `run_<action>` at `/_actions/<module>/<action>` in the controller of the action's entity, which runs the action and goes back to the page with the outcome as a notice |
 | `navigation` | the links of `appling/base.html` and of the layouts that hold it |
 | `messages` | the labels of columns, fields and inputs, in English if the module has it; another language is a task |
 

@@ -72,9 +72,11 @@ Screen sizes: narrow up to 640px, medium up to 1024px, wide above. A layout chan
 
 A Loco 1.4 application (axum, SeaORM, SQLite), created by \`loco new\` and following its rules above: generate, then edit; use the batteries; fat model, slim controller.
 
-- \`src/models/<module>.rs\`: the domain of an Appling module: records, \`validate()\`, actions, policy checks and their tests. Keep business rules here.
+- \`src/models/<module>/<entity>.rs\`: everything of one entity: its record, \`validate()\`, the actions on it, its policy checks and their tests. \`src/models/<module>.rs\` declares these files, exports what they hold (\`crate::models::<module>::<Name>\`) and keeps what the module shares: errors, events, enums and value types. Keep business rules here.
 - \`src/models/<table>.rs\` and \`src/models/_entities/\`: how each record is stored (\`find_by_id\`, \`save\`, \`delete\`); \`migration/src/\`: one migration per table.
-- \`src/controllers/\`: slim handlers that read the request, call the model and render: \`<module>_<interface>.rs\` for the REST interfaces under \`/api\`, \`<module>_<page>_page.rs\` per page, \`<module>_<action>_form.rs\` per action a page posts, \`session.rs\` for signing in. \`src/views/appling.rs\` holds what the pages share.
+- \`src/dtos/<module>.rs\`: the projections, the response types of interfaces and pages.
+- \`src/controllers/<module>/\`: slim handlers that read the request, call the model and render: \`<interface>.rs\` for a REST interface under \`/api\`, \`<entities>.rs\` for the pages of an entity and the forms of its actions, \`session.rs\` above them for signing in. \`src/controllers/<module>.rs\` merges their routes.
+- \`src/views/<module>.rs\`: one function per page around its template, so no controller names a template path. \`src/views/appling.rs\` holds what the pages share.
 - \`assets/views/\`: the Tera 2 views of the pages. \`layouts/<module>_<layout>.html\` is a layout of the model: its first style block is the shell from the model, the block \`look\` holds the design tokens and the styles. Restyle in \`look\`, never the shell. \`<module>/<page>.html\` is a page, which extends its layout and includes \`appling/components.html\`; change the markup of lists, details and forms there, once for all pages. \`appling/base.html\` frames the pages without a layout.
 
 The UI stack: server rendered Tera views with htmx and daisyUI, without a Node build: load htmx and daisyUI from \`assets/static/\` and map the tokens of \`look\` to a daisyUI theme. Alternatives: Oat; MiniJinja. Tera 2 fails on a missing variable, so write \`value or ""\` or \`value | default(value="")\` for values a handler may leave out.
@@ -998,17 +1000,9 @@ impl Hooks for App {
 
     fn routes(_ctx: &AppContext) -> AppRoutes {
         AppRoutes::with_default_routes() // controller routes below
-            .add_route(controllers::sales_place_order_form::routes())
-            .add_route(controllers::sales_order_detail_page::routes())
-            .add_route(controllers::sales_cancel_form::routes())
-            .add_route(controllers::sales_orders_page::routes())
-            .add_route(controllers::crm_win_form::routes())
-            .add_route(controllers::crm_lead_detail_page::routes())
             .add_route(controllers::session::routes())
-            .add_route(controllers::crm_lose_form::routes())
-            .add_route(controllers::crm_contact_form::routes())
-            .add_route(controllers::crm_leads_page::routes())
-            .add_route(controllers::sales_public_api::routes())
+            .add_route(controllers::crm::routes())
+            .add_route(controllers::sales::routes())
             .add_route(controllers::auth::routes())
             .add_route(controllers::page::routes())
     }
@@ -1034,75 +1028,23 @@ impl Hooks for App {
     }
 }
 ",
-  "src/controllers/crm_contact_form.rs": "//! The form of crm.Contact, which runs it and goes back to its page.
+  "src/controllers/crm.rs": "//! The controllers of the module crm of the model.
 #![allow(clippy::unused_async)]
+
+pub mod leads;
+
 use loco_rs::prelude::*;
-
-#[derive(Debug, serde::Deserialize)]
-pub struct RunContactInput {
-    #[serde(default)]
-    pub next: Option<String>,
-}
-
-/// POST /_actions/crm/contact/{id}: runs crm.Contact.
-#[debug_handler]
-async fn run_contact(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunContactInput>) -> Result<Response> {
-    let next = input.next.clone();
-    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
-    let mut lead = crate::models::stored::found(crate::models::crm::Lead::find_by_id(&ctx.db, id).await)?;
-    if let Err(error) = crate::models::crm::contact(&actor, &mut lead) {
-        return format::redirect(&crate::views::appling::back(next.as_deref(), &error.to_string()));
-    }
-    lead.save(&ctx.db).await?;
-    format::redirect(&crate::views::appling::back(next.as_deref(), "Contact: done"))
-}
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/_actions/crm/contact/{id}", post(run_contact))
+        .merge(leads::routes())
 }
 ",
-  "src/controllers/crm_lead_detail_page.rs": "//! The page crm.LeadDetail at /leads/{id}.
+  "src/controllers/crm/leads.rs": "//! The pages and forms of crm.Lead.
 #![allow(clippy::unused_async)]
+
 use loco_rs::prelude::*;
 
-#[allow(unused_imports)]
-use crate::views::appling::cell;
-
-#[derive(Debug, serde::Deserialize)]
-pub struct LeadDetailInput {
-    #[serde(default)]
-    pub notice: Option<String>,
-}
-
-/// GET /leads/{id}: the page crm.LeadDetail.
-#[debug_handler]
-async fn lead_detail(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Path(id): Path<i64>, Query(input): Query<LeadDetailInput>) -> Result<Response> {
-    let Ok(auth) = auth else {
-        return format::redirect("/_session/sign-in");
-    };
-    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
-    let mut components = Vec::new();
-    {
-        let record = crate::models::stored::found(crate::models::crm::Lead::find_by_id(&ctx.db, id).await)?;
-        if !crate::models::crm::can_read_lead(&actor, &record) {
-            return Err(Error::CustomError(axum::http::StatusCode::FORBIDDEN, loco_rs::controller::ErrorDetail::new("forbidden", "the actor may not read this Lead")));
-        }
-        let shown = crate::models::crm::LeadRow::from(&record);
-        components.push(data!({ "kind": "detail", "fields": [["Name", cell(&shown.name)], ["Status", cell(&shown.status)]], "actions": [{ "label": "Win", "url": format!("/_actions/crm/win/{id}") }, { "label": "Lose", "url": format!("/_actions/crm/lose/{id}") }], "span": 0 }));
-    }
-    format::render().view(&v, "crm/lead_detail.html", data!({ "title": "Lead detail", "path": uri.path(), "notice": input.notice, "components": components }))
-}
-
-pub fn routes() -> Routes {
-    Routes::new().add("/leads/{id}", get(lead_detail))
-}
-",
-  "src/controllers/crm_leads_page.rs": "//! The page crm.Leads at /leads.
-#![allow(clippy::unused_async)]
-use loco_rs::prelude::*;
-
-#[allow(unused_imports)]
 use crate::views::appling::cell;
 
 #[derive(Debug, serde::Deserialize)]
@@ -1113,7 +1055,13 @@ pub struct LeadsInput {
 
 /// GET /leads: the page crm.Leads.
 #[debug_handler]
-async fn leads(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Query(input): Query<LeadsInput>) -> Result<Response> {
+async fn leads(
+    auth: Result<auth::JWT, Error>,
+    ViewEngine(v): ViewEngine<TeraView>,
+    State(ctx): State<AppContext>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+    Query(input): Query<LeadsInput>,
+) -> Result<Response> {
     let Ok(auth) = auth else {
         return format::redirect("/_session/sign-in");
     };
@@ -1123,21 +1071,37 @@ async fn leads(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraVie
         let records = crate::models::crm::Lead::open_leads(&ctx.db, &actor).await?;
         let mut rows = Vec::new();
         for record in &records {
-            let shown = crate::models::crm::LeadRow::from(record);
+            let shown = crate::dtos::crm::LeadRow::from(record);
             rows.push(data!({ "id": record.id, "values": [cell(&shown.name), cell(&shown.status)] }));
         }
         components.push(data!({ "kind": "list", "columns": ["Name", "Status"], "width": 3, "rows": rows, "actions": [{ "label": "Contact", "url": "/_actions/crm/contact/" }, { "label": "Lose", "url": "/_actions/crm/lose/" }], "page": 0, "more": false, "span": 0 }));
     }
-    format::render().view(&v, "crm/leads.html", data!({ "title": "Leads", "path": uri.path(), "notice": input.notice, "components": components }))
+    crate::views::crm::leads(&v, uri.path(), input.notice, components)
 }
 
-pub fn routes() -> Routes {
-    Routes::new().add("/leads", get(leads))
+#[derive(Debug, serde::Deserialize)]
+pub struct RunContactInput {
+    #[serde(default)]
+    pub next: Option<String>,
 }
-",
-  "src/controllers/crm_lose_form.rs": "//! The form of crm.Lose, which runs it and goes back to its page.
-#![allow(clippy::unused_async)]
-use loco_rs::prelude::*;
+
+/// POST /_actions/crm/contact/{id}: runs crm.Contact.
+#[debug_handler]
+async fn run_contact(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+    Form(input): Form<RunContactInput>,
+) -> Result<Response> {
+    let next = input.next.clone();
+    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
+    let mut lead = crate::models::stored::found(crate::models::crm::Lead::find_by_id(&ctx.db, id).await)?;
+    if let Err(error) = crate::models::crm::contact(&actor, &mut lead) {
+        return format::redirect(&crate::views::appling::back(next.as_deref(), &error.to_string()));
+    }
+    lead.save(&ctx.db).await?;
+    format::redirect(&crate::views::appling::back(next.as_deref(), "Contact: done"))
+}
 
 #[derive(Debug, serde::Deserialize)]
 pub struct RunLoseInput {
@@ -1147,7 +1111,12 @@ pub struct RunLoseInput {
 
 /// POST /_actions/crm/lose/{id}: runs crm.Lose.
 #[debug_handler]
-async fn run_lose(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunLoseInput>) -> Result<Response> {
+async fn run_lose(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+    Form(input): Form<RunLoseInput>,
+) -> Result<Response> {
     let next = input.next.clone();
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut lead = crate::models::stored::found(crate::models::crm::Lead::find_by_id(&ctx.db, id).await)?;
@@ -1158,14 +1127,37 @@ async fn run_lose(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path
     format::redirect(&crate::views::appling::back(next.as_deref(), "Lose: done"))
 }
 
-pub fn routes() -> Routes {
-    Routes::new()
-        .add("/_actions/crm/lose/{id}", post(run_lose))
+#[derive(Debug, serde::Deserialize)]
+pub struct LeadDetailInput {
+    #[serde(default)]
+    pub notice: Option<String>,
 }
-",
-  "src/controllers/crm_win_form.rs": "//! The form of crm.Win, which runs it and goes back to its page.
-#![allow(clippy::unused_async)]
-use loco_rs::prelude::*;
+
+/// GET /leads/{id}: the page crm.LeadDetail.
+#[debug_handler]
+async fn lead_detail(
+    auth: Result<auth::JWT, Error>,
+    ViewEngine(v): ViewEngine<TeraView>,
+    State(ctx): State<AppContext>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+    Path(id): Path<i64>,
+    Query(input): Query<LeadDetailInput>,
+) -> Result<Response> {
+    let Ok(auth) = auth else {
+        return format::redirect("/_session/sign-in");
+    };
+    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
+    let mut components = Vec::new();
+    {
+        let record = crate::models::stored::found(crate::models::crm::Lead::find_by_id(&ctx.db, id).await)?;
+        if !crate::models::crm::can_read_lead(&actor, &record) {
+            return Err(Error::CustomError(axum::http::StatusCode::FORBIDDEN, loco_rs::controller::ErrorDetail::new("forbidden", "the actor may not read this Lead")));
+        }
+        let shown = crate::dtos::crm::LeadRow::from(&record);
+        components.push(data!({ "kind": "detail", "fields": [["Name", cell(&shown.name)], ["Status", cell(&shown.status)]], "actions": [{ "label": "Win", "url": format!("/_actions/crm/win/{id}") }, { "label": "Lose", "url": format!("/_actions/crm/lose/{id}") }], "span": 0 }));
+    }
+    crate::views::crm::lead_detail(&v, uri.path(), input.notice, components)
+}
 
 #[derive(Debug, serde::Deserialize)]
 pub struct RunWinInput {
@@ -1175,7 +1167,12 @@ pub struct RunWinInput {
 
 /// POST /_actions/crm/win/{id}: runs crm.Win.
 #[debug_handler]
-async fn run_win(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunWinInput>) -> Result<Response> {
+async fn run_win(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+    Form(input): Form<RunWinInput>,
+) -> Result<Response> {
     let next = input.next.clone();
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut lead = crate::models::stored::found(crate::models::crm::Lead::find_by_id(&ctx.db, id).await)?;
@@ -1188,98 +1185,38 @@ async fn run_win(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<
 
 pub fn routes() -> Routes {
     Routes::new()
+        .add("/leads", get(leads))
+        .add("/_actions/crm/contact/{id}", post(run_contact))
+        .add("/_actions/crm/lose/{id}", post(run_lose))
+        .add("/leads/{id}", get(lead_detail))
         .add("/_actions/crm/win/{id}", post(run_win))
 }
 ",
   "src/controllers/mod.rs": "pub mod auth;
 pub mod page;
-pub mod sales_public_api;
-pub mod crm_leads_page;
-pub mod crm_contact_form;
-pub mod crm_lose_form;
+pub mod sales;
+pub mod crm;
 pub mod session;
-pub mod crm_lead_detail_page;
-pub mod crm_win_form;
-pub mod sales_orders_page;
-pub mod sales_cancel_form;
-pub mod sales_order_detail_page;
-pub mod sales_place_order_form;
 ",
-  "src/controllers/sales_cancel_form.rs": "//! The form of sales.Cancel, which runs it and goes back to its page.
+  "src/controllers/sales.rs": "//! The controllers of the module sales of the model.
 #![allow(clippy::unused_async)]
+
+pub mod public_api;
+pub mod orders;
+
 use loco_rs::prelude::*;
-
-#[derive(Debug, serde::Deserialize)]
-pub struct RunCancelInput {
-    #[serde(default)]
-    pub next: Option<String>,
-    #[serde(default)]
-    pub reason: Option<String>,
-}
-
-/// POST /_actions/sales/cancel/{id}: runs sales.Cancel.
-#[debug_handler]
-async fn run_cancel(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunCancelInput>) -> Result<Response> {
-    let next = input.next.clone();
-    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
-    let mut order = crate::models::stored::found(crate::models::sales::Order::find_by_id(&ctx.db, id).await)?;
-    if let Err(error) = crate::models::sales::cancel(&actor, &mut order, input.reason) {
-        return format::redirect(&crate::views::appling::back(next.as_deref(), &error.to_string()));
-    }
-    order.save(&ctx.db).await?;
-    format::redirect(&crate::views::appling::back(next.as_deref(), "Cancel: done"))
-}
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/_actions/sales/cancel/{id}", post(run_cancel))
+        .merge(public_api::routes())
+        .merge(orders::routes())
 }
 ",
-  "src/controllers/sales_order_detail_page.rs": "//! The page sales.OrderDetail at /orders/{id}.
+  "src/controllers/sales/orders.rs": "//! The pages and forms of sales.Order.
 #![allow(clippy::unused_async)]
+
 use loco_rs::prelude::*;
 
-#[allow(unused_imports)]
-use crate::views::appling::cell;
-
-#[derive(Debug, serde::Deserialize)]
-pub struct OrderDetailInput {
-    #[serde(default)]
-    pub notice: Option<String>,
-}
-
-/// GET /orders/{id}: the page sales.OrderDetail.
-#[debug_handler]
-async fn order_detail(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Path(id): Path<i64>, Query(input): Query<OrderDetailInput>) -> Result<Response> {
-    let Ok(auth) = auth else {
-        return format::redirect("/_session/sign-in");
-    };
-    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
-    let mut components = Vec::new();
-    {
-        let record = crate::models::stored::found(crate::models::sales::Order::find_by_id(&ctx.db, id).await)?;
-        if !crate::models::sales::can_read_order(&actor, &record) {
-            return Err(Error::CustomError(axum::http::StatusCode::FORBIDDEN, loco_rs::controller::ErrorDetail::new("forbidden", "the actor may not read this Order")));
-        }
-        let shown = crate::models::sales::OrderSummary::from(&record);
-        components.push(data!({ "kind": "detail", "fields": [["Reference", cell(&shown.reference)], ["Status", cell(&shown.status)], ["Total", if crate::models::sales::can_read_order_total(&actor, &record) { cell(&shown.total) } else { String::new() }], ["Customer name", cell(&shown.customer_name)]], "actions": [{ "label": "Place order", "url": format!("/_actions/sales/place_order/{id}") }, { "label": "Cancel", "url": format!("/_actions/sales/cancel/{id}") }], "span": 12 }));
-    }
-    {
-        components.push(data!({ "kind": "form", "label": "Cancel", "url": format!("/_actions/sales/cancel/{id}"), "inputs": [{ "name": "reason", "label": "Reason", "widget": "text", "choices": [], "optional": true }], "span": 12 }));
-    }
-    format::render().view(&v, "sales/order_detail.html", data!({ "title": "Order detail", "path": uri.path(), "notice": input.notice, "components": components }))
-}
-
-pub fn routes() -> Routes {
-    Routes::new().add("/orders/{id}", get(order_detail))
-}
-",
-  "src/controllers/sales_orders_page.rs": "//! The page sales.Orders at /orders.
-//! Marks orders placed more than two days ago as late
-#![allow(clippy::unused_async)]
-use loco_rs::prelude::*;
-
-#[allow(unused_imports)]
 use crate::views::appling::cell;
 
 #[derive(Debug, serde::Deserialize)]
@@ -1291,8 +1228,16 @@ pub struct OrdersInput {
 }
 
 /// GET /orders: the page sales.Orders.
+///
+/// Marks orders placed more than two days ago as late
 #[debug_handler]
-async fn orders(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraView>, State(ctx): State<AppContext>, axum::extract::OriginalUri(uri): axum::extract::OriginalUri, Query(input): Query<OrdersInput>) -> Result<Response> {
+async fn orders(
+    auth: Result<auth::JWT, Error>,
+    ViewEngine(v): ViewEngine<TeraView>,
+    State(ctx): State<AppContext>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+    Query(input): Query<OrdersInput>,
+) -> Result<Response> {
     let Ok(auth) = auth else {
         return format::redirect("/_session/sign-in");
     };
@@ -1302,21 +1247,74 @@ async fn orders(auth: Result<auth::JWT, Error>, ViewEngine(v): ViewEngine<TeraVi
         let records = crate::models::sales::Order::open_orders(&ctx.db, &actor, input.page.unwrap_or(0)).await?;
         let mut rows = Vec::new();
         for record in &records {
-            let shown = crate::models::sales::OrderSummary::from(record);
+            let shown = crate::dtos::sales::OrderSummary::from(record);
             rows.push(data!({ "id": record.id, "values": [cell(&shown.reference), cell(&shown.status), if crate::models::sales::can_read_order_total(&actor, record) { cell(&shown.total) } else { String::new() }] }));
         }
         components.push(data!({ "kind": "list", "columns": ["Reference", "Status", "Total"], "width": 4, "rows": rows, "actions": [{ "label": "Cancel", "url": "/_actions/sales/cancel/" }], "page": input.page.unwrap_or(0), "more": records.len() == 50, "span": 0 }));
     }
-    format::render().view(&v, "sales/orders.html", data!({ "title": "Orders", "path": uri.path(), "notice": input.notice, "components": components }))
+    crate::views::sales::orders(&v, uri.path(), input.notice, components)
 }
 
-pub fn routes() -> Routes {
-    Routes::new().add("/orders", get(orders))
+#[derive(Debug, serde::Deserialize)]
+pub struct RunCancelInput {
+    #[serde(default)]
+    pub next: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
 }
-",
-  "src/controllers/sales_place_order_form.rs": "//! The form of sales.PlaceOrder, which runs it and goes back to its page.
-#![allow(clippy::unused_async)]
-use loco_rs::prelude::*;
+
+/// POST /_actions/sales/cancel/{id}: runs sales.Cancel.
+#[debug_handler]
+async fn run_cancel(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+    Form(input): Form<RunCancelInput>,
+) -> Result<Response> {
+    let next = input.next.clone();
+    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
+    let mut order = crate::models::stored::found(crate::models::sales::Order::find_by_id(&ctx.db, id).await)?;
+    if let Err(error) = crate::models::sales::cancel(&actor, &mut order, input.reason) {
+        return format::redirect(&crate::views::appling::back(next.as_deref(), &error.to_string()));
+    }
+    order.save(&ctx.db).await?;
+    format::redirect(&crate::views::appling::back(next.as_deref(), "Cancel: done"))
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct OrderDetailInput {
+    #[serde(default)]
+    pub notice: Option<String>,
+}
+
+/// GET /orders/{id}: the page sales.OrderDetail.
+#[debug_handler]
+async fn order_detail(
+    auth: Result<auth::JWT, Error>,
+    ViewEngine(v): ViewEngine<TeraView>,
+    State(ctx): State<AppContext>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+    Path(id): Path<i64>,
+    Query(input): Query<OrderDetailInput>,
+) -> Result<Response> {
+    let Ok(auth) = auth else {
+        return format::redirect("/_session/sign-in");
+    };
+    let actor = crate::models::actors::current(&ctx.db, &auth).await?;
+    let mut components = Vec::new();
+    {
+        let record = crate::models::stored::found(crate::models::sales::Order::find_by_id(&ctx.db, id).await)?;
+        if !crate::models::sales::can_read_order(&actor, &record) {
+            return Err(Error::CustomError(axum::http::StatusCode::FORBIDDEN, loco_rs::controller::ErrorDetail::new("forbidden", "the actor may not read this Order")));
+        }
+        let shown = crate::dtos::sales::OrderSummary::from(&record);
+        components.push(data!({ "kind": "detail", "fields": [["Reference", cell(&shown.reference)], ["Status", cell(&shown.status)], ["Total", if crate::models::sales::can_read_order_total(&actor, &record) { cell(&shown.total) } else { String::new() }], ["Customer name", cell(&shown.customer_name)]], "actions": [{ "label": "Place order", "url": format!("/_actions/sales/place_order/{id}") }, { "label": "Cancel", "url": format!("/_actions/sales/cancel/{id}") }], "span": 12 }));
+    }
+    {
+        components.push(data!({ "kind": "form", "label": "Cancel", "url": format!("/_actions/sales/cancel/{id}"), "inputs": [{ "name": "reason", "label": "Reason", "widget": "text", "choices": [], "optional": true }], "span": 12 }));
+    }
+    crate::views::sales::order_detail(&v, uri.path(), input.notice, components)
+}
 
 #[derive(Debug, serde::Deserialize)]
 pub struct RunPlaceOrderInput {
@@ -1326,7 +1324,12 @@ pub struct RunPlaceOrderInput {
 
 /// POST /_actions/sales/place_order/{id}: runs sales.PlaceOrder.
 #[debug_handler]
-async fn run_place_order(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>, Form(input): Form<RunPlaceOrderInput>) -> Result<Response> {
+async fn run_place_order(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+    Form(input): Form<RunPlaceOrderInput>,
+) -> Result<Response> {
     let next = input.next.clone();
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut order = crate::models::stored::found(crate::models::sales::Order::find_by_id(&ctx.db, id).await)?;
@@ -1339,12 +1342,16 @@ async fn run_place_order(auth: auth::JWT, State(ctx): State<AppContext>, Path(id
 
 pub fn routes() -> Routes {
     Routes::new()
+        .add("/orders", get(orders))
+        .add("/_actions/sales/cancel/{id}", post(run_cancel))
+        .add("/orders/{id}", get(order_detail))
         .add("/_actions/sales/place_order/{id}", post(run_place_order))
 }
 ",
-  "src/controllers/sales_public_api.rs": "//! The REST interface sales.PublicApi, under /api.
+  "src/controllers/sales/public_api.rs": "//! The REST interface sales.PublicApi, under /api.
 //! Answers GET /orders as CSV as well when the client accepts text/csv
 #![allow(clippy::unused_async)]
+
 use loco_rs::prelude::*;
 
 #[derive(Debug, serde::Deserialize)]
@@ -1353,14 +1360,18 @@ pub struct GetOrdersInput {
     pub page: Option<usize>,
 }
 
-/// GET /orders: the records of sales.OpenOrders.
+/// GET /api/orders: the records of sales.OpenOrders.
 #[debug_handler]
-async fn get_orders(auth: auth::JWT, State(ctx): State<AppContext>, Query(input): Query<GetOrdersInput>) -> Result<Response> {
+async fn get_orders(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Query(input): Query<GetOrdersInput>,
+) -> Result<Response> {
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let records = crate::models::sales::Order::open_orders(&ctx.db, &actor, input.page.unwrap_or(0)).await?;
     let mut shown = Vec::new();
     for record in &records {
-        let mut value = crate::models::stored::to_json(&crate::models::sales::OrderSummary::from(record))?;
+        let mut value = crate::models::stored::to_json(&crate::dtos::sales::OrderSummary::from(record))?;
         if let Some(object) = value.as_object_mut() {
             object.retain(|key, _| ["reference", "status", "total"].contains(&key.as_str()));
             if !crate::models::sales::can_read_order_total(&actor, record) {
@@ -1378,15 +1389,20 @@ pub struct GetAccountsOfOrdersInput {
     pub since: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-/// GET /accounts/{of}/orders: the records of sales.OrdersOf.
+/// GET /api/accounts/{of}/orders: the records of sales.OrdersOf.
 #[debug_handler]
-async fn get_accounts_of_orders(auth: auth::JWT, State(ctx): State<AppContext>, Path(of): Path<i64>, Query(input): Query<GetAccountsOfOrdersInput>) -> Result<Response> {
+async fn get_accounts_of_orders(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Path(of): Path<i64>,
+    Query(input): Query<GetAccountsOfOrdersInput>,
+) -> Result<Response> {
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let of = crate::models::stored::found(crate::models::crm::Account::find_by_id(&ctx.db, of).await)?;
     let records = crate::models::sales::Order::orders_of(&ctx.db, &actor, &of, input.since).await?;
     let mut shown = Vec::new();
     for record in &records {
-        let mut value = crate::models::stored::to_json(&crate::models::sales::OrderSummary::from(record))?;
+        let mut value = crate::models::stored::to_json(&crate::dtos::sales::OrderSummary::from(record))?;
         if let Some(object) = value.as_object_mut() {
             object.retain(|key, _| ["reference", "status", "total"].contains(&key.as_str()));
             if !crate::models::sales::can_read_order_total(&actor, record) {
@@ -1398,9 +1414,13 @@ async fn get_accounts_of_orders(auth: auth::JWT, State(ctx): State<AppContext>, 
     format::json(shown)
 }
 
-/// POST /orders/{id}/place: runs sales.PlaceOrder.
+/// POST /api/orders/{id}/place: runs sales.PlaceOrder.
 #[debug_handler]
-async fn post_orders_id_place(auth: auth::JWT, State(ctx): State<AppContext>, Path(id): Path<i64>) -> Result<Response> {
+async fn post_orders_id_place(
+    auth: auth::JWT,
+    State(ctx): State<AppContext>,
+    Path(id): Path<i64>,
+) -> Result<Response> {
     let actor = crate::models::actors::current(&ctx.db, &auth).await?;
     let mut order = crate::models::stored::found(crate::models::sales::Order::find_by_id(&ctx.db, id).await)?;
     crate::models::sales::place_order(&actor, &mut order)?;
@@ -1410,10 +1430,9 @@ async fn post_orders_id_place(auth: auth::JWT, State(ctx): State<AppContext>, Pa
 
 pub fn routes() -> Routes {
     Routes::new()
-        .prefix("/api")
-        .add("/orders", get(get_orders))
-        .add("/accounts/{of}/orders", get(get_accounts_of_orders))
-        .add("/orders/{id}/place", post(post_orders_id_place))
+        .add("/api/orders", get(get_orders))
+        .add("/api/accounts/{of}/orders", get(get_accounts_of_orders))
+        .add("/api/orders/{id}/place", post(post_orders_id_place))
 }
 ",
   "src/controllers/session.rs": "//! Signing in for the pages: the JWT of a user, in the cookie \`auth_token\`.
@@ -1437,7 +1456,7 @@ pub struct SignIn {
 /// GET /_session/sign-in: the sign in form.
 #[debug_handler]
 async fn form(ViewEngine(v): ViewEngine<TeraView>, Query(input): Query<Notice>) -> Result<Response> {
-    format::render().view(&v, "appling/sign_in.html", data!({ "title": "Sign in", "notice": input.notice }))
+    crate::views::session::sign_in(&v, input.notice)
 }
 
 /// POST /_session/sign-in: checks the password and keeps the user's token in a cookie.
@@ -1473,6 +1492,49 @@ pub fn routes() -> Routes {
         .add("/sign-in", get(form))
         .add("/sign-in", post(sign_in))
         .add("/sign-out", post(sign_out))
+}
+",
+  "src/dtos/crm.rs": "//! The projections of the module crm of the model: what its interfaces and pages answer with.
+
+/// The projection crm.LeadRow of crm.Lead.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LeadRow {
+    pub name: String,
+    pub status: crate::models::crm::LeadStatus,
+}
+
+impl From<&crate::models::crm::Lead> for LeadRow {
+    fn from(record: &crate::models::crm::Lead) -> Self {
+        Self {
+            name: record.name.clone(),
+            status: record.status.clone(),
+        }
+    }
+}
+",
+  "src/dtos/mod.rs": "pub mod crm;
+pub mod sales;
+",
+  "src/dtos/sales.rs": "//! The projections of the module sales of the model: what its interfaces and pages answer with.
+
+/// The projection sales.OrderSummary of sales.Order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct OrderSummary {
+    pub reference: String,
+    pub status: crate::models::sales::OrderStatus,
+    pub total: rust_decimal::Decimal,
+    pub customer_name: String,
+}
+
+impl From<&crate::models::sales::Order> for OrderSummary {
+    fn from(record: &crate::models::sales::Order) -> Self {
+        Self {
+            reference: record.reference.clone(),
+            status: record.status.clone(),
+            total: record.total(),
+            customer_name: record.customer.name.clone(),
+        }
+    }
 }
 ",
   "src/models/_entities/actors.rs": "//! \`SeaORM\` Entity, @generated by sea-orm-codegen 2.0
@@ -1743,6 +1805,11 @@ pub async fn grant(db: &DatabaseConnection, user: &users::Model, actor: &Actor) 
 ",
   "src/models/crm.rs": "//! The module crm of the model.
 
+pub mod account;
+pub use account::*;
+pub mod lead;
+pub use lead::*;
+
 /// The errors of this module's actions.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
@@ -1776,6 +1843,80 @@ impl From<Error> for loco_rs::Error {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
 }
+
+/// The enum crm.LeadStatus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LeadStatus {
+    #[serde(rename = "prospect")]
+    Prospect,
+    #[serde(rename = "contacted")]
+    Contacted,
+    #[serde(rename = "won")]
+    Won,
+    #[serde(rename = "lost")]
+    Lost,
+}
+
+impl LeadStatus {
+    /// The literal of the value, as the model names it and the database stores it.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Prospect => "prospect",
+            Self::Contacted => "contacted",
+            Self::Won => "won",
+            Self::Lost => "lost",
+        }
+    }
+}
+
+impl std::str::FromStr for LeadStatus {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "prospect" => Ok(Self::Prospect),
+            "contacted" => Ok(Self::Contacted),
+            "won" => Ok(Self::Won),
+            "lost" => Ok(Self::Lost),
+            _ => Err(format!("{text:?} is no LeadStatus")),
+        }
+    }
+}
+
+/// Whether the actor may run crm.FollowUp.
+pub fn can_follow_up(actor: &crate::models::access::Actor, lead: &Lead) -> bool {
+    follow_up_policy_by(actor, lead)
+}
+
+/// Whether the actor may run crm.Convert.
+pub fn can_convert(actor: &crate::models::access::Actor, lead: &Lead) -> bool {
+    convert_policy_by(actor, lead)
+}
+
+/// The policy crm.FollowUp.policy[by]: actor.is(Clerk)
+fn follow_up_policy_by(actor: &crate::models::access::Actor, _lead: &Lead) -> bool {
+    crate::models::access::is_clerk(actor)
+}
+
+/// The policy crm.Convert.policy[by]: actor.is(Clerk)
+fn convert_policy_by(actor: &crate::models::access::Actor, _lead: &Lead) -> bool {
+    crate::models::access::is_clerk(actor)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "registry task: crm.FollowUp.policy[by]"]
+    fn follow_up_policy_by() {}
+    #[test]
+    #[ignore = "registry task: crm.Convert.policy[by]"]
+    fn convert_policy_by() {}
+}
+",
+  "src/models/crm/account.rs": "//! The entity crm.Account of the model and what belongs to it.
+
+#[allow(unused_imports)]
+use super::*;
 
 /// The entity crm.Account.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1834,44 +1975,17 @@ fn account_policy_read(actor: &crate::models::access::Actor, account: &Account) 
     crate::models::access::is_clerk(actor) || (crate::models::access::is_customer(actor) && (actor.account == Some(account.id)))
 }
 
-/// The enum crm.LeadStatus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum LeadStatus {
-    #[serde(rename = "prospect")]
-    Prospect,
-    #[serde(rename = "contacted")]
-    Contacted,
-    #[serde(rename = "won")]
-    Won,
-    #[serde(rename = "lost")]
-    Lost,
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "registry task: crm.Account.policy[read]"]
+    fn account_policy_read() {}
 }
+",
+  "src/models/crm/lead.rs": "//! The entity crm.Lead of the model and what belongs to it.
 
-impl LeadStatus {
-    /// The literal of the value, as the model names it and the database stores it.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Prospect => "prospect",
-            Self::Contacted => "contacted",
-            Self::Won => "won",
-            Self::Lost => "lost",
-        }
-    }
-}
-
-impl std::str::FromStr for LeadStatus {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        match text {
-            "prospect" => Ok(Self::Prospect),
-            "contacted" => Ok(Self::Contacted),
-            "won" => Ok(Self::Won),
-            "lost" => Ok(Self::Lost),
-            _ => Err(format!("{text:?} is no LeadStatus")),
-        }
-    }
-}
+#[allow(unused_imports)]
+use super::*;
 
 /// The entity crm.Lead.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2017,49 +2131,10 @@ pub fn in_open_leads(lead: &Lead) -> bool {
     [LeadStatus::Prospect, LeadStatus::Contacted].contains(&lead.status)
 }
 
-/// The projection crm.LeadRow of crm.Lead.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct LeadRow {
-    pub name: String,
-    pub status: LeadStatus,
-}
-
-impl From<&Lead> for LeadRow {
-    fn from(record: &Lead) -> Self {
-        Self {
-            name: record.name.clone(),
-            status: record.status.clone(),
-        }
-    }
-}
-
-/// Whether the actor may run crm.FollowUp.
-pub fn can_follow_up(actor: &crate::models::access::Actor, lead: &Lead) -> bool {
-    follow_up_policy_by(actor, lead)
-}
-
-/// Whether the actor may run crm.Convert.
-pub fn can_convert(actor: &crate::models::access::Actor, lead: &Lead) -> bool {
-    convert_policy_by(actor, lead)
-}
-
-/// The policy crm.FollowUp.policy[by]: actor.is(Clerk)
-fn follow_up_policy_by(actor: &crate::models::access::Actor, _lead: &Lead) -> bool {
-    crate::models::access::is_clerk(actor)
-}
-
-/// The policy crm.Convert.policy[by]: actor.is(Clerk)
-fn convert_policy_by(actor: &crate::models::access::Actor, _lead: &Lead) -> bool {
-    crate::models::access::is_clerk(actor)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    #[ignore = "registry task: crm.Account.policy[read]"]
-    fn account_policy_read() {}
     /// A Lead with the defaults of the model and a sample for every other required field.
     fn valid_lead() -> Lead {
         Lead::new("name-1".to_string())
@@ -2133,12 +2208,6 @@ mod tests {
         x.status = LeadStatus::Won;
         assert!(matches!(lose(&actor, &mut x), Err(Error::InvalidTransition { .. })), "lose refuses won");
     }
-    #[test]
-    #[ignore = "registry task: crm.FollowUp.policy[by]"]
-    fn follow_up_policy_by() {}
-    #[test]
-    #[ignore = "registry task: crm.Convert.policy[by]"]
-    fn convert_policy_by() {}
 }
 ",
   "src/models/crm_accounts.rs": "pub use super::_entities::crm_accounts::{ActiveModel, Column, Entity, Model};
@@ -2252,7 +2321,10 @@ impl crate::models::crm::Lead {
 /// The query crm.OpenLeads.
 impl crate::models::crm::Lead {
     /// The records of crm.OpenLeads.
-    pub async fn open_leads<C: ConnectionTrait + Sync>(db: &C, actor: &crate::models::access::Actor) -> Result<Vec<Self>, DbErr> {
+    pub async fn open_leads<C: ConnectionTrait + Sync>(
+        db: &C,
+        actor: &crate::models::access::Actor,
+    ) -> Result<Vec<Self>, DbErr> {
         let mut records = Vec::new();
         for row in Entity::find().all(db).await? {
             let record = Self::from_row(db, row).await?;
@@ -2281,6 +2353,9 @@ pub mod sales_orders;
 pub mod actors;
 ",
   "src/models/sales.rs": "//! The module sales of the model.
+
+pub mod order;
+pub use order::*;
 
 /// The errors of this module's actions.
 #[derive(Debug, Clone, PartialEq)]
@@ -2367,6 +2442,61 @@ pub struct Line {
     pub amount: rust_decimal::Decimal,
 }
 
+/// The event sales.OrderPlaced.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OrderPlaced {
+    pub order: Box<Order>,
+}
+
+/// The event sales.PaymentReceived.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PaymentReceived {
+    pub order: Box<Order>,
+}
+
+/// Whether the actor may run sales.Checkout.
+pub fn can_checkout(actor: &crate::models::access::Actor, order: &Order) -> bool {
+    checkout_policy_by(actor, order)
+}
+
+/// Whether the actor may run sales.CancelOrder.
+pub fn can_cancel_order(
+    actor: &crate::models::access::Actor,
+    order: &Order,
+    reason: Option<String>,
+) -> bool {
+    cancel_order_policy_by(actor, order, reason.clone())
+}
+
+/// The policy sales.Checkout.policy[by]: actor.is(Customer)
+fn checkout_policy_by(actor: &crate::models::access::Actor, _order: &Order) -> bool {
+    crate::models::access::is_customer(actor)
+}
+
+/// The policy sales.CancelOrder.policy[by]: actor.is(crm.Clerk)
+fn cancel_order_policy_by(
+    actor: &crate::models::access::Actor,
+    _order: &Order,
+    _reason: Option<String>,
+) -> bool {
+    crate::models::access::is_clerk(actor)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "registry task: sales.Checkout.policy[by]"]
+    fn checkout_policy_by() {}
+    #[test]
+    #[ignore = "registry task: sales.CancelOrder.policy[by]"]
+    fn cancel_order_policy_by() {}
+}
+",
+  "src/models/sales/order.rs": "//! The entity sales.Order of the model and what belongs to it.
+
+#[allow(unused_imports)]
+use super::*;
+
 /// The entity sales.Order.
 ///
 /// The reference is ORD, the year and a running number, assigned when the order is created
@@ -2384,7 +2514,11 @@ pub struct Order {
 
 impl Order {
     /// A new Order with the defaults of the model; the arguments are the fields without one.
-    pub fn new(reference: String, customer: Box<crate::models::crm::Account>, created_at: chrono::DateTime<chrono::Utc>) -> Self {
+    pub fn new(
+        reference: String,
+        customer: Box<crate::models::crm::Account>,
+        created_at: chrono::DateTime<chrono::Utc>,
+    ) -> Self {
         Self {
             id: 0,
             reference,
@@ -2464,20 +2598,11 @@ fn order_policy_read_fields_total(actor: &crate::models::access::Actor, order: &
     crate::models::access::is_clerk(actor) || (crate::models::access::is_customer(actor) && (order.status != OrderStatus::Draft))
 }
 
-/// The event sales.OrderPlaced.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct OrderPlaced {
-    pub order: Box<Order>,
-}
-
-/// The event sales.PaymentReceived.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct PaymentReceived {
-    pub order: Box<Order>,
-}
-
 /// The action sales.PlaceOrder. It returns the events it emits.
-pub fn place_order(actor: &crate::models::access::Actor, order: &mut Order) -> Result<Vec<Event>, Error> {
+pub fn place_order(
+    actor: &crate::models::access::Actor,
+    order: &mut Order,
+) -> Result<Vec<Event>, Error> {
     let mut events = Vec::new();
     if !can_place_order(actor, order) {
         return Err(Error::Forbidden { action: "PlaceOrder" });
@@ -2509,7 +2634,11 @@ fn place_order_policy(actor: &crate::models::access::Actor, order: &Order) -> bo
 /// The action sales.Cancel. It returns the events it emits.
 ///
 /// Tells the customer by email why the order was cancelled
-pub fn cancel(actor: &crate::models::access::Actor, order: &mut Order, reason: Option<String>) -> Result<Vec<Event>, Error> {
+pub fn cancel(
+    actor: &crate::models::access::Actor,
+    order: &mut Order,
+    reason: Option<String>,
+) -> Result<Vec<Event>, Error> {
     let events = Vec::new();
     if !can_cancel(actor, order, reason.clone()) {
         return Err(Error::Forbidden { action: "Cancel" });
@@ -2524,12 +2653,20 @@ pub fn cancel(actor: &crate::models::access::Actor, order: &mut Order, reason: O
 }
 
 /// Whether the actor may run sales.Cancel, including the update check of sales.Order.
-pub fn can_cancel(actor: &crate::models::access::Actor, order: &Order, reason: Option<String>) -> bool {
+pub fn can_cancel(
+    actor: &crate::models::access::Actor,
+    order: &Order,
+    reason: Option<String>,
+) -> bool {
     can_update_order(actor, order) && cancel_policy(actor, order, reason.clone())
 }
 
 /// The policy sales.Cancel.policy[]: actor.is(crm.Clerk)
-fn cancel_policy(actor: &crate::models::access::Actor, _order: &Order, _reason: Option<String>) -> bool {
+fn cancel_policy(
+    actor: &crate::models::access::Actor,
+    _order: &Order,
+    _reason: Option<String>,
+) -> bool {
     crate::models::access::is_clerk(actor)
 }
 
@@ -2557,53 +2694,22 @@ pub fn in_open_orders(order: &Order) -> bool {
 }
 
 /// Whether the actor may read a record through sales.OrdersOf, including the read check of sales.Order.
-pub fn can_orders_of(actor: &crate::models::access::Actor, order: &Order, _of: &crate::models::crm::Account, _since: Option<chrono::DateTime<chrono::Utc>>) -> bool {
+pub fn can_orders_of(
+    actor: &crate::models::access::Actor,
+    order: &Order,
+    _of: &crate::models::crm::Account,
+    _since: Option<chrono::DateTime<chrono::Utc>>,
+) -> bool {
     can_read_order(actor, order)
 }
 
 /// Whether a record is among the results of the query sales.OrdersOf for the inputs.
-pub fn in_orders_of(order: &Order, of: &crate::models::crm::Account, since: Option<chrono::DateTime<chrono::Utc>>) -> bool {
+pub fn in_orders_of(
+    order: &Order,
+    of: &crate::models::crm::Account,
+    since: Option<chrono::DateTime<chrono::Utc>>,
+) -> bool {
     (order.customer.id == of.id) && (since.is_none() || (order.placed_at.unwrap() >= since.unwrap()))
-}
-
-/// The projection sales.OrderSummary of sales.Order.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct OrderSummary {
-    pub reference: String,
-    pub status: OrderStatus,
-    pub total: rust_decimal::Decimal,
-    pub customer_name: String,
-}
-
-impl From<&Order> for OrderSummary {
-    fn from(record: &Order) -> Self {
-        Self {
-            reference: record.reference.clone(),
-            status: record.status.clone(),
-            total: record.total(),
-            customer_name: record.customer.name.clone(),
-        }
-    }
-}
-
-/// Whether the actor may run sales.Checkout.
-pub fn can_checkout(actor: &crate::models::access::Actor, order: &Order) -> bool {
-    checkout_policy_by(actor, order)
-}
-
-/// Whether the actor may run sales.CancelOrder.
-pub fn can_cancel_order(actor: &crate::models::access::Actor, order: &Order, reason: Option<String>) -> bool {
-    cancel_order_policy_by(actor, order, reason.clone())
-}
-
-/// The policy sales.Checkout.policy[by]: actor.is(Customer)
-fn checkout_policy_by(actor: &crate::models::access::Actor, _order: &Order) -> bool {
-    crate::models::access::is_customer(actor)
-}
-
-/// The policy sales.CancelOrder.policy[by]: actor.is(crm.Clerk)
-fn cancel_order_policy_by(actor: &crate::models::access::Actor, _order: &Order, _reason: Option<String>) -> bool {
-    crate::models::access::is_clerk(actor)
 }
 
 #[cfg(test)]
@@ -2652,12 +2758,6 @@ mod tests {
     #[test]
     #[ignore = "registry task: sales.OrderFlow.transition[placed->paid]"]
     fn order_flow_transition_placed_paid() {}
-    #[test]
-    #[ignore = "registry task: sales.Checkout.policy[by]"]
-    fn checkout_policy_by() {}
-    #[test]
-    #[ignore = "registry task: sales.CancelOrder.policy[by]"]
-    fn cancel_order_policy_by() {}
     /// A clerk cancels a draft order
     #[test]
     fn scenario_clerk_cancels_draft() {
@@ -2764,7 +2864,11 @@ impl crate::models::sales::Order {
 /// The query sales.OpenOrders.
 impl crate::models::sales::Order {
     /// The records of sales.OpenOrders, the page \`page\` (from 0) of 50 records.
-    pub async fn open_orders<C: ConnectionTrait + Sync>(db: &C, actor: &crate::models::access::Actor, page: usize) -> Result<Vec<Self>, DbErr> {
+    pub async fn open_orders<C: ConnectionTrait + Sync>(
+        db: &C,
+        actor: &crate::models::access::Actor,
+        page: usize,
+    ) -> Result<Vec<Self>, DbErr> {
         let mut records = Vec::new();
         for row in Entity::find().all(db).await? {
             let record = Self::from_row(db, row).await?;
@@ -2781,7 +2885,12 @@ impl crate::models::sales::Order {
 /// The query sales.OrdersOf.
 impl crate::models::sales::Order {
     /// The records of sales.OrdersOf.
-    pub async fn orders_of<C: ConnectionTrait + Sync>(db: &C, actor: &crate::models::access::Actor, of: &crate::models::crm::Account, since: Option<chrono::DateTime<chrono::Utc>>) -> Result<Vec<Self>, DbErr> {
+    pub async fn orders_of<C: ConnectionTrait + Sync>(
+        db: &C,
+        actor: &crate::models::access::Actor,
+        of: &crate::models::crm::Account,
+        since: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<Vec<Self>, DbErr> {
         let mut records = Vec::new();
         for row in Entity::find().all(db).await? {
             let record = Self::from_row(db, row).await?;
@@ -2882,8 +2991,81 @@ pub fn back(next: Option<&str>, notice: &str) -> String {
     format!("{path}?notice={encoded}")
 }
 ",
+  "src/views/crm.rs": "//! The views of the module crm of the model: one function per page around its Tera template.
+use loco_rs::prelude::*;
+
+/// The page crm.Leads, \`assets/views/crm/leads.html\`.
+pub fn leads(
+    v: &impl ViewRenderer,
+    path: &str,
+    notice: Option<String>,
+    components: Vec<serde_json::Value>,
+) -> Result<Response> {
+    format::render().view(
+        v,
+        "crm/leads.html",
+        data!({ "title": "Leads", "path": path, "notice": notice, "components": components }),
+    )
+}
+
+/// The page crm.LeadDetail, \`assets/views/crm/lead_detail.html\`.
+pub fn lead_detail(
+    v: &impl ViewRenderer,
+    path: &str,
+    notice: Option<String>,
+    components: Vec<serde_json::Value>,
+) -> Result<Response> {
+    format::render().view(
+        v,
+        "crm/lead_detail.html",
+        data!({ "title": "Lead detail", "path": path, "notice": notice, "components": components }),
+    )
+}
+",
   "src/views/mod.rs": "pub mod auth;
 pub mod appling;
+pub mod crm;
+pub mod session;
+pub mod sales;
+",
+  "src/views/sales.rs": "//! The views of the module sales of the model: one function per page around its Tera template.
+use loco_rs::prelude::*;
+
+/// The page sales.Orders, \`assets/views/sales/orders.html\`.
+pub fn orders(
+    v: &impl ViewRenderer,
+    path: &str,
+    notice: Option<String>,
+    components: Vec<serde_json::Value>,
+) -> Result<Response> {
+    format::render().view(
+        v,
+        "sales/orders.html",
+        data!({ "title": "Orders", "path": path, "notice": notice, "components": components }),
+    )
+}
+
+/// The page sales.OrderDetail, \`assets/views/sales/order_detail.html\`.
+pub fn order_detail(
+    v: &impl ViewRenderer,
+    path: &str,
+    notice: Option<String>,
+    components: Vec<serde_json::Value>,
+) -> Result<Response> {
+    format::render().view(
+        v,
+        "sales/order_detail.html",
+        data!({ "title": "Order detail", "path": path, "notice": notice, "components": components }),
+    )
+}
+",
+  "src/views/session.rs": "//! The view of signing in.
+use loco_rs::prelude::*;
+
+/// The sign in form, \`assets/views/appling/sign_in.html\`.
+pub fn sign_in(v: &impl ViewRenderer, notice: Option<String>) -> Result<Response> {
+    format::render().view(v, "appling/sign_in.html", data!({ "title": "Sign in", "notice": notice }))
+}
 ",
 }
 `;

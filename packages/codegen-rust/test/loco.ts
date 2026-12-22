@@ -12,8 +12,14 @@ export function applied(plan: Plan): Map<string, string> {
     const written = new Map<string, string>();
     for (const { step } of plan.steps) {
         if (step.kind !== 'template') continue;
-        files.set(step.file, step.write(files.get(step.file)));
-        written.set(step.file, files.get(step.file)!);
+        const text = step.write(files.get(step.file));
+        if (text === undefined) {
+            files.delete(step.file);
+            written.delete(step.file);
+            continue;
+        }
+        files.set(step.file, text);
+        written.set(step.file, text);
     }
     return written;
 }

@@ -31,6 +31,12 @@ export interface RustScope {
     access?: RustAccess;
 }
 
+export const KEYWORDS = [
+    'as', 'async', 'await', 'box', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum', 'extern', 'false', 'fn', 'for', 'gen', 'if', 'impl',
+    'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self', 'static', 'struct', 'super', 'trait', 'true', 'try', 'type',
+    'unsafe', 'use', 'where', 'while', 'yield'
+];
+
 const UNITS: { [unit: string]: string } = { ms: 'milliseconds', s: 'seconds', m: 'minutes', h: 'hours', d: 'days' };
 
 /** Translates an expression to Rust, or returns undefined when Rust code cannot say it, such as `actor` outside a policy. */
@@ -276,8 +282,10 @@ export function enumVariant(literal: GraphNode, scope: RustScope): string {
     return `${qualify(enumNode, scope)}::${pascal(literal.qn.slice(literal.qn.lastIndexOf('.') + 1))}`;
 }
 
+/** The name of a declaration where the scope's module writes it; a projection is a response type, in `src/dtos`. */
 export function qualify(declaration: GraphNode, scope: RustScope): string {
     const name = declaration.qn.slice(declaration.qn.lastIndexOf('.') + 1);
+    if (declaration.kind === 'Projection') return `crate::dtos::${declaration.module.replaceAll('.', '::')}::${name}`;
     return declaration.module === scope.module ? name : `${modulePath(declaration.module)}::${name}`;
 }
 
@@ -289,6 +297,15 @@ export function modulePath(module: string): string {
 /** The file of a module of the model. */
 export function moduleFile(module: string): string {
     return `src/models/${module.replaceAll('.', '/')}.rs`;
+}
+
+/**
+ * A function signature as rustfmt writes it, so `cargo fmt` leaves the block as generated: on one line when it fits
+ * in 100 columns with the brace that follows, else one parameter per line.
+ */
+export function signature(head: string, params: string[], tail: string, indent = ''): string {
+    const line = `${head}(${params.join(', ')})${tail}`;
+    return `${indent}${line} {`.length <= 100 ? line : `${head}(\n${params.map(p => `${indent}    ${p},\n`).join('')}${indent})${tail}`;
 }
 
 export function pascal(name: string): string {

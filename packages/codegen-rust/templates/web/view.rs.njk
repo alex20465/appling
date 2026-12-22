@@ -1,0 +1,14 @@
+{# The view function of a page in src/views/<module>.rs, the only place that names the page's template. #}
+/// The page {{ qn }}, `assets/views/{{ view }}`.
+pub fn {{ name }}(
+    v: &impl ViewRenderer,
+    path: &str,
+    notice: Option<String>,
+    components: Vec<serde_json::Value>,
+) -> Result<Response> {
+    format::render().view(
+        v,
+        {{ view | dump }},
+        data!({ "title": {{ title | dump }}, "path": path, "notice": notice, "components": components }),
+    )
+}

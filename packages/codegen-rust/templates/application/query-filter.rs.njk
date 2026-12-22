@@ -2,6 +2,6 @@
 {% import "rust/macros.njk" as rust %}
 /// Whether a record is among the results of the query {{ qn }}{{ " for the inputs" if inputs else "" }}.
 {{ rust.doc(about) -}}
-pub fn in_{{ name }}({{ params | join(", ") }}) -> bool {
+{{ signature }} {
     {{ condition }}
 }

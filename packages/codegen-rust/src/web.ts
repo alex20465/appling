@@ -1,7 +1,8 @@
 import type { MapContext, Step } from '@appling/codegen';
 import type { ExprData, GraphNode, TypeData } from '@appling/model';
 import { about, actionCode, borrowed, guardOf, hasFinder, last, projectedEntity, readGuardedFields, storeFunctions, takesActor, task, typeOf } from './index.js';
-import { modulePath, pascal, qualify, snake, type RustScope } from './rust.js';
+import { modulePath, pascal, qualify, signature, snake, type RustScope } from './rust.js';
+import { placeOf, type Place } from './place.js';
 import { declare, entityDeclarations, migrationList, storedHelpers } from './store.js';
 import { durationAttribute, durationSteps } from './access.js';
 
@@ -9,34 +10,30 @@ import { durationAttribute, durationSteps } from './access.js';
 export const OUTSIDE = (context: MapContext): RustScope => ({ node: context.node, module: '' });
 
 /**
- * A REST interface becomes a Loco controller, `src/controllers/<module>_<interface>.rs`, mounted under `/api`: one
- * slim handler per endpoint that reads the inputs, asks the signed in user's actor when the call checks one, and calls
- * the query finder or the action. Registered in `controllers/mod.rs` and in the routes of `src/app.rs`.
+ * A REST interface becomes a Loco controller under `/api`: one slim handler per endpoint that reads the inputs, asks
+ * the signed in user's actor when the call checks one, and calls the query finder or the action.
  */
 export function interfaceSteps(iface: GraphNode, context: MapContext): Step[] {
     if (iface.data.protocol !== 'rest') return [task(`implement the ${iface.data.protocol} interface ${last(iface.qn)} as a Loco controller`)];
     const open: string[] = [];
-    const handlers: string[] = [];
-    const routes: { path: string, verb: string, handler: string }[] = [];
+    const handlers: Handler[] = [];
     let actor = false;
     for (const endpoint of context.children(iface.qn).filter(c => c.kind === 'Endpoint')) {
         const verb = String(endpoint.data.verb);
         const path = String(endpoint.data.path);
         const name = `${verb.toLowerCase()}_${path.replace(/[{}]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean).map(snake).join('_') || 'root'}`;
-        const handler = callHandler({ name, verb, path, target: endpoint.data.target as string, projection: endpoint.data.projection as string | undefined, picks: endpoint.data.picks as string[] | undefined, auth: !!iface.data.auth, form: false }, context);
+        const handler = callHandler({ name, verb, path: `/api${path}`, target: endpoint.data.target as string, projection: endpoint.data.projection as string | undefined, picks: endpoint.data.picks as string[] | undefined, auth: !!iface.data.auth, form: false }, context);
         if ('why' in handler) {
             open.push(`serve ${verb} ${path} (${handler.why})`);
             continue;
         }
-        handlers.push(handler.code);
-        routes.push({ path, verb: verb.toLowerCase(), handler: name });
+        handlers.push({ code: handler.code, route: { path: `/api${path}`, verb: verb.toLowerCase(), handler: name } });
         actor ||= handler.actor;
     }
     if (iface.data.rateLimit) open.push(`limit it to ${iface.data.rateLimit} requests per ${iface.data.rateUnit ?? 'minute'}, for example with a Loco middleware`);
-    const file = `${iface.module.replaceAll('.', '_')}_${snake(last(iface.qn))}`;
-    const code = context.render('web/controller.rs.njk', { qn: iface.qn, about: about(iface), handlers, routes });
+    const place = placeOf(iface, context, 'controllers');
     return [
-        ...controllerSteps(file, code),
+        ...controllerSteps(place, handlers, context, place.holds.includes(iface.qn) ? about(iface) : []),
         ...storedHelpers(context),
         ...durationSteps(context, context.children(iface.qn).flatMap(e => context.children(String(e.data.target)).filter(c => c.kind === 'Param').map(p => p.data.type as TypeData))),
         ...(actor ? actorSteps(context) : []),
@@ -44,17 +41,60 @@ export function interfaceSteps(iface: GraphNode, context: MapContext): Step[] {
     ];
 }
 
-/** Writes a controller, declares it in `controllers/mod.rs` and adds its routes to the app's, at the anchor `cargo loco generate` uses. */
-export function controllerSteps(file: string, code: string): Step[] {
-    const line = `.add_route(controllers::${file}::routes())`;
+/** A handler of a controller with its route, and the `use` line it needs besides Loco's prelude. */
+export interface Handler {
+    code: string;
+    route: { path: string, verb: string, handler: string };
+    uses?: string;
+}
+
+const PRELUDE = 'use loco_rs::prelude::*;';
+
+/**
+ * Adds handlers and their routes to a controller file. A file that does not exist yet starts with `routes()` alone
+ * and is declared in the file above it, which takes its routes: `src/app.rs` at the anchor `cargo loco generate`
+ * uses, or, for a file in a folder, the controller of that folder, which `merge`s them into its own.
+ */
+export function controllerSteps(place: Place, handlers: Handler[], context: MapContext, about: string[] = []): Step[] {
+    const parts = place.file.slice('src/controllers/'.length, -'.rs'.length).split('/');
+    const file = (count: number) => `src/controllers/${parts.slice(0, count).join('/')}.rs`;
+    const header = (count: number) => count === parts.length ? { holds: place.holds, about } : { holds: `The controllers of the module ${parts.slice(0, count).join('.')} of the model.`, about: [] };
     return [
-        { kind: 'template', file: `src/controllers/${file}.rs`, write: () => `${code}\n` },
-        declare('src/controllers/mod.rs', `pub mod ${file};`),
+        ...parts.flatMap((name, i): Step[] => [
+            { kind: 'template', file: file(i + 1), write: existing => existing ?? `${context.render('web/controller.rs.njk', header(i + 1))}\n` },
+            ...(i ? [merged(file(i), name)] : mounted(name))
+        ]),
+        { kind: 'template', file: place.file, write: existing => handlers.reduce(handled, existing!) }
+    ];
+}
+
+function handled(text: string, { code, route, uses }: Handler): string {
+    if (text.includes(`async fn ${route.handler}(`)) return text;
+    return (uses && !text.includes(uses) ? text.replace(PRELUDE, `${PRELUDE}\n\n${uses}`) : text)
+        .replace('pub fn routes() -> Routes {', `${code}\n\npub fn routes() -> Routes {`)
+        .replace(/\n\}\n$/, `\n        .add(${JSON.stringify(route.path)}, ${route.verb}(${route.handler}))\n}\n`);
+}
+
+/** Declares a controller in `controllers/mod.rs` and adds its routes to the app's. */
+export function mounted(name: string): Step[] {
+    const line = `.add_route(controllers::${name}::routes())`;
+    return [
+        declare('src/controllers/mod.rs', `pub mod ${name};`),
         {
             kind: 'template', file: 'src/app.rs',
             write: existing => existing!.includes(line) ? existing! : existing!.replace(/AppRoutes::with_default_routes\(\)(\s*\/\/[^\n]*)?/, anchor => `${anchor}\n            ${line}`)
         }
     ];
+}
+
+/** Declares a controller in the controller of its folder and merges its routes into that one's. */
+function merged(file: string, name: string): Step {
+    return {
+        kind: 'template', file,
+        write: existing => existing!.includes(`pub mod ${name};`) ? existing! : existing!
+            .replace(`\n\n${PRELUDE}`, `${existing!.includes('\npub mod ') ? '' : '\n'}\npub mod ${name};\n\n${PRELUDE}`)
+            .replace(/\n\}\n$/, `\n        .merge(${name}::routes())\n}\n`)
+    };
 }
 
 export interface Call {
@@ -153,7 +193,7 @@ export function callHandler(call: Call, context: MapContext): { code: string, ac
         body.push(form ? `format::redirect(&crate::views::appling::back(next.as_deref(), ${JSON.stringify(`${title(last(target.qn))}: done`)}))` : self ? `format::json(&${self})` : 'format::empty()');
     }
     const what = query ? `the records of ${target.qn}` : `runs ${target.qn}`;
-    const code = context.render('web/handler.rs.njk', { verb, path, what, name, input, params, body });
+    const code = context.render('web/handler.rs.njk', { verb, path, what, input, signature: signature(`async fn ${name}`, params, ' -> Result<Response>'), body });
     return { code, actor };
 }
 

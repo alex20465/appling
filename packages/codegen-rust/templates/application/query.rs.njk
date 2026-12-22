@@ -5,7 +5,7 @@
 {{ rust.doc(about) -}}
 impl {{ record }} {
     /// The records of {{ qn }}{{ ", the page `page` (from 0) of " + size + " records" if size else "" }}.
-    pub async fn {{ name }}<C: ConnectionTrait + Sync>({{ params | join(", ") }}) -> Result<Vec<Self>, DbErr> {
+    {{ signature }} {
         let mut records = Vec::new();
         for row in Entity::find().all(db).await? {
             let record = Self::from_row(db, row).await?;

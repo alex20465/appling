@@ -14,7 +14,7 @@ pub struct {{ name }} {
 impl {{ name }} {
 {% block new %}
     /// A new {{ name }} with the defaults of the model; the arguments are the fields without one.
-    pub fn new({{ params | join(", ") }}) -> Self {
+    {{ create }} {
         Self {
             id: 0,
 {% for value in initial %}

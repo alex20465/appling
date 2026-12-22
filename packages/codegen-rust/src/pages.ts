@@ -1,9 +1,10 @@
 import { pageLayout, shellCss, shellOf, type MapContext, type Step } from '@appling/codegen';
 import type { GraphNode, TypeData } from '@appling/model';
 import { about, guardOf, hasFinder, last, projectedEntity, takesActor, task, typeOf } from './index.js';
-import { modulePath, qualify, snake } from './rust.js';
-import { declare } from './store.js';
-import { actorSteps, callHandler, controllerSteps, formWidget, isRecord, label, labelMessages, OUTSIDE, shownFields, title, type Shown } from './web.js';
+import { modulePath, qualify, signature, snake } from './rust.js';
+import { placeOf } from './place.js';
+import { declare, moduleBlock } from './store.js';
+import { actorSteps, callHandler, controllerSteps, formWidget, isRecord, label, labelMessages, mounted, OUTSIDE, shownFields, title, type Shown } from './web.js';
 
 interface Component {
     $type: 'ListView' | 'DetailView' | 'FormView';
@@ -53,9 +54,10 @@ export function messagesSteps(messages: GraphNode, context: MapContext): Step[] 
 }
 
 /**
- * A page becomes a Loco controller, `src/controllers/<module>_<page>_page.rs`, that reads the records of its lists and
- * its detail and renders its view `assets/views/<module>/<page>.html`, which extends its layout and includes the shared
- * components. Row actions, detail actions and forms post to one runner per action. A component Rust cannot serve is a task.
+ * A page becomes a handler in a Loco controller that reads the records of its lists and its detail and renders its
+ * view `assets/views/<module>/<page>.html` through the page's function in `src/views/<module>.rs`. The view extends
+ * its layout and includes the shared components. Row actions, detail actions and forms post to one runner per action.
+ * A component Rust cannot serve is a task.
  */
 export function pageSteps(page: GraphNode, context: MapContext): Step[] {
     const route = String(page.data.route);
@@ -101,28 +103,30 @@ export function pageSteps(page: GraphNode, context: MapContext): Step[] {
         ] : []),
         body.length ? 'let mut components = Vec::new();' : 'let components: Vec<serde_json::Value> = Vec::new();',
         ...body,
-        `format::render().view(&v, ${JSON.stringify(view)}, data!({ "title": ${JSON.stringify(String(page.data.title ?? title(last(page.qn))))}, "path": uri.path(), "notice": input.notice, "components": components }))`
+        `crate::views::${page.module.replaceAll('.', '::')}::${name}(&v, uri.path(), input.notice, components)`
     ];
+    const shown = String(page.data.title ?? title(last(page.qn)));
     const paramTypes = params.map(p => pathTypes.get(p)!);
     const bound = params.map(p => used.has(p) ? p : `_${p}`);
     const code = context.render('web/page.rs.njk', {
-        qn: page.qn, route, about: about(page), name,
+        qn: page.qn, route, about: about(page),
         input: { name: `${last(page.qn)}Input`, fields: [...fields].map(([field, type]) => ({ name: field, type })) },
-        params: [
+        signature: signature(`async fn ${name}`, [
             ...(actor ? ['auth: Result<auth::JWT, Error>'] : []),
             'ViewEngine(v): ViewEngine<TeraView>',
             `State(${body.some(l => l.includes('ctx.')) || actor ? '' : '_'}ctx): State<AppContext>`,
             'axum::extract::OriginalUri(uri): axum::extract::OriginalUri',
             ...(params.length === 1 ? [`Path(${bound[0]}): Path<${paramTypes[0]}>`] : params.length ? [`Path((${bound.join(', ')})): Path<(${paramTypes.join(', ')})>`] : []),
             `Query(input): Query<${last(page.qn)}Input>`
-        ],
+        ], ' -> Result<Response>'),
         body: handler
     });
-    const viewHtml = context.render('web/view.html.njk', { layout: layout ? layoutView(layout.layout) : 'appling/base.html', title: String(page.data.title ?? title(last(page.qn))) });
+    const viewHtml = context.render('web/view.html.njk', { layout: layout ? layoutView(layout.layout) : 'appling/base.html', title: shown });
     return [
         ...sharedViews(context),
-        ...controllerSteps(`${page.module.replaceAll('.', '_')}_${name}_page`, code),
+        ...controllerSteps(placeOf(page, context, 'controllers'), [{ code, route: { path: route, verb: 'get', handler: name }, uses: code.includes('cell(') ? 'use crate::views::appling::cell;' : undefined }], context),
         { kind: 'template', file: `assets/views/${view}`, write: () => `${viewHtml.trimStart()}\n` },
+        ...moduleBlock('views', page.module, context.render('web/views.rs.njk', { module: page.module }), context.render('web/view.rs.njk', { qn: page.qn, name, view, title: shown })),
         ...[...runners].flatMap(action => runnerSteps(context.node(action)!, context)),
         ...(actor || [...runners].some(a => takesActor(context.node(a)!, context)) ? signInSteps(context) : []),
         ...(open.length ? [task(`finish the page ${last(page.qn)}: ${[...new Set(open)].join('; ')}`)] : [])
@@ -271,14 +275,14 @@ function formCode(component: Component, params: string[], context: MapContext): 
     };
 }
 
-/** One runner per action that pages offer, `src/controllers/<module>_<action>_form.rs`: runs it with the posted form and goes back to the page with the outcome. */
+/** One runner per action that pages offer: a handler that runs it with the posted form and goes back to the page with the outcome. */
 function runnerSteps(action: GraphNode, context: MapContext): Step[] {
     const name = snake(last(action.qn));
     const path = `${runnerUrl(action)}${action.data.entity ? '/{id}' : ''}`;
     const handler = callHandler({ name: `run_${name}`, verb: 'POST', path, target: action.qn, auth: false, form: true }, context);
     if ('why' in handler) return [task(`run ${last(action.qn)} from its form: ${handler.why}`)];
-    const code = context.render('web/controller.rs.njk', { qn: action.qn, about: [], handlers: [handler.code], routes: [{ path, verb: 'post', handler: `run_${name}` }], form: true });
-    return [...controllerSteps(`${action.module.replaceAll('.', '_')}_${name}_form`, code), ...(handler.actor ? actorSteps(context) : [])];
+    const handlers = [{ code: handler.code, route: { path, verb: 'post', handler: `run_${name}` } }];
+    return [...controllerSteps(placeOf(action, context, 'controllers'), handlers, context), ...(handler.actor ? actorSteps(context) : [])];
 }
 
 /** Signing in for the pages: the session controller and its view, and the JWT read from the cookie `auth_token` as well. */
@@ -292,7 +296,10 @@ function signInSteps(context: MapContext): Step[] {
     return [
         ...actorSteps(context),
         ...sharedViews(context),
-        ...controllerSteps('session', context.render('web/session.rs.njk', { home })),
+        { kind: 'template', file: 'src/controllers/session.rs', write: () => `${context.render('web/session.rs.njk', { home })}\n` },
+        ...mounted('session'),
+        { kind: 'template', file: 'src/views/session.rs', write: () => `${context.render('web/session-view.rs.njk', {})}\n` },
+        declare('src/views/mod.rs', 'pub mod session;'),
         { kind: 'template', file: 'assets/views/appling/sign_in.html', write: () => `${context.render('web/sign_in.html.njk', {})}\n` },
         config('config/development.yaml'), config('config/test.yaml'), config('config/production.yaml')
     ];
