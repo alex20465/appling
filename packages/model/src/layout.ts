@@ -37,7 +37,7 @@ export interface LayoutRegion {
     icons?: boolean;
     /** The columns of main. */
     columns?: number;
-    /** The navigations it holds. */
+    /** The navigations it holds, for a bar or a column also those of the areas in it. */
     menus: string[];
     /** The body parts of main. */
     parts: BodyPart[];
@@ -116,7 +116,8 @@ function arranged(areas: LayoutArea[], rows?: string[][]): Arranged {
     const regions = [...areas.filter(a => a !== main), ...(main ? [main] : [])].flatMap((area): LayoutRegion[] => {
         const kind = area.role && kinds[area.role];
         return kind ? [{
-            kind, drawer: area.shown === 'drawer' || undefined, icons: area.icons, columns: kind === 'main' ? area.columns ?? GRID : undefined, menus: area.menus,
+            kind, drawer: area.shown === 'drawer' || undefined, icons: area.icons, columns: kind === 'main' ? area.columns ?? GRID : undefined,
+            menus: kind === 'main' ? area.menus : all([area]).flatMap(a => a.menus),
             parts: kind === 'main' ? area.areas.filter(a => a.role === 'navigation').map(a => ({ kind: a.shown === 'tabs' ? 'tabs' as const : 'sider' as const, menus: a.menus })) : []
         }] : [];
     });

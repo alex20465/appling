@@ -60,3 +60,27 @@ test('the classic frame of a layout is its first banner, navigation and contenti
     // a component that stands in an area has no span of its own: it takes the columns of main
     expect(of('till.Counter').spans).toEqual({ 'till.Register': [4, 4, 4, 4] });
 });
+
+test('a bar holds the navigations of the areas in it, also in a layout in another', async () => {
+    const { documents, services } = await buildWorkspace({ 'app.appling': `module app {
+  page Home route "/" { }
+  navigation Main { "Home" -> Home }
+  navigation Services { "Home" -> Home }
+  layout Shell {
+    area top as banner {
+      area services as navigation drawer left { navigation Services }
+      area find as search
+    }
+    area menu as navigation
+    area page as main
+    when narrow { area menu as drawer left }
+  }
+  layout Frame for Home in Shell { area menu { navigation Main } }
+}
+` });
+    expect(errors(documents)).toEqual([]);
+    const frame = layoutsOf(buildGraph(documents.map(d => d.parseResult.value as Model), services)).find(l => l.qn === 'app.Frame')!;
+    for (const size of [undefined, 'narrow'] as const) {
+        expect(regionsOf(frame, size).map(r => [r.kind, r.menus])).toEqual([['header', ['app.Services']], ['sider', ['app.Main']], ['main', []]]);
+    }
+});
