@@ -6,8 +6,8 @@ import { buildWorkspace, examples } from '../../lang/test/workspace.js';
 import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
-    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, reachedBy, regionsOf, relations, frameOf, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
-    type Card, type Flow, type TreeNode
+    abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, reachedBy, regionsOf, relations, frameOf, barMenus, menuPath, modalsOf, pageParts, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
+    type Card, type Flow, type MenuItem, type ScreenDialog, type TreeNode
 } from '../src/views.js';
 
 const OFFERED = ['crm.Contact', 'crm.Lose', 'crm.Win', 'sales.Cancel'];
@@ -657,14 +657,14 @@ test('the screen flow of an actor holds the pages it may use, with only its acti
     const customer = screenFlow(index, 'shop.Customer');
     expect(customer.screens.map(s => s.label)).toEqual(['CartList', 'PayPage']);
     // a row of the cart list opens the page that details carts
-    expect(customer.screens[0].parts).toEqual([{ kind: 'list', query: 'shop.Carts', projection: 'shop.CartRow', submits: undefined, fields: ['owner'], actions: ['shop.Pay'], opens: 'shop.PayPage' }]);
+    expect(customer.screens[0].parts).toEqual([{ kind: 'list', query: 'shop.Carts', projection: 'shop.CartRow', submits: undefined, fields: ['owner'], actions: ['shop.Pay'], notes: [], opens: 'shop.PayPage' }]);
     expect(customer.screens[1].parts.map(p => [p.kind, p.fields])).toEqual([['detail', ['owner']], ['form', ['card']]]);
     expect(customer.screens.map(s => s.flows)).toEqual([
         [{ flow: 'shop.Buying', label: 'Checkout', step: 1, of: 2, next: 'shop.PayPage' }],
         [{ flow: 'shop.Buying', label: 'Checkout', step: 2, of: 2, next: undefined }]
     ]);
     // PayPage is reached through the flow and the rows, so it needs no menu of its own
-    expect(customer.menus).toEqual([{ qn: 'shop.Main', label: 'Main', items: [{ label: 'Carts', page: 'shop.CartList', children: [] }] }]);
+    expect(customer.menus).toEqual([{ qn: 'shop.Main', label: 'Main', items: [{ label: 'Carts', page: 'shop.CartList', children: [] }], notes: [] }]);
 
     const clerk = screenFlow(index, 'shop.Clerk');
     expect(clerk.screens.map(s => s.label)).toEqual(['CartList', 'PayPage', 'Books', 'Hidden']);
@@ -822,7 +822,7 @@ test('a layout arranges the pages no other layout names, places their components
     expect(framed(false).screens.every(s => s.layout === undefined && s.parts.every(p => p.span === undefined))).toBe(true);
 });
 
-test('a navigation keeps its region on a page without a layout and on a page of another layout', async () => {
+test('a page stands in the regions of its own layout, a page without one between those of all layouts', async () => {
     const index = await indexOf({
         'shop.appling': FRAMED,
         'staff.appling': `module staff {
@@ -841,9 +841,110 @@ test('a navigation keeps its region on a page without a layout and on a page of 
     const of = (qn?: string, size?: 'narrow') => frameOf(layouts, layouts.find(l => l.qn === qn), size).map(r => [r.kind, r.drawer ?? false, r.icons ?? false, r.menus]);
     // staff.Team has no layout: the first sider and footer of the layouts, with the navigations of all of them
     expect(of()).toEqual([['sider', false, true, ['shop.Main', 'staff.People']], ['footer', false, false, ['staff.People']]]);
-    expect(of('shop.Shell')).toEqual([['header', false, false, []], ['sider', false, false, ['shop.Main', 'staff.People']], ['main', false, false, []]]);
-    expect(of('shop.Shell', 'narrow')[1]).toEqual(['sider', true, false, ['shop.Main', 'staff.People']]);
-    expect(of('staff.Desk')).toEqual([['sider', false, true, ['staff.People', 'shop.Main']], ['footer', false, false, ['staff.People']], ['main', false, false, []]]);
+    expect(of('shop.Shell')).toEqual([['header', false, false, []], ['sider', false, false, ['shop.Main']], ['main', false, false, []]]);
+    expect(of('shop.Shell', 'narrow')[1]).toEqual(['sider', true, false, ['shop.Main']]);
+    expect(of('staff.Desk')).toEqual([['sider', false, true, ['staff.People']], ['footer', false, false, ['staff.People']], ['main', false, false, []]]);
     // a layout without a sider gets none
     expect(of('shop.Bare')).toEqual([['main', false, false, []]]);
+});
+
+const SHELLED = `module app {
+  role Seller
+  role Boss
+  actor human Clerk roles Seller
+  entity Cart { owner: String policy read { actor.is(Seller) } }
+  entity Log { text: String policy read { actor.is(Boss) } }
+  query Carts from Cart { }
+  query Logs from Log { }
+  projection CartRow from Cart { owner }
+  projection LogRow from Log { text }
+  page Home route "/" { list Carts as CartRow }
+  page Sales route "/sales" { list Carts as CartRow }
+  page Rules route "/rules" { list Carts as CartRow }
+  page Rule route "/rules/{id}" { list Carts as CartRow }
+  page Tax route "/rules/{id}/tax" { list Carts as CartRow }
+  page Audit route "/audit" { list Logs as LogRow }
+  page Team route "/team" { list Carts as CartRow }
+  navigation Services { "Home" -> Home "Sales" -> Sales "Checks" -> Audit { "Team" -> Team } }
+  navigation Main { "Sales" -> Sales { "Overview" -> Sales "Rules" -> Rules } }
+  navigation RuleTabs { "Rule" -> Rule "Tax" -> Tax }
+  navigation People { "Team" -> Team }
+  layout Shell for Home {
+    area top as banner { navigation Services }
+    area menu as navigation
+    area page as main
+  }
+  layout SalesFrame for Sales, Rules in Shell { area menu { navigation Main } }
+  layout RuleView for Rule, Tax in SalesFrame { area page { area sections as navigation tabs { navigation RuleTabs } } }
+  layout TeamFrame for Team in Shell { area menu { navigation People } }
+}
+`;
+
+const shape = (items: MenuItem[]): unknown[] => items.map(i => i.children.length ? [i.label, i.page, shape(i.children)] : [i.label, i.page]);
+
+test('the menus of other layouts stay out of a page, and a page only they name stands below its parent route', async () => {
+    const flow = screenFlow(await indexOf({ 'app.appling': SHELLED }), 'app.Clerk');
+    const menu = (qn: string) => flow.menus.find(m => m.qn === qn)!.items;
+    const bar = (layout: string) => barMenus(flow, frameOf(flow.layouts, flow.layouts.find(l => l.qn === layout))).map(m => m.qn);
+    expect(['app.Shell', 'app.SalesFrame', 'app.RuleView', 'app.TeamFrame'].map(bar)).toEqual(Array(4).fill(['app.Services']));
+    // only the tabs on its own page name Rule, so it stands below Rules; Tax is in reach through them
+    expect(shape(menu('app.Main'))).toEqual([['Sales', 'app.Sales', [['Overview', 'app.Sales'], ['Rules', 'app.Rules', [['Rule', 'app.Rule']]]]]]);
+    expect(flow.menus.every(m => m.qn)).toBe(true);
+    // an entry whose own page the actor does not reach opens the first one nested in it
+    expect(shape(menu('app.Services')).at(-1)).toEqual(['Checks', 'app.Team', [['Team', 'app.Team']]]);
+});
+
+test('the open page leads down the nested entries of a menu, or to the entry its route lies under', () => {
+    const page = (qn: string, route: string) => ({ qn, label: qn, route, parts: [], flows: [] });
+    const screens = [page('Carts', '/shop'), page('Rules', '/shop/rules'), page('Rule', '/shop/rules/{id}'), page('Team', '/staff')];
+    const entry = (label: string, page: string, children: MenuItem[] = []): MenuItem => ({ label, page, children });
+    const menu = [entry('Sales', 'Carts', [entry('Overview', 'Carts'), entry('Rules', 'Rules')])];
+    const labels = (qn?: string) => menuPath(menu, screens, qn).map(i => i.label);
+    // the nested entry, not the section that opens the same page
+    expect(labels('Carts')).toEqual(['Sales', 'Overview']);
+    // the closest route wins over the shorter one
+    expect(labels('Rule')).toEqual(['Sales', 'Rules']);
+    expect(labels('Team')).toEqual([]);
+    expect(labels()).toEqual([]);
+});
+
+test('what a layout places in a modal area opens in a dialog: every form its own, a modal in another from its dialogs', async () => {
+    const flow = screenFlow(await indexOf({ 'till.appling': `module till {
+  role Seller
+  actor human Clerk roles Seller
+  entity Ticket { number: String policy read, create, update { actor.is(Seller) } }
+  query Tickets from Ticket handles "Newest first" { }
+  navigation Main shows "Folds" { "Till" -> Register }
+  projection TicketRow from Ticket { number }
+  action Pay on Ticket describe "Takes cash" does "Prints a slip" { policy { actor.is(Seller) } }
+  action Refund on Ticket { policy { actor.is(Seller) } }
+  action Note on Ticket { policy { actor.is(Seller) } }
+  page Register route "/till" describe "The counter" shows "Beeps" { list Tickets as TicketRow actions Refund detail TicketRow form Pay form Refund form Note list Tickets as TicketRow }
+  page Settings route "/settings" { list Tickets as TicketRow }
+  layout Counter {
+    area page as main grid 4
+    area pay as modal { area lines area receipt as modal area help as drawer right }
+    show Settings in pay
+    place Register { list span 4 detail in lines form in pay form in pay form in help list in receipt }
+    when narrow { area pay }
+  }
+}
+` }), 'till.Clerk');
+    const [layout] = flow.layouts;
+    const register = flow.screens.find(s => s.qn === 'till.Register')!;
+    const outline = (d: Pick<ScreenDialog, 'parts' | 'dialogs'>): unknown => [d.parts.map(p => p.submits ?? p.kind), Object.fromEntries(d.dialogs.map(i => [i.opens, outline(i)]))];
+    // the detail of an area in the modal stands in the dialog of it, the receipt opens above, a drawer is no dialog
+    expect(outline(pageParts(register, layout))).toEqual([['list', 'till.Note'], {
+        'till.Pay': [['detail', 'till.Pay'], { receipt: [['list'], {}] }],
+        'till.Refund': [['detail', 'till.Refund'], { receipt: [['list'], {}] }]
+    }]);
+    expect(modalsOf(layout, layout.shows['till.Settings']).map(a => a.name)).toEqual(['pay']);
+    // on a size that shows the area beside the others its parts stand on the page, but the receipt is still a modal
+    expect(outline(pageParts(register, layout, 'narrow'))).toEqual([['list', 'detail', 'till.Pay', 'till.Refund', 'till.Note'], { receipt: [['list'], {}] }]);
+    // a block says what the elements it shows or submits say about themselves, a page what it is
+    const newest = { kind: 'Query', layer: 'application', label: 'Tickets', texts: ['Newest first'] };
+    expect(register.parts.map(p => p.notes)).toEqual([[newest], [], [{ kind: 'Action', layer: 'behavior', label: 'Pay', texts: ['Takes cash', 'Prints a slip'] }], [], [], [newest]]);
+    expect([register.notes, register.shows, flow.menus.find(m => m.qn)?.notes]).toEqual([[{ kind: 'Page', layer: 'experience', label: 'Register', texts: ['The counter'] }], 'Beeps', [{ kind: 'Navigation', layer: 'experience', label: 'Main', texts: ['Folds'] }]]);
+    // without a layout everything stands on the page
+    expect(pageParts(register).dialogs).toEqual([]);
 });

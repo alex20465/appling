@@ -3,7 +3,7 @@ import { annotationOf } from '@appling/lang/layers';
 import { tierScores, tierOf, TIERS, type Tier } from '@appling/model/tier';
 import { Simulator } from '@appling/model/simulator';
 import { rollupState, type ImplementationState } from '@appling/model/implementation';
-import { layoutsOf, regionsOf, type BodyPart, type LayoutRegion, type ModelLayout, type ScreenSize } from '@appling/model/layout';
+import { layoutsOf, regionsOf, type BodyPart, type LayoutArea, type LayoutRegion, type ModelLayout, type ScreenSize } from '@appling/model/layout';
 
 export { regionsOf, type BodyPart, type LayoutRegion, type ScreenSize };
 
@@ -786,11 +786,20 @@ export interface MenuItem {
     children: MenuItem[];
 }
 
+/** What an element says about itself: its `describe` and its annotation, such as `does` of an action. */
+export interface ScreenNote {
+    kind: string;
+    layer: GraphNode['layer'];
+    label: string;
+    texts: string[];
+}
+
 /** A navigation as a menu; pages that nothing else reaches stand in one without a qualified name. */
 export interface ScreenMenu {
     qn?: string;
     label: string;
     items: MenuItem[];
+    notes?: ScreenNote[];
 }
 
 /** A component of a page as a placeholder: what it shows and the actions it offers the actor. */
@@ -807,11 +816,24 @@ export interface ScreenPart {
     opens?: string;
     /** The columns of the main grid it spans, when a layout places it. */
     span?: number;
+    /** The area it stands in, when a layout places it in another than the page's. */
+    area?: string;
+    /** The notes of its query, projection or action. */
+    notes: ScreenNote[];
+}
+
+/** Parts that open in a dialog above their page, and the dialogs that open above it. */
+export interface ScreenDialog {
+    /** What opens it: the action its form submits, or without a form the name of its area. */
+    opens: string;
+    parts: ScreenPart[];
+    dialogs: ScreenDialog[];
 }
 
 export interface Screen extends DiagramElement {
     route: string;
     shows?: string;
+    notes: ScreenNote[];
     /** The layout that arranges the page. */
     layout?: string;
     parts: ScreenPart[];
@@ -828,11 +850,11 @@ export interface ScreenFlow {
 
 export interface LayoutPage extends DiagramElement {
     /** The components of the page in their order, each with the columns it spans: all of them when the layout does not place it. */
-    parts: { kind: ScreenPart['kind'], span?: number }[];
+    parts: { kind: ScreenPart['kind'], span?: number, area?: string }[];
 }
 
 /** A layout (`layoutsOf` of `@appling/model/layout`) with its label and its pages as their components. */
-export interface LayoutView extends DiagramElement, Pick<ModelLayout, 'regions' | 'sizes'> {
+export interface LayoutView extends DiagramElement, Pick<ModelLayout, 'areas' | 'regions' | 'sizes' | 'shows'> {
     pages: LayoutPage[];
 }
 
@@ -840,23 +862,80 @@ const partKind = (type: string) => type.replace('View', '').toLowerCase() as Scr
 
 export function layoutViews(index: GraphIndex): LayoutView[] {
     return layoutsOf(index.graph).map(layout => ({
-        qn: layout.qn, label: shortName(layout.qn, index), regions: layout.regions, sizes: layout.sizes,
+        qn: layout.qn, label: shortName(layout.qn, index), areas: layout.areas, regions: layout.regions, sizes: layout.sizes, shows: layout.shows,
         pages: layout.pages.flatMap(qn => index.nodes.get(qn) ?? []).map(page => ({
             qn: page.qn, label: shortName(page.qn, index),
-            parts: ((page.data.components ?? []) as ComponentData[]).map((c, i) => ({ kind: partKind(c.$type), span: layout.spans[page.qn]?.[i] }))
+            parts: ((page.data.components ?? []) as ComponentData[]).map((c, i) => ({ kind: partKind(c.$type), span: layout.spans[page.qn]?.[i], area: layout.parts[page.qn]?.[i]?.area }))
         }))
     }));
 }
 
 /**
- * The regions a page stands in on one screen size: those of its layout, or without a layout the siders and footers of
- * the others. A sider or a footer holds the navigations of every layout's, so a navigation keeps its place from page to page.
+ * The regions a page stands in on one screen size: those of its layout, or without a layout the first sider and footer of
+ * the layouts, each with the navigations of every layout's.
  */
 export function frameOf(layouts: LayoutView[], layout?: LayoutView, size?: ScreenSize): LayoutRegion[] {
-    const framing = (r: LayoutRegion) => r.kind === 'sider' || r.kind === 'footer';
-    const others = layouts.filter(l => l !== layout).flatMap(l => l.regions).filter(framing);
-    const own = layout ? regionsOf(layout, size) : others.filter((r, i) => others.findIndex(o => o.kind === r.kind) === i);
-    return own.map(r => framing(r) ? { ...r, menus: [...new Set([...r.menus, ...others.filter(o => o.kind === r.kind).flatMap(o => o.menus)])] } : r);
+    if (layout) return regionsOf(layout, size);
+    const framing = layouts.flatMap(l => l.regions).filter(r => r.kind === 'sider' || r.kind === 'footer');
+    return framing.filter((r, i) => framing.findIndex(o => o.kind === r.kind) === i)
+        .map(r => ({ ...r, menus: [...new Set(framing.filter(o => o.kind === r.kind).flatMap(o => o.menus))] }));
+}
+
+/** The modal areas a named area stands in on one screen size, the outermost first; none when the innermost that floats is a drawer. */
+export function modalsOf(layout?: LayoutView, name?: string, size?: ScreenSize): LayoutArea[] {
+    const path = (areas: LayoutArea[]): LayoutArea[] => areas.flatMap(area => {
+        const inner = path(area.areas);
+        return area.name === name || inner.length ? [area, ...inner] : [];
+    });
+    const floating = path(layout?.sizes.find(s => s.size === size)?.areas ?? layout?.areas ?? []).filter(a => a.shown === 'drawer' || a.shown === 'modal');
+    return floating.at(-1)?.shown === 'modal' ? floating.filter(a => a.shown === 'modal') : [];
+}
+
+/**
+ * The parts of a page on one screen size: those that stand on it, and the dialogs of those placed in a modal area.
+ * Every form there is a dialog of its own, with the lists and details of its area. A modal in another opens from its dialogs.
+ */
+export function pageParts(screen: Screen, layout?: LayoutView, size?: ScreenSize): Pick<ScreenDialog, 'parts' | 'dialogs'> {
+    const placed = screen.parts.map(part => ({ part, modals: modalsOf(layout, part.area, size).map(a => a.name) }));
+    const used = new Set(placed.flatMap(p => p.modals.slice(-1)));
+    /** The dialogs that open from an area: those of the next modal area with parts on the way to each part. */
+    const dialogs = (from: string[]): ScreenDialog[] => {
+        const inside = placed.filter(p => from.every(name => p.modals.includes(name)))
+            .flatMap(p => p.modals.find(name => used.has(name) && !from.includes(name)) ?? []);
+        return [...new Set(inside)].flatMap(area => {
+            const parts = placed.filter(p => p.modals.at(-1) === area).map(p => p.part);
+            const forms = parts.filter(p => p.kind === 'form');
+            const above = dialogs([...from, area]);
+            return forms.length
+                ? forms.map(form => ({ opens: form.submits!, parts: parts.filter(p => p === form || p.kind !== 'form'), dialogs: above }))
+                : [{ opens: area, parts, dialogs: above }];
+        });
+    };
+    return { parts: placed.filter(p => !p.modals.length).map(p => p.part), dialogs: dialogs([]) };
+}
+
+/** The navigations the regions hold, each with those of its body parts. */
+const heldBy = (regions: LayoutRegion[]) => new Set(regions.flatMap(r => [...r.menus, ...r.parts.flatMap(p => p.menus)]));
+
+/** The menus in the app bar of a page: those of its header and those no layout holds in another region. */
+export function barMenus({ menus, layouts }: Pick<ScreenFlow, 'menus' | 'layouts'>, regions: LayoutRegion[]): ScreenMenu[] {
+    const header = heldBy(regions.filter(r => r.kind === 'header'));
+    const placed = heldBy([...regions, ...layouts.flatMap(l => l.regions)].filter(r => r.kind !== 'header'));
+    return menus.filter(menu => !menu.qn || header.has(menu.qn) || !placed.has(menu.qn));
+}
+
+/**
+ * The entries of a menu from the top one down to the deepest that leads to a page, or without one to the entry whose
+ * route the page's lies under the closest, such as /leads for /leads/{id}. Empty when the menu does not lead there.
+ */
+export function menuPath(items: MenuItem[], screens: Screen[], page?: string): MenuItem[] {
+    const paths = (list: MenuItem[]): MenuItem[][] => list.flatMap(item => [...paths(item.children).map(path => [item, ...path]), [item]]);
+    const routeOf = (qn?: string) => screens.find(s => s.qn === qn)?.route;
+    const all = paths(items);
+    const exact = all.find(path => path.at(-1)!.page === page);
+    if (exact) return exact;
+    const length = (path: MenuItem[]) => routeOf(path.at(-1)!.page)?.length ?? 0;
+    return all.filter(path => routeOf(page)?.startsWith(`${routeOf(path.at(-1)!.page)}/`)).sort((a, b) => length(b) - length(a))[0] ?? [];
 }
 
 interface ComponentData {
@@ -877,10 +956,14 @@ export function screenFlow(index: GraphIndex, actor: string, level?: Tier, frame
     const access = new Map(index.simulator.access(actor).filter(a => !a.operation).map(a => [a.target, a.verdict]));
     const may = (qn: string) => (access.get(qn) ?? 'no') !== 'no';
     const layouts = framed ? layoutViews(index) : [];
+    const notes = (clauses: string[], ...qns: (string | undefined)[]): ScreenNote[] => qns.flatMap(qn => index.nodes.get(qn ?? '') ?? []).flatMap(node => {
+        const texts = clauses.map(clause => node.data[clause]).filter(text => typeof text === 'string');
+        return texts.length ? [{ kind: node.kind, layer: node.layer, label: shortName(node.qn, index), texts }] : [];
+    });
     const layoutOf = (page: string) => layouts.find(l => l.pages.some(p => p.qn === page));
     const parts = (page: GraphNode) => ((page.data.components ?? []) as ComponentData[]).map((c, i): ScreenPart => ({
-        kind: partKind(c.$type), span: layoutOf(page.qn)?.pages.find(p => p.qn === page.qn)!.parts[i].span,
-        query: c.query, projection: c.projection, submits: c.submits,
+        ...layoutOf(page.qn)?.pages.find(p => p.qn === page.qn)!.parts[i], kind: partKind(c.$type),
+        query: c.query, projection: c.projection, submits: c.submits, notes: notes(['describe', 'handles', 'does'], c.query, c.projection, c.submits),
         fields: (c.submits ? index.children(c.submits).filter(m => m.kind === 'Param') : c.picks?.length ? c.picks.map(p => index.nodes.get(p)!) : index.children(c.projection ?? '').filter(m => m.kind === 'ProjectionField'))
             .map(m => localName(m.qn, index)),
         actions: (c.actions ?? []).filter(may).sort((a, b) => index.scoreOf(b) - index.scoreOf(a))
@@ -892,7 +975,7 @@ export function screenFlow(index: GraphIndex, actor: string, level?: Tier, frame
     const source = (projection?: string) => projection && index.nodes.get(projection)?.data.source;
     const details = pages.filter(p => p.parts.some(part => part.kind === 'detail'));
     const screens = pages.map(({ page, parts }): Screen => ({
-        qn: page.qn, label: shortName(page.qn, index), route: String(page.data.route), shows: page.data.shows as string | undefined, layout: layoutOf(page.qn)?.qn,
+        qn: page.qn, label: shortName(page.qn, index), route: String(page.data.route), shows: page.data.shows as string | undefined, notes: notes(['describe'], page.qn), layout: layoutOf(page.qn)?.qn,
         parts: parts.map(part => part.kind !== 'list' ? part : {
             ...part, opens: details.find(d => d.page !== page && d.parts.some(p => p.kind === 'detail' && source(p.projection) === source(part.projection)))?.page.qn
         }),
@@ -904,23 +987,37 @@ export function screenFlow(index: GraphIndex, actor: string, level?: Tier, frame
     }));
     const items = (list: { label: string, icon?: string, page: string, children?: unknown[] }[]): MenuItem[] => list
         .map(item => ({ label: item.label, icon: item.icon, page: item.page, children: items((item.children ?? []) as typeof list) }))
-        .filter(item => shown.has(item.page) || item.children.length);
+        .filter(item => shown.has(item.page) || item.children.length)
+        // an entry whose own page the actor does not reach opens the first one nested in it
+        .map(item => shown.has(item.page) ? item : { ...item, page: item.children[0].page });
     const menus: ScreenMenu[] = index.graph.nodes.filter(n => n.kind === 'Navigation')
-        .map(nav => ({ qn: nav.qn, label: shortName(nav.qn, index), items: items(nav.data.items as { label: string, page: string }[]) }))
+        .map(nav => ({ qn: nav.qn, label: shortName(nav.qn, index), items: items(nav.data.items as { label: string, page: string }[]), notes: notes(['describe', 'shows'], nav.qn) }))
         .filter(menu => menu.items.length);
-    const reached = new Set([
-        ...menus.flatMap(menu => menuPages(menu.items)),
-        ...screens.flatMap(s => [...s.flows.flatMap(f => f.next ?? []), ...s.parts.flatMap(p => p.opens ?? [])])
-    ]);
+    // what the first page leads to, page by page: the menus around each, the rows of its lists and its flows
+    const reached = new Set<string>();
+    const around = new Set<ScreenMenu>();
+    const visit = (qn?: string) => {
+        const screen = screens.find(s => s.qn === qn);
+        if (!screen || reached.has(screen.qn)) return;
+        reached.add(screen.qn);
+        const regions = frameOf(layouts, layoutOf(screen.qn));
+        const held = heldBy(regions);
+        const fresh = [...barMenus({ menus, layouts }, regions), ...menus.filter(m => held.has(m.qn!))].filter(m => !around.has(m));
+        fresh.forEach(menu => around.add(menu));
+        [...fresh.flatMap(m => menuPages(m.items)), ...screen.flows.flatMap(f => f.next ?? []), ...screen.parts.flatMap(p => p.opens ?? [])].forEach(visit);
+    };
+    visit(menus[0]?.items[0]?.page ?? screens[0]?.qn);
     // a page nothing leads to stands below the page its route lies under, such as /admin/users below /admin
     const segments = (route: string) => route.split('/').filter(Boolean);
     const below = (route: string, parent: string) => segments(parent).length < segments(route).length && segments(parent).every((s, i) => s === segments(route)[i]);
     const itemOf = (items: MenuItem[], page: string): MenuItem | undefined => items.flatMap(item => item.page === page ? [item] : [itemOf(item.children, page) ?? []].flat())[0];
     const more: MenuItem[] = [];
-    for (const screen of screens.filter(s => !reached.has(s.qn)).sort((a, b) => segments(a.route).length - segments(b.route).length)) {
+    for (const screen of [...screens].sort((a, b) => segments(a.route).length - segments(b.route).length)) {
+        if (reached.has(screen.qn)) continue;
         const parents = screens.filter(s => below(screen.route, s.route)).sort((a, b) => segments(b.route).length - segments(a.route).length);
-        const parent = parents.map(p => itemOf([...menus.flatMap(m => m.items), ...more], p.qn)).find(item => item);
+        const parent = parents.map(p => itemOf([...[...around].flatMap(m => m.items), ...more], p.qn)).find(item => item);
         (parent?.children ?? more).push({ label: screen.label, page: screen.qn, children: [] });
+        visit(screen.qn);
     }
     if (more.length) menus.push({ label: 'More', items: more });
     return { menus, screens, layouts };

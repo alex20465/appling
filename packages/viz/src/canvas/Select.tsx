@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { Glyph } from './Glyph.js';
 
@@ -16,8 +15,6 @@ interface SelectProps {
     label: string;
     /** Shows the label in front of the value. */
     showLabel?: boolean;
-    /** Drawn before the value, such as an avatar. */
-    lead?: ReactNode;
     /** Which edge of the trigger the list aligns to. */
     align?: 'start' | 'end';
     className?: string;
@@ -25,13 +22,12 @@ interface SelectProps {
 }
 
 /** A dropdown in the look of the canvas: a trigger with the picked value and a list of the options under it. */
-export function Select({ value, options, label, showLabel, lead, align = 'start', className, onChange }: SelectProps) {
+export function Select({ value, options, label, showLabel, align = 'start', className, onChange }: SelectProps) {
     const picked = options.find(o => o.value === value);
     return (
         <div className={`select${className ? ` ${className}` : ''}`}>
             <BaseSelect.Root value={value} onValueChange={next => { if (next !== null && next !== value) onChange(next); }}>
                 <BaseSelect.Trigger className="select-trigger" aria-label={`${label}: ${picked?.label ?? value}`}>
-                    {lead}
                     {showLabel && <span className="select-label">{label}</span>}
                     <span className="select-value">{picked?.label ?? value}</span>
                     <Glyph name="chevron-down" size={14} />
