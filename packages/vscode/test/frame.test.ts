@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { clientUrl, panelAction, panelHtml, THEME_TOKENS } from '../src/frame.js';
+import { clientUrl, DARK_TOKENS, panelAction, panelHtml, THEME_TOKENS } from '../src/frame.js';
 
 test('requests of the inspector client stay inside the project', () => {
     expect(panelAction('/w/shop', { type: 'openSource', uri: 'file:///w/shop/m/sales.appling', start: 3, end: 9 })).toEqual({ type: 'source', path: '/w/shop/m/sales.appling', start: 3, end: 9 });
@@ -33,4 +33,21 @@ test("the tab sends VS Code's theme to the inspector: its colours and fonts for 
     expect(html).toContain(JSON.stringify(THEME_TOKENS));
     expect(html).toContain('vscode-light');
     expect(Object.keys(THEME_TOKENS).every(token => token.startsWith('--appling-'))).toBe(true);
+});
+
+test('a dark theme also gives the inspector its accents and canvas tones, a light one keeps those of the inspector', () => {
+    const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(panelHtml('http://127.0.0.1:4410/?host=frame', 'nonce'))![1];
+    const sent = (kind: string) => {
+        const messages: { kind: string, tokens: Record<string, string> }[] = [];
+        let load = () => {};
+        const frame = { contentWindow: { postMessage: (message: typeof messages[number]) => messages.push(message) }, addEventListener: (_: string, listener: () => void) => load = listener };
+        const document = { getElementById: () => frame, documentElement: {}, body: { classList: { contains: (name: string) => name === kind } } };
+        const style = { getPropertyValue: (name: string) => name === '--vscode-charts-blue' ? '' : ` ${name} ` };
+        new Function('acquireVsCodeApi', 'document', 'addEventListener', 'getComputedStyle', 'MutationObserver', script)(() => ({}), document, () => {}, () => style, class { observe() {} });
+        load();
+        return messages[0];
+    };
+    expect(sent('vscode-light')).toEqual({ type: 'theme', kind: 'light', tokens: THEME_TOKENS });
+    const { '--appling-info': _, ...dark } = DARK_TOKENS;
+    expect(sent('vscode-dark')).toEqual({ type: 'theme', kind: 'dark', tokens: { ...THEME_TOKENS, ...dark } });
 });

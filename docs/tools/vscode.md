@@ -70,7 +70,7 @@ The inspector does not generate. Run [`appling generate`](cli.md#generate) in a 
 
 ### Theme
 
-The tab follows VS Code's theme: the inspector takes its light or dark palette from the theme's kind and VS Code's colours and fonts for its surfaces, lines, text and code, and changes with the theme. The accent and layer colours stay Appling's, in their light or dark variant. See [Theme](inspect.md#theme).
+The tab follows VS Code's theme: the inspector takes its light or dark palette from the theme's kind and VS Code's colours and fonts for its surfaces, lines, text and code, and changes with the theme. In a dark theme the accent and layer colours are the theme's chart colours (`charts.green`, `charts.yellow`, `charts.orange` and `charts.blue`) and the canvas is tinted from its background; in a light theme they stay Appling's. See [Theme](inspect.md#theme).
 
 ## From the editor into the inspector
 

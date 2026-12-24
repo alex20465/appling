@@ -46,8 +46,8 @@ export function clientUrl(server: string): string {
 }
 
 /**
- * VS Code's theme colours and fonts (the webview's `--vscode-*` variables) for the inspector's theme tokens; the inspector keeps its
- * own accent and layer colours, in their light or dark variant.
+ * VS Code's theme colours and fonts (the webview's `--vscode-*` variables) for the inspector's theme tokens; in a light
+ * theme the inspector keeps its own accent and layer colours, in a dark one they come from `DARK_TOKENS`.
  */
 export const THEME_TOKENS: Record<string, string> = {
     '--appling-surface': '--vscode-editor-background',
@@ -68,10 +68,25 @@ export const THEME_TOKENS: Record<string, string> = {
     '--appling-font-mono': '--vscode-editor-font-family'
 };
 
+/** The accents and canvas tones in a dark theme: VS Code's chart colours, and mixes of them with the theme's background. */
+export const DARK_TOKENS: Record<string, string> = {
+    '--appling-leaf': '--vscode-charts-green',
+    '--appling-rust': '--vscode-charts-yellow',
+    '--appling-amber': '--vscode-charts-orange',
+    '--appling-info': '--vscode-charts-blue',
+    '--appling-sprout': 'color-mix(in srgb, var(--appling-leaf), var(--appling-rust))',
+    '--appling-copper': 'color-mix(in srgb, var(--appling-amber) 75%, var(--appling-danger))',
+    '--appling-leaf-soft': 'color-mix(in srgb, var(--appling-leaf) 14%, transparent)',
+    '--appling-canvas-glow': 'color-mix(in srgb, var(--appling-leaf) 5%, var(--appling-surface))',
+    '--appling-root': 'color-mix(in srgb, var(--appling-leaf) 35%, var(--appling-surface))',
+    '--appling-branch': 'color-mix(in srgb, var(--appling-leaf) 45%, var(--appling-surface))',
+    '--appling-seed': 'color-mix(in srgb, var(--appling-leaf) 20%, var(--appling-surface))'
+};
+
 /**
  * The webview page: the inspector client in a full size iframe, and a relay that passes the client's messages (only from
  * that frame and its origin) to the extension and the extension's to the frame, holding them until it loaded. It also
- * sends the frame VS Code's theme (`THEME_TOKENS`), at first and on every theme change.
+ * sends the frame VS Code's theme (`THEME_TOKENS`, `DARK_TOKENS`), at first and on every theme change.
  */
 export function panelHtml(src: string, nonce: string): string {
     const origin = new URL(src).origin;
@@ -89,6 +104,7 @@ const vscode = acquireVsCodeApi();
 const frame = document.getElementById('inspect');
 const origin = ${JSON.stringify(origin)};
 const tokens = ${JSON.stringify(THEME_TOKENS)};
+const dark = ${JSON.stringify(DARK_TOKENS)};
 let loaded = false;
 const held = [];
 const send = message => loaded ? frame.contentWindow.postMessage(message, origin) : held.push(message);
@@ -103,8 +119,8 @@ addEventListener('message', event => {
 });
 const theme = () => {
     const style = getComputedStyle(document.documentElement);
-    const values = Object.entries(tokens).map(([token, variable]) => [token, style.getPropertyValue(variable).trim()]).filter(([, value]) => value);
     const light = document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
+    const values = Object.entries(light ? tokens : { ...tokens, ...dark }).map(([token, value]) => [token, value.startsWith('--') ? style.getPropertyValue(value).trim() : value]).filter(([, value]) => value);
     send({ type: 'theme', kind: light ? 'light' : 'dark', tokens: Object.fromEntries(values) });
 };
 theme();
