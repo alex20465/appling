@@ -17,7 +17,7 @@ beforeAll(async () => {
     cpSync(join(import.meta.dirname, '../../../examples'), root, { recursive: true });
     ide = await startInspectProcess(root, { main: join(import.meta.dirname, '../../inspect/out/server/main.js') });
     const snapshot = await (await fetch(`${ide.url}/api/snapshot`)).json();
-    base = { snapshot, sessions: [], view: { lens: 'domain', tier: 'core', hidden: ['Enum'] }, modelView: 'levels', review: { on: false, rev: 'HEAD', marked: true, revisions: [] } };
+    base = { snapshot, sessions: [], view: { lens: 'domain', hidden: ['Enum'] }, modelView: 'levels', review: { on: false, rev: 'HEAD', marked: true, revisions: [] } };
     index = new GraphIndex(snapshot.graph);
 }, 60000);
 afterAll(() => ide?.close());
@@ -64,12 +64,10 @@ test('a project lists its views, then its modules split by level down to the mem
     expect(projectTree('/p', undefined, false).map(n => n.label)).toEqual(['Levels', 'Use cases', 'Screens']);
 });
 
-test('the filters list every property with its values, ticked as the view settings say', () => {
+test('the filter lists the kinds of every level, ticked as the view settings say', () => {
     const tree = filterTree(base, index);
-    expect(tree.map(n => n.label)).toEqual(['Tier', 'L1 Domain', 'L2 Behavior', 'L3 Application', 'L4 Interfaces', 'L5 Access']);
-    expect(tree[0].children!.filter(n => n.checked).map(n => n.label)).toEqual(['Core']);
-    expect(tree[0].children![1].run).toEqual({ type: 'action', action: { type: 'filter', tier: 'supporting' } });
-    const kinds = tree[1].children!;
+    expect(tree.map(n => n.label)).toEqual(['L1 Domain', 'L2 Behavior', 'L3 Application', 'L4 Interfaces', 'L5 Access']);
+    const kinds = tree[0].children!;
     expect(kinds.map(n => [n.label, n.checked])).toEqual([['entity', true], ['value', true], ['enum', false]]);
     expect(kinds[0].run).toEqual({ type: 'action', action: { type: 'filter', hidden: ['Enum', 'Entity'] } });
     expect(kinds[2].run).toEqual({ type: 'action', action: { type: 'filter', hidden: [] } });

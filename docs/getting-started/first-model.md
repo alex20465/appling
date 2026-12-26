@@ -145,7 +145,7 @@ Open the project folder in the [inspector](../tools/inspect.md), in your browser
 npx appling inspect
 ```
 
-The model canvas opens on the domain level, L1, with the `shop` module open and its entities and enum inside. Click the tab on the top edge of `Order` to unfold what rests on it, its actions among them, and click `PlaceOrder`: the inspector shows what it does, who may trigger it and where it is used. Clicking the **L2** label at the left edge starts the pyramid from the actions instead. In VS Code the [Appling extension](../tools/vscode.md) opens the same canvas in a tab, and **Appling: Show in the inspector** selects the element at the cursor of a `.appling` editor. To try it without installing anything, open the [demo](https://appling.tools/inspect/).
+The model canvas opens on the domain level, L1, with the `shop` module open and its entities and enum inside. Point at `Order` and click the **L2** button on its corner to unfold its actions and events, and click `PlaceOrder`: the inspector shows what it does, who may trigger it and where it is used. Clicking the **L2** label at the left edge starts the pyramid from the actions instead. In VS Code the [Appling extension](../tools/vscode.md) opens the same canvas in a tab, and **Appling: Show in the inspector** selects the element at the cursor of a `.appling` editor. To try it without installing anything, open the [demo](https://appling.tools/inspect/).
 
 ## Next steps
 

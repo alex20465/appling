@@ -1,20 +1,18 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, createElement } from 'react';
-import { FRAME, ROW, bandsOf, layoutTree, type Placed } from '../layout.js';
-import { tierOf } from '@appling/model/tier';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ROW, bandsOf, columnsOf, layoutTree, port, type Placed } from '../layout.js';
+import { tierOf, type Tier } from '@appling/model/tier';
 import type { Bubble } from '../protocol.js';
 import type { ImplementationState } from '@appling/model/implementation';
 import { anchorOf, changeMarks, modelPulse, growTree, IMPLEMENTATION_LABELS, implementationMarks, sessionMarks, kindLabel, LENSES, plural, levelId, peers, revealPath, revealSettings, sideId, trailOf, updatedDeclarations, type GraphIndex, type Lens, type MarkedChanges, type SessionMark, type Side, type TreeNode, type ViewSettings } from '../views.js';
 import { BubbleView, LooseBubbles, memberOf, type BubbleStep } from './Bubble.js';
-import { iconFor, iconOf, type Icon } from '../icons.js';
 import { Checkbox } from '@base-ui/react/checkbox';
 import { Drawer } from '@base-ui/react/drawer';
 import { Popover } from '@base-ui/react/popover';
 import { Switch } from '@base-ui/react/switch';
 import { Toggle } from '@base-ui/react/toggle';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { Glyph } from './Glyph.js';
 import { Tip } from './Tip.js';
-import { joins, pathOf, sproutDelays, traces } from './plant.js';
+import { joins, origin, pathOf, relations, sproutDelays, traces } from './plant.js';
 import { play, setSound, soundOn } from './sound.js';
 import { storedFlag, storeFlag } from './stored.js';
 
@@ -42,6 +40,8 @@ interface CanvasProps {
     onSelect(qn: string): void;
     onSettings(settings: ViewSettings): void;
     onOpenFile?(file: string, line: number): void;
+    /** Offers the reset button: the host clears its selection and settings and mounts the canvas anew, which drops the rest. */
+    onReset?(): void;
 }
 
 export interface Camera {
@@ -60,16 +60,14 @@ export function scaled(c: Camera, factor: number, px: number, py: number): Camer
 }
 
 /** Half the height of the chip of each node type: every node of a type has one size, the tier shows in its outline. */
-const HALF: Record<TreeNode['type'], number> = { seed: 34, module: 26, element: 48 };
-/** Half the height of the head of an element's chip, with its icon and texts; its level buttons stand below it. */
-const HEAD = 26;
-/** A chip from its left to its right, around the node's place where the traces meet it: a cell of `CELL` on the left for the icon, the texts right of it. Inside the slots of `layout.ts`. */
+const HALF: Record<TreeNode['type'], number> = { seed: 34, module: 26, element: 26 };
+/** A chip from its left to its right, around the node's place where the traces meet it. Inside the slots of `layout.ts`. */
 const WIDE: Record<TreeNode['type'], number> = { seed: 34, module: 116, element: 116 };
-const CELL = 48;
 /** The corner radius of a chip. */
 const CORNER = 12;
-/** How far the icon cell and the level buttons stand inside the outline; their corners are round by `CORNER - INSET`, so they run along it. */
-const INSET = 6;
+/** The radius of a level button (`port` of `layout.ts` says where it stands), and where a badge stands beside it on the upper edge. */
+const BUTTON = 14;
+const BADGE = 34;
 
 function radius(node: TreeNode): number {
     return HALF[node.type];
@@ -78,7 +76,7 @@ function radius(node: TreeNode): number {
 const BUBBLE = 520;
 const GLIDE = 500;
 
-/** Below this zoom the texts of a chip are too small to read: chips are drawn without them, their icon and level buttons. */
+/** Below this zoom the texts of a chip are too small to read: chips are drawn without them and their level buttons. */
 const FAR = 0.4;
 
 /** The part of the plane the scene draws, in its coordinates, and whether it is drawn from far. */
@@ -125,26 +123,13 @@ interface Ripple {
     kind: 'unfold' | 'fold' | 'touch' | 'added' | 'changed';
 }
 
-/** The levels from the top of the pyramid down, each with its number. */
-/** How much of the model the canvas draws, by tier: the tier, its label and what it adds. */
-const TIER_CHOICES = [['core', 'Core', 'What the business runs on'], ['supporting', 'Supporting', 'And what it needs'], ['peripheral', 'Peripheral', 'And housekeeping'], ['internal', 'Everything', 'And internals']] as const;
+/** What stands above the column of each tier. */
+const TIER_LABELS: Record<Tier, string> = { peripheral: 'Peripheral', core: 'Core', supporting: 'Support', internal: 'Internal' };
 
+/** The levels from the top of the pyramid down, each with its number. */
 const LEVELS = (Object.keys(LENSES) as Lens[]).map((lens, i) => ({ lens, level: i + 1 })).reverse();
 /** What the level rail takes on the left of the canvas. */
 const RAIL = 72;
-/** How far a module's frame reaches above and below the middle of its band. */
-const FRAME_HALF = 66;
-
-/**
- * The outline of a node: a box with round corners around the node's place. Its icon cell and level buttons are
- * drawn inside it, never as lines of the outline, so a dashed or thick outline stays one even line.
- */
-function outline(node: Pick<TreeNode, 'type'>): string {
-    const [h, w] = [HALF[node.type], WIDE[node.type]];
-    const r = CORNER;
-    const arc = `A ${r} ${r} 0 0 1`;
-    return `M ${r - w} ${-h} H ${w - r} ${arc} ${w} ${r - h} V ${h - r} ${arc} ${w - r} ${h} H ${r - w} ${arc} ${-w} ${h - r} V ${r - h} ${arc} ${r - w} ${-h} Z`;
-}
 
 /** The sides of a declaration, the upper one first, as its level buttons stand. */
 const SIDES: Side[] = ['up', 'down'];
@@ -160,7 +145,7 @@ function folding(before: Placed[], now: Map<string, Placed>): Drawn[] {
         let stays = p.parent;
         while (stays && !now.has(stays.node.id)) stays = stays.parent;
         const to = stays && now.get(stays.node.id)!;
-        return to ? [{ ...p, x: to.x, y: to.y, parent: to, leaving: true }] : [];
+        return to ? [{ ...p, ...origin({ ...p, parent: to }), parent: to, leaving: true }] : [];
     });
     const drawn = new Set(before.map(p => p.node.id));
     return [...kept, ...[...now.values()].filter(p => !drawn.has(p.node.id))];
@@ -173,7 +158,7 @@ const CHANGE_LETTERS: Record<string, string> = { added: 'A', changed: 'M', remov
  * The model as a pyramid of five bands, one per level: the modules frame the declarations of the entry level, and
  * every declaration unfolds upwards to what rests on it and downwards to what it rests on. Only what you unfold is drawn.
  */
-export function ModelCanvas({ index, name, focus, folded, selected, settings, bubbles = [], changes, sessions, implementation, buttons = [], onSelect, onSettings, onOpenFile, step }: CanvasProps) {
+export function ModelCanvas({ index, name, focus, folded, selected, settings, bubbles = [], changes, sessions, implementation, buttons = [], onSelect, onSettings, onOpenFile, onReset, step }: CanvasProps) {
     const box = useRef<HTMLDivElement>(null);
     const drag = useRef<{ x: number, y: number, moved: boolean }>(undefined);
     /** The pointers that are down, for the pinch of two fingers. */
@@ -203,10 +188,8 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     /** The node whose children just grew, to bring into view once they are placed. */
     const [follow, setFollow] = useState<{ id: string, close?: boolean } | undefined>(start.last ? { id: start.last } : undefined);
 
-    const hidden = settings.hidden ?? [];
-    /** How many filters hold something back: the hidden kinds and a tier below everything. */
-    const filtered = hidden.length + ((settings.tier ?? 'internal') === 'internal' ? 0 : 1);
     const tree = useMemo(() => growTree(index, settings, unfolded, name, trail), [index, settings, unfolded, name, trail]);
+    const hidden = settings.hidden ?? [];
     const entry = LEVELS.find(l => l.lens === settings.lens)!.level;
     const placed = useMemo(() => layoutTree(tree, entry), [tree, entry]);
     const still = placed.length > STILL;
@@ -226,6 +209,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     if (next !== reach) setReach(next);
     const byId = useMemo(() => new Map(placed.map(p => [p.node.id, p])), [placed]);
     const bands = useMemo(() => new Map(bandsOf(placed).map(band => [band.level, band])), [placed, entry]);
+    const columns = useMemo(() => columnsOf(placed), [placed]);
     // folded nodes shrink back into the nearest node that stays, then go (same keys, so the transition runs)
     const previous = useRef<Placed[]>([]);
     const [settled, setSettled] = useState(placed);
@@ -268,7 +252,17 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         play([...pulse.values()].includes('added') ? 'added' : 'changed');
     }, [index]);
     const chosen = selected && index.declaration(selected);
-    const related = useMemo(() => new Set(chosen && index.nodes.has(chosen) ? peers(index, chosen) : []), [index, chosen]);
+    const drawn = useMemo(() => new Map(placed.filter(p => p.node.type !== 'seed').reverse().map(p => [p.node.qn!, p])), [placed]);
+    const picked = chosen && drawn.get(chosen)?.node.type === 'element' ? drawn.get(chosen) : undefined;
+    /** What the selected declaration belongs together with on its own level: the drawn declarations, and the folded modules of the entry level that hold one. */
+    const related = useMemo(() => {
+        const folded = (qn: string) => {
+            const module = picked!.node.level === entry && !settings.hidden?.includes(index.nodes.get(qn)!.kind) ? drawn.get(index.nodes.get(qn)!.module) : undefined;
+            return module?.node.children ? undefined : module;
+        };
+        return new Set(picked && index.nodes.has(chosen!) ? peers(index, chosen!).flatMap(qn => drawn.get(qn) ?? folded(qn) ?? []) : []);
+    }, [index, chosen, picked, drawn, entry, settings.hidden]);
+    const relating = useMemo(() => picked ? relations(placed, picked, [...related]) : [], [placed, picked, related]);
     const counts = useMemo(() => Map.groupBy(index.graph.nodes.filter(n => index.declaration(n.qn) === n.qn), n => n.kind), [index]);
     const marks = useMemo(() => changes ? changeMarks(index, changes, true) : new Map<string, string>(), [index, changes]);
     const claimed = useMemo(() => sessions?.length ? sessionMarks(index, sessions) : new Map<string, SessionMark>(), [index, sessions]);
@@ -306,7 +300,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
             centred.current = phone && !drag.current ? found.id : undefined;
             if (!phone) setFollow({ id: found.id, close: visited.current === chosen });
         }
-    }, [selected, settings.lens, settings.tier, settings.hidden]);
+    }, [selected, settings.lens, settings.hidden]);
 
     /** Moves the camera there smoothly, so the eye can follow; a pan or zoom by hand stops it. */
     const move = useCallback((to: Camera) => {
@@ -326,8 +320,9 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
     const frame = useCallback((nodes: Placed[], most: number) => {
         const element = box.current;
         if (!element || !nodes.length) return;
-        const xs = nodes.flatMap(p => [p.x - WIDE[p.node.type] - 8, p.x + WIDE[p.node.type] + 8]);
-        const ys = nodes.flatMap(p => [p.y - radius(p.node) - 16, p.y + radius(p.node) + (p.node.type === 'seed' ? 80 : 24)]);
+        const framed = (p: Placed) => p.node.type === 'module' && !!p.node.children;
+        const xs = nodes.flatMap(p => { const half = framed(p) ? p.width / 2 : WIDE[p.node.type]; return [p.x - half - 8, p.x + half + 8]; });
+        const ys = nodes.flatMap(p => { const half = framed(p) ? p.height / 2 : radius(p.node); return [p.y - half - 16, p.y + half + (p.node.type === 'seed' ? 80 : 24)]; });
         const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
         const [width, height] = [element.clientWidth - RAIL, element.clientHeight - 80];
         const k = Math.max(matchMedia(PHONE).matches ? least() : 0, Math.min(most, (width / (right - left)) * 0.94, (height / (bottom - top)) * 0.94));
@@ -443,7 +438,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         if (shown) {
             setCurrent(shown.node.id);
             setFollow({ id: shown.node.id, close: true });
-        } else if (reveal.lens !== settings.lens || reveal.tier !== settings.tier || reveal.hidden !== settings.hidden) onSettings(reveal);
+        } else if (reveal.lens !== settings.lens || reveal.hidden !== settings.hidden) onSettings(reveal);
         onSelect(qn);
     };
 
@@ -455,13 +450,19 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
         visiting.current = undefined;
     };
 
+    /** Everything back to how the canvas first opened, the choices kept in the browser included. */
+    const reset = onReset && (() => {
+        followUpdates(false);
+        setSound(true);
+        onReset();
+    });
+
     // the scene is drawn once per change of the tree or the marks, never per frame of the camera: its handlers read the latest state through a ref
     const handlers = useRef({ press, grow, visit });
     handlers.current = { press, grow, visit };
     const onPress = useCallback((node: TreeNode) => handlers.current.press(node), []);
     const onGrow = useCallback((node: TreeNode, side: Side, level: number) => handlers.current.grow(node, side, level), []);
 
-    const drawn = useMemo(() => new Map(placed.filter(p => p.node.type !== 'seed').reverse().map(p => [p.node.qn!, p])), [placed]);
     const anchored = useMemo(() => {
         const qns = new Set(drawn.keys());
         return bubbles.map(bubble => ({ bubble, anchor: index.nodes.has(bubble.target) ? anchorOf(index, bubble.target, qns) : undefined }));
@@ -483,35 +484,38 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
 
     /** The side of a level's block in the rail: a square as high as one row on screen, within what stays readable and out of the way. */
     const block = Math.max(28, Math.min(72, ROW * camera.k));
-    const routed = useMemo(() => traces(drawing, radius), [drawing]);
+    const routed = useMemo(() => traces(drawing), [drawing]);
     const joined = useMemo(() => joins(placed), [placed]);
     /** The nodes new in this layout: only they sprout, so a node that comes into reach again stands there at once. */
     const fresh = useMemo(() => new Set(placed.filter(p => !sprouted.current.has(p.node.id)).map(p => p.node.id)), [placed]);
     const extent = useMemo(() => placed.reduce(([lo, hi], p) => [Math.min(lo, p.x - p.width), Math.max(hi, p.x + p.width)], [0, 0]), [placed]);
     const scene = useMemo(() => {
         const within = (xs: number[], ys: number[]) => !reach || (Math.max(...xs) >= reach.left && Math.min(...xs) <= reach.right && Math.max(...ys) >= reach.top && Math.min(...ys) <= reach.bottom);
-        const shown = (p: Drawn) => p.leaving || p.node.id === current || within([p.x - p.width / 2, p.x + p.width / 2], [p.y - FRAME_HALF, p.y + FRAME_HALF]);
+        const shown = (p: Drawn) => p.leaving || p.node.id === current || within([p.x - p.width / 2, p.x + p.width / 2], [p.y - p.height / 2, p.y + p.height / 2]);
         const seen = (points: [number, number][]) => within(points.map(([x]) => x), points.map(([, y]) => y));
         const here = byId.get(current) ?? byId.get('~')!;
         const lit = new Set(lineage(here).map(p => p.node.id));
         /** With a drawn declaration selected, what it is connected to stands out and the rest fades: the nodes its traces and joins lead to and those of its own level it belongs together with. */
-        const picked = placed.find(p => p.node.type === 'element' && p.node.qn === chosen);
         const touches = (a: string, b: string) => !!picked && (a === picked.node.id || b === picked.node.id);
         const near = new Set(picked ? [
             picked.node.id,
             ...placed.filter(p => p.node.type === 'element' && p.parent?.node.type === 'element' && touches(p.node.id, p.parent.node.id)).flatMap(p => [p.node.id, p.parent!.node.id]),
             ...joined.filter(join => touches(join.from, join.to)).flatMap(join => [join.from, join.to]),
-            ...placed.filter(p => related.has(p.node.qn!)).map(p => p.node.id)
+            ...[...related].map(p => p.node.id)
         ] : []);
         const shade = (on: boolean) => picked ? on ? 'lit' : 'dim' : '';
         const stems = drawing.filter(p => routed.has(p.node.id)).map(p => ({ p, curve: routed.get(p.node.id)!, state: p.leaving ? 'leaving' : picked ? shade(touches(p.node.id, p.parent!.node.id)) : lit.has(p.node.id) ? 'lit' : '' }));
+        const [top, bottom] = [bands.get(5)!.top, bands.get(1)!.bottom];
         return (
             <>
+                <defs>{columns.map(({ tier }) => <linearGradient key={tier} id={`tier-${tier}`} className={`tier-${tier}`} x2="1" y2="1"><stop offset="0" /><stop offset="1" /></linearGradient>)}</defs>
+                {columns.map(({ tier, left, right }) => <rect key={tier} className="column" fill={`url(#tier-${tier})`} x={left} width={right - left} y={top} height={bottom - top} />)}
                 {LEVELS.map(({ lens, level }) => <rect key={lens} className={`band${level === entry ? ' entry' : ''}`} x={extent[0] - 20000} width={extent[1] - extent[0] + 40000} y={bands.get(level)!.top} height={bands.get(level)!.bottom - bands.get(level)!.top} />)}
                 {joined.filter(join => seen(join.points)).map(join => <path key={join.id} className={`branch join layer-${byId.get(join.from)?.node.layer} ${picked ? shade(touches(join.from, join.to)) : join.from === current || join.to === current ? 'lit' : ''}`} style={{ d: `path("${pathOf(join.points)}")`, strokeWidth: picked && touches(join.from, join.to) ? 2.4 : 1.4 } as React.CSSProperties} />)}
                 {stems.filter(({ p, curve }) => p.leaving || seen(curve)).map(({ p, curve, state }) => (
                     <path key={`branch ${p.node.id}`} className={`branch layer-${p.parent!.node.layer} ${state}${fresh.has(p.node.id) ? '' : ' grown'}`} style={{ d: `path("${pathOf(curve)}")`, '--seedling': `path("${pathOf(curve.map(() => curve[0]))}")`, strokeWidth: state === 'lit' ? 2.4 : 1.4, animationDelay: `${delays.get(p.node.id) ?? 0}ms` } as React.CSSProperties} />
                 ))}
+                {relating.filter(({ points }) => seen(points)).map(({ id, points }) => <path key={id} className={`branch relation layer-${picked!.node.layer} lit`} style={{ d: `path("${pathOf(points)}")`, '--seedling': `path("${pathOf(points.map(() => points[0]))}")`, strokeWidth: 2.4 } as React.CSSProperties} />)}
                 {ripples.map(ripple => {
                     const at = byId.get(ripple.id);
                     return at && (
@@ -521,33 +525,23 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                     );
                 })}
                 {drawing.filter(p => p.node.type !== 'seed' && shown(p)).map(p => p.leaving ? <TreeItem key={p.node.id} placed={p} current={false} chosen={false} leaving onPress={ignore} onGrow={ignore} /> : (
-                    <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} grown={!fresh.has(p.node.id)} far={!!reach?.far} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p.node.qn!)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} icon={iconFor(settings.icons, p.node.qn, p.node.kind)} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={onPress} onGrow={onGrow} />
+                    <TreeItem key={p.node.id} placed={p} delay={delays.get(p.node.id)} grown={!fresh.has(p.node.id)} far={!!reach?.far} current={p.node.id === current} chosen={!!chosen && p.node.qn === chosen} related={related.has(p)} dim={!!picked && p.node.type === 'element' && !near.has(p.node.id)} mark={p.node.qn && marks.get(p.node.qn) && [marks.get(p.node.qn)].join(' ')} session={p.node.qn ? claimed.get(p.node.qn) : undefined} implementation={p.node.qn ? implemented.get(p.node.qn) : undefined} onPress={onPress} onGrow={onGrow} />
                 ))}
             </>
         );
-    }, [placed, drawing, routed, joined, fresh, extent, reach, byId, bands, entry, delays, ripples, current, chosen, related, settings.icons, marks, claimed, implemented, onPress, onGrow]);
+    }, [placed, drawing, routed, joined, fresh, extent, reach, byId, bands, columns, entry, delays, ripples, current, chosen, picked, related, relating, marks, claimed, implemented, onPress, onGrow]);
 
     /** The filter and the view settings, in their panels of the toolbar and in the drawer of a phone. */
-    const filters = (
-        <>
-            <div>
-                <b>Tier</b>
-                <ToggleGroup aria-label="Tier" value={[settings.tier ?? 'internal']} onValueChange={([level]) => { if (level) onSettings({ ...settings, tier: level }); }}>
-                    {TIER_CHOICES.map(([level, label, hint]) => <Toggle key={level} value={level} title={hint}>{label}</Toggle>)}
-                </ToggleGroup>
-            </div>
-            {LEVELS.map(({ lens, level }) => (
-                <div key={lens} role="group" aria-label={LENSES[lens].label}>
-                    <b>L{level} {LENSES[lens].label}</b>
-                    {LENSES[lens].kinds.map(kind => (
-                        <Toggle key={kind} className="kind" pressed={!hidden.includes(kind)} title={`${hidden.includes(kind) ? 'Show' : 'Hide'} the ${plural(kind).toLowerCase()}`} onPressedChange={shown => onSettings({ ...settings, hidden: shown ? hidden.filter(k => k !== kind) : [...hidden, kind] })}>
-                            {plural(kind)} <small>{counts.get(kind)?.length ?? 0}</small>
-                        </Toggle>
-                    ))}
-                </div>
+    const filters = LEVELS.map(({ lens, level }) => (
+        <div key={lens} role="group" aria-label={LENSES[lens].label}>
+            <b>L{level} {LENSES[lens].label}</b>
+            {LENSES[lens].kinds.map(kind => (
+                <Toggle key={kind} className="kind" pressed={!hidden.includes(kind)} title={`${hidden.includes(kind) ? 'Show' : 'Hide'} the ${plural(kind).toLowerCase()}`} onPressedChange={shown => onSettings({ ...settings, hidden: shown ? hidden.filter(k => k !== kind) : [...hidden, kind] })}>
+                    {plural(kind)} <small>{counts.get(kind)?.length ?? 0}</small>
+                </Toggle>
             ))}
-        </>
-    );
+        </div>
+    ));
     const sounds = <label><span><b>Sound</b><small>Soft sounds when the model unfolds, folds or changes</small></span><Switch.Root className="switch" checked={sound} onCheckedChange={on => { setSound(on); setSoundOn(on); if (on) play('unfold', { count: 3, gesture: true }); }}><Switch.Thumb /></Switch.Root></label>;
 
     return (
@@ -609,22 +603,26 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                     </Tip>
                 ))}
             </nav>
+            <div className="tiers">
+                {columns.map(({ tier, left, right }) => <span key={tier} className={`tier-${tier}`} style={{ left: camera.x + left * camera.k, width: (right - left) * camera.k }}>{TIER_LABELS[tier]}</span>)}
+            </div>
             <div className="tree-bottom" role="toolbar" aria-label="Canvas">
                 <div className="tool-group">
                     <Tip text="Zoom out"><button onClick={() => zoom(1 / 1.25)} aria-label="Zoom out"><Glyph name="minus" /></button></Tip>
                     <span className="zoom">{Math.round(camera.k * 100)}%</span>
                     <Tip text="Zoom in"><button onClick={() => zoom(1.25)} aria-label="Zoom in"><Glyph name="plus" /></button></Tip>
                     <Tip text="Fit everything into view"><button onClick={fit} aria-label="Fit"><Glyph name="maximize" /></button></Tip>
+                    {reset && <Tip text="Reset the canvas to how it first opened"><button onClick={reset} aria-label="Reset"><Glyph name="rotate-ccw" /></button></Tip>}
                 </div>
                 <Tip text="Select what an update adds or changes, one declaration after another">
                     <label className="tool-group follow">
                         <Checkbox.Root className="check" checked={following} onCheckedChange={followUpdates}><Checkbox.Indicator><Glyph name="check" size={12} /></Checkbox.Indicator></Checkbox.Root>
-                        Follow updates
+                        Follow
                     </label>
                 </Tip>
                 <div className="tool-group">
                     {buttons.map(b => <Toggle key={b.label} className="labelled" pressed={!!b.pressed} onPressedChange={b.run}>{b.icon && <Glyph name={b.icon} />}{b.label}</Toggle>)}
-                    <Panel tip="Filter by tier and kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${filtered ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{filtered > 0 && <span className="count">{filtered}</span>}</button>}>
+                    <Panel tip="Filter by kind" popup="tree-filter" label="Filter" trigger={<button className={`labelled${hidden.length ? ' filtered' : ''}`}><Glyph name="funnel" />Filter{hidden.length > 0 && <span className="count">{hidden.length}</span>}</button>}>
                         {filters}
                     </Panel>
                     <Panel tip="Legend" popup="tree-legend" label="Legend" trigger={<button aria-label="Legend"><Glyph name="info" /></button>}><Legend /></Panel>
@@ -633,7 +631,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                     </Panel>
                 </div>
                 <Drawer.Root open={tools} onOpenChange={setTools} swipeDirection="right">
-                    <Drawer.Trigger className="tool-group tools-toggle" aria-label="Canvas tools"><Glyph name="sliders-horizontal" size={18} />{filtered > 0 && <span className="count">{filtered}</span>}</Drawer.Trigger>
+                    <Drawer.Trigger className="tool-group tools-toggle" aria-label="Canvas tools"><Glyph name="sliders-horizontal" size={18} />{hidden.length > 0 && <span className="count">{hidden.length}</span>}</Drawer.Trigger>
                     <Drawer.Portal>
                         <Drawer.Backdrop className="tools-backdrop" />
                         <Drawer.Viewport className="tools-viewport">
@@ -642,6 +640,7 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
                             <div className="tree-filter">{filters}</div>
                             <h2>View settings</h2>
                             <div className="tree-settings">{sounds}</div>
+                            {reset && <button className="tools-reset" onClick={reset}>Reset the canvas</button>}
                             <h2>Legend</h2>
                             <div className="tree-legend"><Legend /></div>
                         </Drawer.Popup>
@@ -655,31 +654,20 @@ export function ModelCanvas({ index, name, focus, folded, selected, settings, bu
 
 const ignore = () => {};
 
-const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current, chosen, related, dim, icon, mark, session, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, grown?: boolean, far?: boolean, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, icon?: Icon, mark?: string, session?: SessionMark, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side, level: number): void }) {
-    const { node, x, y, parent } = placed;
+const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current, chosen, related, dim, mark, session, implementation, leaving, onPress, onGrow }: { placed: Placed, delay?: number, grown?: boolean, far?: boolean, current: boolean, chosen: boolean, related?: boolean, dim?: boolean, mark?: string, session?: SessionMark, implementation?: ImplementationState, leaving?: boolean, onPress(node: TreeNode): void, onGrow(node: TreeNode, side: Side, level: number): void }) {
+    const { node, x, y } = placed;
     const r = radius(node);
-    // a new node comes out of the bud of the node it unfolds from
-    const from = parent?.node.type === 'element' ? parent.y + (node.side === 'down' ? r : -r) - y : 0;
-    const sprout = { animationDelay: `${delay}ms`, '--from-x': `${parent ? parent.x - x : 0}px`, '--from-y': `${from}px` } as React.CSSProperties;
+    // a new node comes out of the button it unfolds from, a module's own out of its frame
+    const from = origin(placed);
+    const sprout = { animationDelay: `${delay}ms`, '--from-x': `${from.x - x}px`, '--from-y': `${node.side ? from.y - y : 0}px` } as React.CSSProperties;
     const framed = node.type === 'module' && !!node.children;
     const classes = ['tree-item', node.type, tierOf(node.score), node.layer && `layer-${node.layer}`, current && 'current', chosen && 'chosen', related && 'related', dim && 'dim', framed && 'open', implementation && `code-${implementation}`, leaving && 'leaving', grown && 'grown', mark];
-    /** From far an element is its outline and its cell: texts, icon and buttons would be too small to read. */
+    /** From far an element is its outline: texts and buttons would be too small to read. */
     const bare = far && node.type === 'element';
     const change = mark?.split(' ').find(c => c in CHANGE_LETTERS);
-    const glyph = icon;
     const choices = node.type === 'element' && !leaving && !bare ? SIDES.flatMap(side => (node.choices?.[side] ?? []).map(choice => ({ side, choice }))) : [];
-    /** An element that leads nowhere has no lower part: its head fills the chip. */
-    const plain = node.type !== 'element' || !choices.length;
-    // the level buttons fill the lower part: one or two side by side, from three on in two rows, an odd last one over the full width
-    const rows = choices.length > 2 ? 2 : 1;
-    const high = (2 * (r - HEAD) - 2 * INSET - (rows - 1) * 4) / rows;
-    const span = (i: number) => choices.length === 1 || (choices.length === 3 && i === 2) ? 2 * w - 12 : w - 8;
-    // the icon stands in the middle of the cell
     const w = WIDE[node.type];
-    const side = 2 * HEAD - 2 * INSET;
-    const cell = INSET + side / 2 - w;
-    const text = CELL - w + 10;
-    const half = (placed.width - FRAME) / 2;
+    const [half, tall] = [placed.width / 2, placed.height / 2];
     return (
         <g
             className={classes.filter(Boolean).join(' ')}
@@ -694,61 +682,56 @@ const TreeItem = memo(function TreeItem({ placed, delay = 0, grown, far, current
             {framed ? (
                 <g className="grow" style={sprout}>
                     <title>{`module ${node.qn}\n${node.fact}`}</title>
-                    <rect className="frame" x={-half} y={-FRAME_HALF} width={2 * half} height={2 * FRAME_HALF} rx={16} />
-                    <text className="frame-name" x={12 - half} y={-FRAME_HALF - 6}>{node.label}</text>
+                    <rect className="frame" x={-half} y={-tall} width={2 * half} height={2 * tall} rx={16} />
+                    <text className="frame-name" x={12 - half} y={-tall - 6}>{node.label}</text>
                 </g>
             ) : (
                 <g className="grow" style={sprout}>
                     <title>{node.qn}{node.type === 'element' ? `\n${kindLabel(node.kind!)}, ${tierOf(node.score)}` : ''}{node.fact ? `\n${node.fact}` : ''}{session ? `\nClaimed by ${session.label}` : ''}{implementation ? `\nCode: ${IMPLEMENTATION_LABELS[implementation]}` : ''}</title>
                     {session && <rect className="session-ring" x={-w - 5} y={-r - 5} width={2 * w + 10} height={2 * r + 10} rx={CORNER + 5} style={{ stroke: session.color }}><title>{`Claimed by ${session.label}`}</title></rect>}
                     {change && <rect className="change-halo" x={-w - 8} y={-r - 8} width={2 * w + 16} height={2 * r + 16} rx={CORNER + 8} />}
-                    <path className="ring" d={outline(node)} />
-                    {node.type !== 'seed' && <rect className="cell" x={INSET - w} y={INSET - r} width={side} height={plain ? 2 * r - 2 * INSET : side} rx={CORNER - INSET} />}
-                    {!plain && <line className="divider" x1={INSET - w} x2={w - INSET} y1={2 * HEAD - r} y2={2 * HEAD - r} />}
+                    <rect className="ring" x={-w} y={-r} width={2 * w} height={2 * r} rx={CORNER} />
                     {change && (
-                        <g className="change-badge" transform={`translate(${-w} ${-r})`}>
+                        <g className="change-badge" transform={`translate(${BADGE - w} ${-r})`}>
                             <circle r={8} />
                             <text y={3.5}>{CHANGE_LETTERS[change]}</text>
                         </g>
                     )}
-                    {bare ? null : plain && node.type !== 'element'
-                        ? <>
-                            <text className="name" x={text} y={-3}>{clip(node.label, 20)}</text>
-                            <text className="fact" x={text} y={12}>{clip(node.fact, 25)}</text>
-                        </>
-                        : <g transform={`translate(0 ${plain ? 0 : HEAD - r})`}>
-                            <text className="name" x={text} y={-10}>{clip(node.label, 20)}</text>
-                            <text className="kind" x={text} y={2}>{kindLabel(node.kind!)}</text>
-                            {node.fact && <text className="fact" x={text} y={15}>{clip(node.fact, 25)}</text>}
-                        </g>}
+                    {!bare && <>
+                        <text className="name" y={-3}>{clip(node.label, 26)}</text>
+                        {node.type === 'module'
+                            ? <text className="fact" y={13}>{node.fact}</text>
+                            : <text className="kind" y={13}>{kindLabel(node.kind!)}{node.fact?.startsWith('on ') && <tspan className="fact" dx={5}>{clip(node.fact, 20)}</tspan>}</text>}
+                    </>}
                     {node.note && !bare && (
-                        <g className="note-badge" transform={`translate(${w} ${-r})`}>
+                        <g className="note-badge" transform={`translate(${w - BADGE} ${-r})`}>
                             <title>{`${node.note.keyword}: ${node.note.text}`}</title>
                             <circle r={8} />
-                            <g transform="translate(-5 -5) scale(0.42)">{NOTE.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>
+                            <text y={3.5}>N</text>
                         </g>
                     )}
-                    {glyph && !bare && <g className="icon" transform={`translate(${cell - 9} ${(plain ? 0 : HEAD - r) - 9}) scale(0.75)`}>{glyph.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g>}
-                    {choices.map(({ side, choice }, i) => (
-                        <g key={choice.level} className={`level-button${choice.open ? ' open' : ''}`} transform={`translate(${i % 2 ? 2 : INSET - w} ${2 * HEAD - r + INSET + Math.floor(i / 2) * (high + 4)})`} role="button" tabIndex={0} aria-pressed={!!choice.open}
-                            aria-label={`${choice.open ? 'Fold' : 'Unfold'} the ${choice.count} on L${choice.level} ${side === 'up' ? 'above' : 'below'} ${node.label}: ${choice.label}`}
-                            onClick={event => { event.stopPropagation(); onGrow(node, side, choice.level); }}
-                            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onGrow(node, side, choice.level); } }}>
-                            <title>{`${choice.count} on L${choice.level}, ${side === 'up' ? 'what rests on it' : 'what it rests on'}`}</title>
-                            <rect width={span(i)} height={high} rx={CORNER - INSET} />
-                            <text className="level-tag" x={8} y={high / 2 + 3.5}>L{choice.level}</text>
-                            <text className="level-name" x={27} y={high / 2 + 3.5}>{clip(choice.label, span(i) > w ? 26 : 11)}</text>
-                            <text className="level-count" x={span(i) - 8} y={high / 2 + 3.5}>{choice.count}</text>
-                        </g>
-                    ))}
+                    {choices.map(({ side, choice }, i) => {
+                        const at = port(node.level!, choice.level);
+                        return (
+                            <g key={choice.level} className={`level-button${choice.open ? ' open' : ''}`} transform={`translate(${at.x} ${at.y})`} role="button" tabIndex={0} aria-pressed={!!choice.open}
+                                aria-label={`${choice.open ? 'Fold' : 'Unfold'} the ${choice.count} on L${choice.level} ${side === 'up' ? 'above' : 'below'} ${node.label}: ${choice.label}`}
+                                onClick={event => { event.stopPropagation(); onGrow(node, side, choice.level); }}
+                                onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onGrow(node, side, choice.level); } }}>
+                                <title>{`${choice.label} on L${choice.level}: ${choice.count}`}</title>
+                                <circle className="hit" r={BUTTON} />
+                                <g className="pop" style={{ '--turn': i } as React.CSSProperties}>
+                                    <circle className="disc" r={BUTTON} />
+                                    <text y={3.5}>L{choice.level}</text>
+                                </g>
+                            </g>
+                        );
+                    })}
                 </g>
             )}
         </g>
     );
 });
 
-
-const NOTE = iconOf('sticky-note')!;
 
 /** What every mark on the canvas means. */
 /** A button of the toolbar that opens a panel over it, with a tip while the panel is closed. */
@@ -787,11 +770,12 @@ function Legend() {
             </ul>
             <h4>Pyramid</h4>
             <ul>
-                <li><span className="legend-glyph">▭</span>buttons under a name: unfold what it leads to on that level, or fold it again</li>
+                <li><span className="legend-glyph">◯</span>L1 to L5 on the corners of the active chip and of the one under the pointer: unfold what it leads to on that level, or fold it again</li>
                 <li><span className="legend-glyph">✥</span>drag to pan, scroll to zoom</li>
-                <li><span className="legend-glyph">┄</span>dashed outline: belongs to the selected one on its own level</li>
+                <li><span className="legend-glyph">┄</span>dashed outline, with a line to it: belongs to the selected one on its own level; a folded module holds such a one</li>
                 <li><svg width="18" height="18" viewBox="-9 -9 18 18"><circle className="legend-ring session" r={7} /></svg>ring in a session's colour: claimed by that agent session</li>
-                <li><svg width="18" height="18" viewBox="-9 -9 18 18"><g className="note-badge"><circle r={8} /><g transform="translate(-5 -5) scale(0.42)">{NOTE.map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}</g></g></svg>note: an annotation, work the code has to do that the model does not state</li>
+                <li><svg width="18" height="18" viewBox="-9 -9 18 18"><g className="note-badge"><circle r={8} /><text y={3.5}>N</text></g></svg>note: an annotation, work the code has to do that the model does not state</li>
+                <li><span className="legend-glyph">▥</span>columns: the tier of a declaration, how much it matters to the business</li>
                 <li><span className="legend-glyph">▭</span>bolder outline: core; faded: peripheral</li>
             </ul>
         </>

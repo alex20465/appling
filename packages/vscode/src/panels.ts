@@ -24,7 +24,7 @@ const DECORATIONS: Record<ChangeStatus, [string, string]> = {
 };
 
 /**
- * The inspector's Changes panel and its filters as native views in the Appling sidebar (`appling.changes`,
+ * The inspector's Changes panel and its filter as native views in the Appling sidebar (`appling.changes`,
  * `appling.filter`), showing the inspector tab last active: its client sends the state, the trees come from
  * `panel-trees.ts`, and what the user does goes back to the client as an action, or happens here (opening diffs).
  */
@@ -56,8 +56,6 @@ export class Panels implements Disposable {
             this.view, this.changed, filters,
             filters.onDidChangeCheckboxState(event => {
                 for (const [node] of event.items) if (node.run) void this.run(node.run);
-                // a tick the filter does not take, such as on the tier already set, goes back
-                this.changed.fire();
             }),
             workspace.registerTextDocumentContentProvider(BASELINE, baseline),
             window.registerFileDecorationProvider({

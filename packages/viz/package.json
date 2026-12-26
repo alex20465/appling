@@ -26,10 +26,6 @@
       "types": "./out/stories.d.ts",
       "default": "./out/stories.js"
     },
-    "./icons": {
-      "types": "./out/icons.d.ts",
-      "default": "./out/icons.js"
-    },
     "./canvas": {
       "types": "./out/canvas/index.d.ts",
       "default": "./out/canvas/index.js"

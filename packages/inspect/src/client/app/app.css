@@ -15,31 +15,28 @@
 .canvas-area { --inspector: min(400px, 45vw); --tab: 0px; --sider: 0px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; min-width: 0; min-height: 0; }
 .canvas-area > .agent-strip, .canvas-area > .task-board { right: calc(var(--sider) + var(--tab) + 12px); }
 .canvas-area > .tree-canvas, .agent-canvas, .canvas-area > .diagrams { grid-area: 1 / 1; min-height: 0; }
-/* The view rail: the four views of the model side by side, the chosen one lit; a bottom bar on a phone. */
+/* The view rail, after the activity bar of VS Code: square cells edge to edge, plain icons, the chosen one bright with a line at the window's edge; a bottom bar on a phone. */
 .workbench { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
 .workbench:not(:has(> .view-rail)) { grid-template-columns: minmax(0, 1fr); }
-.view-rail { display: flex; flex-direction: column; gap: 4px; padding: 10px 6px; border-right: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
-.view-rail button { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--appling-ink-muted); }
-.view-rail button:hover { background: var(--appling-surface-hover); color: var(--appling-ink); }
-.view-rail button[data-pressed] { background: var(--appling-leaf-soft); color: var(--appling-leaf); }
-.view-rail button[data-pressed]::before { content: ''; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--appling-leaf); }
+.view-rail { display: flex; flex-direction: column; width: 49px; border-right: 1px solid var(--appling-line); background: var(--appling-surface-raised); }
+.view-rail button { position: relative; display: grid; place-items: center; width: 48px; height: 48px; color: var(--appling-ink-muted); }
+.view-rail button:hover, .view-rail button[data-pressed] { color: var(--appling-ink); }
+.view-rail button[data-pressed]::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--appling-ink); }
+.view-rail button:focus-visible { outline-offset: -2px; }
 /* the portal's own box takes no cell of the grid */
 .drawer-portal { display: contents; }
 .canvas-area:has(> .inspector-space) { --sider: var(--inspector); }
-.search ~ .tier-pick { margin-left: 0; }
-.tier-pick { margin-left: auto; }
-.bar .tier-pick ~ .ok, .bar .tier-pick ~ .errors { margin-left: 12px; }
+.bar .search ~ .ok, .bar .search ~ .errors { margin-left: 0; }
 /* A phone: the bar keeps only the name and the state, the view rail is a bar at the bottom. */
 @media (max-width: 720px) {
-    .bar > .muted, .search kbd, .tier-pick .select-label { display: none; }
+    .bar > .muted, .search kbd { display: none; }
     .bar { gap: 8px; padding: 8px 10px; }
     .search, .search input { flex: 1; min-width: 0; }
     .canvas-area { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
     .workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
     /* the views as a tab bar: plain icons, the one on screen bright on a pill */
-    .view-rail { grid-row: 2; flex-direction: row; justify-content: space-around; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-right: 0; background: var(--appling-surface); }
+    .view-rail { grid-row: 2; flex-direction: row; width: auto; justify-content: space-around; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-right: 0; background: var(--appling-surface); }
     .view-rail button { width: 72px; height: 52px; border-radius: 999px; }
-    .view-rail .glyph { width: 24px; height: 24px; }
     .view-rail button[data-pressed] { background: color-mix(in srgb, var(--appling-ink) 12%, transparent); color: var(--appling-ink); }
     .view-rail button[data-pressed]::before { display: none; }
     .canvas-area { grid-template-rows: minmax(0, 1fr) auto auto; }

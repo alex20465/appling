@@ -3,7 +3,7 @@ title: Tier
 description: How much a declaration matters to what the application does, declared as a tier and refined by the graph.
 ---
 
-Not every declaration matters equally. In a quoting application the `Quote` entity and its `Accept` action are what the business runs on, while an audit log or an enum used by one field only support it. The tier records that difference, so tools can show the important parts first: the [inspector](../tools/inspect.md#the-model-canvas) orders the declarations of each level by their score, outlines `core` declarations stronger and fades `peripheral` ones.
+Not every declaration matters equally. In a quoting application the `Quote` entity and its `Accept` action are what the business runs on, while an audit log or an enum used by one field only support it. The tier records that difference, so tools can show the important parts first: the [inspector](../tools/inspect.md#the-model-canvas) orders the declarations of each level by their score, stands each in the column of its tier, outlines `core` declarations stronger and fades `peripheral` ones.
 
 Every module and every top level declaration has a score from 0 to 1. The graph computes it; a declared tier puts it into a range.
 

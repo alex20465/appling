@@ -1,5 +1,4 @@
-import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { iconFor } from '../icons.js';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { layoutUseCases, type UseCaseChip } from '../layout.js';
 import type { UseCaseDiagram } from '../views.js';
 import { Glyph } from './Glyph.js';
@@ -10,8 +9,6 @@ interface UseCaseProps {
     diagram: UseCaseDiagram;
     /** The name of the system boundary. */
     name: string;
-    /** The icons of the view settings, by qualified name or kind. */
-    icons?: Record<string, string>;
     selected?: string;
     /** The actor whose part of the diagram is drawn; without one only the list of actors stands. */
     actor?: string;
@@ -19,14 +16,11 @@ interface UseCaseProps {
     onSelect(qn: string): void;
 }
 
-/** Where the texts of a chip start, right of the cell that holds its icon, as on the level canvas. */
-const CELL = 48;
-
 /**
  * A use case diagram in the chips of the level canvas: the actors as a list, and of the chosen one what it starts and
  * runs. Click an actor to choose it, and an actor, a use case or an action to select it and light its lines.
  */
-export function UseCaseCanvas({ diagram, name, icons, selected, actor, onActor, onSelect }: UseCaseProps) {
+export function UseCaseCanvas({ diagram, name, selected, actor, onActor, onSelect }: UseCaseProps) {
     /** A drag counts after 4px, so a press on a chip still selects it. */
     const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 });
     const box = useRef<HTMLDivElement>(null);
@@ -80,12 +74,8 @@ export function UseCaseCanvas({ diagram, name, icons, selected, actor, onActor, 
             <g className={enter} style={delay(c.qn)}>
                 <title>{c.qn}</title>
                 <rect className="ring" x={-c.w} y={-c.h} width={2 * c.w} height={2 * c.h} rx={12} />
-                <rect className="cell" x={6 - c.w} y={6 - c.h} width={2 * c.h - 12} height={2 * c.h - 12} rx={6} />
-                <g className="icon" transform={`translate(${c.h - c.w - 9} -9) scale(0.75)`}>
-                    {(iconFor(icons, c.qn, kind) ?? []).map(([tag, attributes], i) => createElement(tag, { key: i, ...attributes }))}
-                </g>
-                <text className="name" x={CELL - c.w + 10} y={-3}>{c.label}</text>
-                <text className="kind" x={CELL - c.w + 10} y={12}>{KIND[kind]}</text>
+                <text className="name" y={-3}>{c.label}</text>
+                <text className="kind" y={13}>{KIND[kind]}</text>
             </g>
         </g>
     );

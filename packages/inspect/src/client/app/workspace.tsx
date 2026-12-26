@@ -73,7 +73,6 @@ function useWorkspaceState() {
         loadView().then(stored => { setView(stored); setReady(true); });
         const events = onEvents({
             snapshot: setSnapshot, sessions: setSessions, act: a => act.current(a), live: setLive,
-            view: next => setView(current => ({ ...current, icons: next.icons })),
             agentView: (next, ended) => setAgentViews(current => {
                 const { [next.session]: _, ...rest } = current;
                 return ended ? rest : { ...rest, [next.session]: next };
@@ -185,6 +184,18 @@ function useWorkspaceState() {
         reveal(qn, { ...view, view: 'levels' });
     };
 
+    /** Counts the resets of the level canvas: each mounts it anew, with nothing selected, unfolded or filtered. */
+    const [resets, setResets] = useState(0);
+    const resetCanvas = async () => {
+        // the selection goes first, or the new canvas would unfold to it
+        await navigate({ to: '.', search: prev => ({ ...prev, select: undefined, trail: undefined, diagrams: undefined }), replace: true });
+        const next = { ...DEFAULT_VIEW, view: view.view };
+        setView(next);
+        saveView(next);
+        setBoard(false);
+        setResets(count => count + 1);
+    };
+
     /** The view of the model on screen is the page of the address; the one shown last is kept with the view settings. */
     const showView = (next: ModelView) => {
         const settings = { ...view, view: next };
@@ -260,7 +271,7 @@ function useWorkspaceState() {
             case 'reveal': return reveal(action.qn);
             case 'show': return showView(action.view);
             case 'filter': {
-                const next = { ...view, tier: action.tier ?? view.tier, hidden: action.hidden ?? view.hidden };
+                const next = { ...view, hidden: action.hidden };
                 setView(next);
                 return void saveView(next);
             }
@@ -290,6 +301,7 @@ function useWorkspaceState() {
         snapshot, index, canvasIndex, canvasChanges, view, views, modelView, name, release, pending, steps, sessions, sessionMarks, openTasks,
         selected, element, onPage, page, anchor, selectedChange, inspecting, chain, diagrams, board, watched, watching, agentViews, step,
         actor, setActor, select, open, close, collapse, toggleDiagram, setSelected, setBoard, setStep, watch, find, showView, openSource, openFile,
+        resets, resetCanvas,
         changeView: (next: ViewSettings) => { setView(next); saveView(next); }
     };
 }

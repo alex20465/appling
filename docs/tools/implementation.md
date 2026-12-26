@@ -10,8 +10,8 @@ The model is the seed, code generation the water, the code the plant. Every elem
 | State | When | Mark |
 |---|---|---|
 | implemented | The element has a current code reference, or the last generation wrote its code and the element has not changed since | solid outline |
-| partial | An open registry task, next to code that exists (a reference, or generated code that is not complete), or a [stale](references.md#status) code reference: the element changed since its code was written | dashed outline |
-| unimplemented | No code: no reference and nothing generated, or the element is new or changed since the last generation and has no reference | dotted outline |
+| partial | An open registry task, next to code that exists (a reference, or generated code that is not complete), or a [stale](references.md#status) code reference: the element changed since its code was written | weaker outline |
+| unimplemented | No code: no reference and nothing generated, or the element is new or changed since the last generation and has no reference | faint outline |
 
 An empty module, such as the starter module of a new project, has nothing to implement and gets no state, so it counts in no total.
 

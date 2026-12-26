@@ -1,7 +1,7 @@
 {
-  "lens": "behavior",
-  "tier": "supporting",
+  "lens": "application",
+  "tier": "internal",
   "linkEntities": false,
-  "view": "screens",
+  "view": "levels",
   "hidden": []
 }

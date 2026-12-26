@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { Model } from '@appling/lang';
+import { tierOf } from '@appling/model/tier';
 import { buildGraph, diffGraphs, Simulator, withRemoved } from '@appling/model';
 import { buildWorkspace, examples } from '../../lang/test/workspace.js';
-import { bandsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases } from '../src/layout.js';
+import { bandsOf, columnsOf, layoutFlow, layoutProcess, layoutStates, layoutTree, layoutUseCases, port, relate } from '../src/layout.js';
 import { joins, loads, sproutDelays, traces } from '../src/canvas/plant.js';
 import {
     abilities, actionSummary, anchorOf, cardView, changeMarks, elementAt, implementationMarks, sessionMarks, entityActions, flowView, GraphIndex, growTree, lensOf, levelId, linked, modelPulse, layoutViews, peers, policyText, processView, reachedBy, regionsOf, relations, frameOf, barMenus, menuPath, modalsOf, pageParts, revealPath, revealSettings, screenFlow, search, sideId, trailOf, updatedDeclarations, useCaseDiagram,
@@ -210,10 +211,10 @@ test('the search finds every element by its name, and its settings draw what it 
     const anchor = index.graph.anchors![0];
     expect(search(index, anchor.address, 50).map(n => n.qn)).toContain(anchor.address);
     expect(found('step[1]')[0]).toMatch(/#step\[1\]$/);
-    const settings = revealSettings(index, { ...DOMAIN, tier: 'core' }, 'sales.PlaceOrder.EmptyOrder');
+    const settings = revealSettings(index, DOMAIN, 'sales.PlaceOrder.EmptyOrder');
     expect(settings.lens).toBe('behavior');
     expect(revealPath(index, settings, 'sales.PlaceOrder.EmptyOrder')).toEqual(['~', '~/sales']);
-    const drawn = (qn: string) => JSON.stringify(growTree(index, revealSettings(index, { ...DOMAIN, tier: 'core' }, qn), new Set(revealPath(index, revealSettings(index, { ...DOMAIN, tier: 'core' }, qn), qn)))).includes(`"qn":"${index.declaration(qn)}"`);
+    const drawn = (qn: string) => JSON.stringify(growTree(index, revealSettings(index, DOMAIN, qn), new Set(revealPath(index, revealSettings(index, DOMAIN, qn), qn)))).includes(`"qn":"${index.declaration(qn)}"`);
     for (const node of index.graph.nodes.filter(n => lensOf(index.nodes.get(index.declaration(n.qn))!.kind))) expect(drawn(node.qn), node.qn).toBe(true);
     expect(revealSettings(index, DOMAIN, 'sales')).toEqual(DOMAIN);
     const hidden = { ...DOMAIN, hidden: ['Enum', 'Role'] };
@@ -441,6 +442,19 @@ test('unfolding a declaration moves none of its level past another: each keeps i
     }
 });
 
+test('the declarations of a module stand in a grid per tier, and folded modules share the rows between unfolded ones', async () => {
+    const entities = (tier: string, count: number) => Array.from({ length: count }, (_, i) => `  entity ${tier === 'core' ? 'Main' : 'Extra'}${i} ${tier} {\n    label: String\n  }\n`).join('');
+    const index = await indexOf({ 'm.appling': `module m {\n${entities('core', 5)}${entities('peripheral', 2)}}\n`, 'n.appling': `module n {\n${entities('core', 1)}}\n`, 'o.appling': `module o {\n${entities('core', 1)}}\n` });
+    const placed = (open: string[]) => layoutTree(growTree(index, DOMAIN, new Set(['~', ...open])), 1);
+    const shape = (chips: ReturnType<typeof placed>) => [...Map.groupBy(chips, p => p.y).values()].map(row => row.length);
+    const open = placed(['~/m']);
+    const of = (tier: string) => open.filter(p => p.node.type === 'element' && tierOf(p.node.score) === tier);
+    expect(shape(of('core'))).toEqual([3, 2]);
+    expect(shape(of('peripheral'))).toEqual([2]);
+    const folded = placed([]).filter(p => p.node.type === 'module');
+    expect(shape(folded)).toEqual([2, 1]);
+});
+
 test('however far the pyramid unfolds, every level keeps its band, no nodes overlap and no trace runs through a node', async () => {
     const index = await indexOf(examples());
     const lenses = ['domain', 'behavior', 'application', 'interfaces', 'access'] as const;
@@ -465,6 +479,16 @@ test('however far the pyramid unfolds, every level keeps its band, no nodes over
                 expect(Math.abs(x1 + (x2 - x1) * t - chip.x) < 116 && Math.abs(y1 + (y2 - y1) * t - chip.y) < 26, `${id} through ${chip.node.id}`).toBe(false);
             }
         }
+        const columns = columnsOf(after);
+        expect(columns.map(c => c.tier)).toEqual(['peripheral', 'core', 'supporting', 'internal']);
+        for (const p of chips) {
+            const column = columns.find(c => c.tier === tierOf(p.node.score))!;
+            expect(p.x - 116 > column.left && p.x + 116 < column.right, p.node.id).toBe(true);
+        }
+        // the frame of a module holds its declarations and no other chip
+        for (const frame of after.filter(p => p.node.type === 'module' && p.node.children)) for (const p of chips) {
+            expect(Math.abs(p.x - frame.x) + 116 < frame.width / 2 && Math.abs(p.y - frame.y) + 26 < frame.height / 2, `${p.node.id} in ${frame.node.id}`).toBe(p.parent === frame);
+        }
         const bands = bandsOf(after);
         for (const [i, band] of bands.entries()) if (i) expect(band.bottom, `L${band.level}`).toBe(bands[i - 1].top);
         for (const p of chips) {
@@ -472,18 +496,63 @@ test('however far the pyramid unfolds, every level keeps its band, no nodes over
             expect(p.y - 26 > band.top && p.y + 26 < band.bottom, p.node.id).toBe(true);
         }
         for (const a of chips) for (const b of chips) if (a !== b && Math.abs(a.y - b.y) < 60 && a.x <= b.x) expect(b.x - a.x, `${a.node.id} and ${b.node.id}`).toBeGreaterThanOrEqual(240);
-        const routed = [...traces(after, () => 26)].map(([id, points]) => ({ id, net: id.slice(0, id.lastIndexOf('/')), parts: points.slice(1).map((to, i) => [points[i], to]).filter(([from, to]) => from[0] !== to[0] || from[1] !== to[1]) }));
+        const routed = [...traces(after)].map(([id, points]) => ({ id, net: id.slice(0, id.lastIndexOf('/')), parts: points.slice(1).map((to, i) => [points[i], to]).filter(([from, to]) => from[0] !== to[0] || from[1] !== to[1]) }));
         expect(routed.length).toBe(chips.filter(p => p.node.side).length);
         for (const { id, net, parts } of routed) {
             const samples = parts.flatMap(([[x1, y1], [x2, y2]]) => [0.25, 0.5, 0.75].map(t => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]));
             for (const p of chips) if (p.node.id !== id && p.node.id !== net) for (const [x, y] of samples) expect(Math.abs(x - p.x) < 116 && Math.abs(y - p.y) < 26, `${id} through ${p.node.id}`).toBe(false);
         }
-        // two traces run along the same stretch only as one net: from the same node on the same side
-        const runs = [...routed.map(r => ({ net: `${r.net} ${after.find(p => p.node.id === r.id)!.node.side}`, parts: r.parts })), ...joined.map(j => ({ net: `${j.from} ${j.points[1][1] < j.points[0][1] ? 'up' : 'down'}`, parts: j.points.slice(1).map((to, i) => [j.points[i], to]) }))]
+        // all that leads to one level starts from the button of that level
+        const at = new Map(after.map(p => [p.node.id, p]));
+        const starts = [...after.filter(p => p.route).map(p => ({ from: p.parent!, to: p, start: p.route![0] })), ...after.flatMap(p => (p.joins ?? []).map(j => ({ from: p, to: at.get(j.to)!, start: j.points[0] })))];
+        for (const { from, to, start } of starts) {
+            const button = port(from.node.level!, to.node.level!);
+            expect(start, `${from.node.id} to ${to.node.id}`).toEqual([from.x + button.x, from.y + button.y]);
+        }
+        // two traces run along the same stretch only as one net: from the same node to the same level
+        const runs = [...routed.map(r => ({ net: `${r.net} L${at.get(r.id)!.node.level}`, parts: r.parts })), ...joined.map(j => ({ net: `${j.from} L${at.get(j.to)!.node.level}`, parts: j.points.slice(1).map((to, i) => [j.points[i], to]) }))]
             .flatMap(r => r.parts.filter(([a, b]) => a[0] === b[0] || a[1] === b[1]).map(([a, b]) => ({ net: r.net, upright: a[0] === b[0], at: a[0] === b[0] ? a[0] : a[1], lo: Math.min(a[0] === b[0] ? a[1] : a[0], a[0] === b[0] ? b[1] : b[0]), hi: Math.max(a[0] === b[0] ? a[1] : a[0], a[0] === b[0] ? b[1] : b[0]) })));
         for (const a of runs) for (const b of runs) if (a.net < b.net && a.upright === b.upright && Math.abs(a.at - b.at) < 3) expect(Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo), `${a.net} along ${b.net}`).toBeLessThanOrEqual(0);
         if (lens === 'domain') expect(after.length).toBeGreaterThan(20);
     }
+}, 30_000);
+
+test('the buttons of the other four levels stand on the four corners, the lower two below', () => {
+    for (const own of [1, 2, 3, 4, 5]) {
+        const corners = [1, 2, 3, 4, 5].filter(level => level !== own).map(level => port(own, level));
+        expect(corners.map(({ x, y }) => [Math.sign(x), Math.sign(y)])).toEqual([[-1, 1], [1, 1], [-1, -1], [1, -1]]);
+    }
+});
+
+test('the relations of a declaration run to those of its own level, through no chip and along no trace', async () => {
+    const index = await indexOf(examples());
+    let related = 0;
+    for (const [lens, entry] of [['domain', 1], ['behavior', 2], ['access', 5]] as const) {
+        const settings = { lens };
+        const open = new Set(['~', ...growTree(index, settings, new Set(['~'])).children!.map(m => m.id)]);
+        for (const { node } of layoutTree(growTree(index, settings, open), entry)) if (node.type === 'element') open.add(sideId(node.id, 'up')).add(sideId(node.id, 'down'));
+        const placed = layoutTree(growTree(index, settings, open), entry);
+        const chips = placed.filter(p => p.node.type === 'element');
+        const upright = placed.flatMap(p => [p.route ?? [], ...(p.joins ?? []).map(j => j.points)]).flatMap(points => points.slice(1).map((to, i) => [points[i], to] as const)).filter(([a, b]) => a[0] === b[0] && a[1] !== b[1]);
+        for (const from of chips) {
+            const to = peers(index, from.node.qn!).flatMap(qn => chips.find(c => c.node.qn === qn) ?? []);
+            const lines = relate(placed, from, to);
+            expect(lines.map(l => l.to)).toEqual(to.map(p => p.node.id));
+            related += lines.length;
+            for (const [i, { points }] of lines.entries()) {
+                const end = points.at(-1)!;
+                expect([Math.abs(end[1] - to[i].y), Math.abs(end[0] - to[i].x) < 116]).toEqual([26, true]);
+                for (const [k, [x2, y2]] of points.slice(1).entries()) {
+                    const [x1, y1] = points[k];
+                    expect(x1 === x2 || y1 === y2).toBe(true);
+                    for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const c of chips) expect(Math.abs(x1 + (x2 - x1) * t - c.x) < 116 && Math.abs(y1 + (y2 - y1) * t - c.y) < 26, `${from.node.id} to ${to[i].node.id} through ${c.node.id}`).toBe(false);
+                    // it leaves its own chip where its traces do, everything after that is its own
+                    if (k && x1 === x2) for (const [a, b] of upright) if (Math.abs(a[0] - x1) < 3) expect(Math.min(Math.max(a[1], b[1]), Math.max(y1, y2)) - Math.max(Math.min(a[1], b[1]), Math.min(y1, y2)), `${from.node.id} to ${to[i].node.id}`).toBeLessThanOrEqual(0);
+                }
+            }
+        }
+    }
+    expect(related).toBeGreaterThan(10);
 }, 30_000);
 
 test('nodes of equal score stand in the order of their names, whatever the order of the source', async () => {
@@ -734,19 +803,6 @@ test('a page nothing leads to stands below the page its route lies under', async
     expect(flow.menus).toHaveLength(1);
 });
 
-test('the views draw down to a tier, and everything without one', async () => {
-    const index = await indexOf({ 'app.appling': ADMIN });
-    expect(useCaseDiagram(index).useCases.map(u => u.label)).toEqual(expect.arrayContaining(['Onboard', 'Rotate']));
-    const core = useCaseDiagram(index, 'core');
-    expect(core.useCases.map(u => u.label)).toEqual(['Onboard']);
-    // the actor that starts a drawn use case is drawn whatever its own tier
-    expect(core.associations).toEqual([{ actor: 'app.Admin', useCase: 'app.Onboard' }]);
-    expect(screenFlow(index, 'app.Admin', 'core').screens.map(s => s.label)).not.toContain('AdminTokens');
-    const entities = (tier?: 'core') => growTree(index, { ...DOMAIN, tier }, new Set(['~', '~/app'])).children![0].children!.map(c => c.label);
-    expect(entities()).toEqual(['User', 'Token']);
-    expect(entities('core')).toEqual(['User']);
-});
-
 test('a use case is a process of its steps in one row, its error handlers and timeouts in the row below', async () => {
     const index = await indexOf(examples());
     const process = processView(index, 'sales.Checkout');
@@ -816,7 +872,7 @@ test('a layout arranges the pages no other layout names, places their components
     ]);
     expect(regionsOf(shell, 'wide')).toBe(shell.regions);
     // the screens stand in their layouts, and in none for a project without layout support
-    const framed = (on?: boolean) => screenFlow(index, 'shop.Customer', undefined, on);
+    const framed = (on?: boolean) => screenFlow(index, 'shop.Customer', on);
     expect(framed().layouts.length).toBe(3);
     expect(framed(false).layouts).toEqual([]);
     expect(framed(false).screens.every(s => s.layout === undefined && s.parts.every(p => p.span === undefined))).toBe(true);

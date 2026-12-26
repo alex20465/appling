@@ -1,3 +1,4 @@
+import { tierOf, type Tier } from '@appling/model/tier';
 import type { DiagramElement, Flow, FlowEdge, FlowNode, Process, ProcessBranch, ProcessStep, ProcessTask, TreeNode, UseCaseDiagram } from './views.js';
 
 export type Point = [number, number];
@@ -7,32 +8,52 @@ export interface Placed {
     node: TreeNode;
     x: number;
     y: number;
-    /** How wide a module's frame is around its declarations. */
+    /** How wide and high it is: the whole plane wide and all its rows high for the frame of an unfolded module. */
     width: number;
+    height: number;
     parent?: Placed;
     /** The corners of the trace from the declaration it unfolded from. */
     route?: Point[];
     /** The traces to what its unfolded sides also lead to and is drawn elsewhere already (`TreeNode.links`), by the id of that node. */
     joins?: { to: string, points: Point[] }[];
-    /** On the seed: the five bands. */
+    /** On the seed: the five bands and the columns across them. */
     bands?: Band[];
+    columns?: Column[];
 }
 
 /** The width each node takes in its band, with the chip the canvas draws around its middle. */
-const SLOT = 256;
+const SLOT = 264;
 /** A band of one row, with half a channel above and below. */
-export const ROW = 164;
-/** What a module's frame leaves free around its declarations, half on each side. */
-export const FRAME = 48;
-/** A chip as the canvas draws it around the place of an element: half its width and half its height, its level buttons included. */
+export const ROW = 120;
+/** What a column leaves free around its chips, half on each side. */
+const GUTTER = 48;
+/** How far a module's frame reaches above its first and below its last row of chips. */
+const FRAME = 18;
+/** A chip as the canvas draws it around the place of an element: half its width and half its height. */
 const WIDE = 116;
-const HALF = 48;
+const HALF = 26;
+/** How far inside the corners of a chip its level buttons stand, and how far beside it a trace passes that has to go around it. */
+const INSET = 8;
+const ASIDE = 12;
+
+/**
+ * Where the button of a level stands on a chip, from its middle: the other four levels on the corners, the lower two
+ * below. A level keeps its corner whatever the others lead to, and all traces to that level start from it.
+ */
+export function port(own: number, level: number): { x: number, y: number } {
+    const corner = level - (level > own ? 2 : 1);
+    return { x: (corner % 2 ? 1 : -1) * (WIDE - INSET), y: corner < 2 ? HALF : -HALF };
+}
 /** Between two traces that run side by side, and between two that end on the same edge of a chip. */
 const TRACK = 8;
 const PIN = 10;
-/** From a row of chips to the first trace along it, and the least between two rows of one band. */
+/** From a row of chips to the first trace along it, and the least between two rows of one shelf. */
 const PAD = 20;
+/** From a row of chips to a relation along it (`relate`), nearer than any trace. */
+const BESIDE = 10;
 const WITHIN = 28;
+/** From so many rows on every trace is routed once: each one passes so many rows that a second look takes seconds. */
+const MANY = 60;
 /** How far out of its way a trace goes to cross one less. */
 const CROSSING = 200;
 
@@ -44,108 +65,151 @@ export interface Band {
     bottom: number;
 }
 
+/** The columns of the pyramid from left to right, one per tier. */
+const COLUMNS: Tier[] = ['peripheral', 'core', 'supporting', 'internal'];
+
+/** One column of the pyramid, across all bands. */
+export interface Column {
+    tier: Tier;
+    left: number;
+    right: number;
+}
+
 /** The bands of a placed pyramid, for what the canvas draws behind and beside it. */
 export function bandsOf(placed: Placed[]): Band[] {
     return placed.find(p => p.bands)!.bands!;
 }
 
+/** The columns of a placed pyramid, for what the canvas draws behind and above it. */
+export function columnsOf(placed: Placed[]): Column[] {
+    return placed.find(p => p.columns)!.columns!;
+}
+
+/** The row of a chip within the band of its level, 0 the one nearest to the entry level, and the shelf of the band it is part of. */
+interface Row { level: number, row: number, shelf: number }
+
+/** What unfolds from one node into one cell: a grid of its own, beside those of other nodes in the same cell. */
+interface Grid { tier: Tier, cell: string, chips: Placed[], columns: number }
+
 /**
- * Places the pyramid in bands, one per level, the higher level above: a module is a frame in the band of the entry
- * level around its declarations, and every declaration owns the strip above and below it, as wide as all that unfolds
- * from it on its wider side. What unfolds stands in the band of its own level, however many bands away, in a fixed
- * order: one or two side by side, each in the middle of its strip, more wrapped into a grid, so a band grows by rows.
- * A declaration never leaves its place in the grid: what it unfolds stands in a strip beside the grid, in the order
- * of the grid. Unfolding moves the others aside, never past one another. The traces between them are routed last
- * (`route`); the rows stand as far apart as their traces need.
+ * Places the pyramid as a table: a band per level, the higher level above, and a column per tier. Every declaration
+ * stands in the cell of its level and its tier. What unfolds from one node into a cell is a grid, one or two side by
+ * side, more in about as many columns as rows, and the grids of a cell stand side by side in the order of the tree. So
+ * a declaration keeps its row and its place in its grid whatever unfolds, and grids move aside, never past one another.
+ * The band of the entry level is a stack of shelves: an unfolded module frames one of its own across all columns, the
+ * folded ones between two of those share one. The traces are routed last (`route`); the rows stand as far apart as
+ * their traces need.
  */
 export function layoutTree(root: TreeNode, entry: number): Placed[] {
-    const widths = new Map<TreeNode, number>();
-    const sum = (nodes: TreeNode[], width: (node: TreeNode) => number) => nodes.reduce((all, child) => all + width(child), 0);
-    const on = (node: TreeNode, side?: Side) => (node.children ?? []).filter(child => child.side === side);
-    /** One side of a declaration, level by level, each level in so many columns. */
-    const groups = (node: TreeNode, side: Side) => [...Map.groupBy(on(node, side), child => child.level!).values()]
-        .map(nodes => ({ nodes, columns: nodes.length <= 2 ? nodes.length : Math.ceil(Math.sqrt(nodes.length)) }));
-    const beyond = (node: TreeNode) => Math.max(sideWidth(node, 'up'), sideWidth(node, 'down'));
-    const groupWidth = ({ nodes, columns }: { nodes: TreeNode[], columns: number }) => columns === nodes.length ? sum(nodes, widthOf) : columns * SLOT + sum(nodes, beyond);
-    const sideWidth = (node: TreeNode, side: Side): number => groups(node, side).reduce((all, group) => all + groupWidth(group), 0);
-    const widthOf = (node: TreeNode): number => {
-        if (!widths.has(node)) widths.set(node, Math.max(SLOT, sum(on(node), widthOf), beyond(node)) + (node.type === 'module' ? FRAME : 0));
-        return widths.get(node)!;
-    };
     const placed: Placed[] = [];
-    /** The row of a declaration within its band, 0 the one nearest to the entry level. */
-    const rows = new Map<Placed, number>();
-    /** What unfolds from a placed declaration, in the strip from `left`. */
-    const unfold = (here: Placed, left: number, width: number) => {
-        const node = here.node;
-        for (const side of SIDES) {
-            let at = left + (width - sideWidth(node, side)) / 2;
-            for (const group of groups(node, side)) {
-                const { nodes, columns } = group;
-                let strip = at + columns * SLOT;
-                nodes.forEach((child, i) => {
-                    if (columns === nodes.length) {
-                        const there: Placed = { node: child, x: at + widthOf(child) / 2, y: 0, width: SLOT, parent: here };
-                        placed.push(there);
-                        unfold(there, at, widthOf(child));
-                        at += widthOf(child);
-                        return;
-                    }
-                    const there: Placed = { node: child, x: at + i % columns * SLOT + SLOT / 2, y: 0, width: SLOT, parent: here };
-                    placed.push(there);
-                    rows.set(there, Math.floor(i / columns));
-                    unfold(there, strip, beyond(child));
-                    strip += beyond(child);
-                });
-                if (columns !== nodes.length) at += groupWidth(group);
-            }
-        }
-    };
-    const place = (node: TreeNode, left: number, parent?: Placed) => {
-        const width = widthOf(node);
-        const here: Placed = { node, x: left + width / 2, y: 0, width, parent };
+    const rows = new Map<Placed, Row>();
+    const grids: Grid[] = [];
+    const put = (node: TreeNode, parent?: Placed): Placed => {
+        const here: Placed = { node, x: 0, y: 0, width: SLOT, height: 2 * HALF, parent };
         placed.push(here);
-        if (node.type === 'element') return unfold(here, left, width);
-        let at = left + (width - sum(on(node), widthOf)) / 2;
-        for (const child of on(node)) {
-            place(child, at, here);
-            at += widthOf(child);
-        }
+        return here;
     };
-    place(root, -widthOf(root) / 2);
-    placed[0].bands = route(placed.filter(p => p.node.type === 'element'), p => rows.get(p) ?? 0, entry);
+    /** Stands these chips in the cells of their tiers, a grid in each, from a row of the band on, and gives how many rows that takes. */
+    const stand = (chips: Placed[], level: number, shelf = 0, from = 0): number => {
+        let depth = 0;
+        for (const [tier, own] of Map.groupBy(chips, p => tierOf(p.node.score))) {
+            const columns = own.length <= 2 ? own.length : Math.ceil(Math.sqrt(own.length));
+            grids.push({ tier, cell: `${tier} ${level} ${shelf}`, chips: own, columns });
+            own.forEach((chip, i) => rows.set(chip, { level, shelf, row: from + Math.floor(i / columns) }));
+            depth = Math.max(depth, Math.ceil(own.length / columns));
+        }
+        return depth;
+    };
+    const unfold = (here: Placed) => {
+        const next = (here.node.children ?? []).map(child => put(child, here));
+        for (const [level, own] of Map.groupBy(next, p => p.node.level!)) stand(own, level);
+        next.forEach(unfold);
+    };
+
+    const seed = put(root);
+    const shelves: Placed[][] = [];
+    for (const module of (root.children ?? []).map(child => put(child, seed))) {
+        const last = shelves.at(-1);
+        if (last && !module.node.children && !last[0].node.children) last.push(module);
+        else shelves.push([module]);
+    }
+    const frames: { module: Placed, chips: Placed[] }[] = [];
+    let row = 0;
+    shelves.forEach((own, shelf) => {
+        const [module] = own;
+        if (!module.node.children) {
+            row += stand(own, entry, shelf, row);
+            return;
+        }
+        const chips = module.node.children.map(child => put(child, module));
+        row += stand(chips, entry, shelf, row);
+        chips.forEach(unfold);
+        frames.push({ module, chips });
+    });
+
+    const cells = Map.groupBy(grids, grid => grid.cell);
+    const widthOf = (cell: Grid[]) => cell.reduce((all, grid) => all + grid.columns * SLOT, 0);
+    const widths = new Map(COLUMNS.map(tier => [tier, SLOT]));
+    for (const cell of cells.values()) widths.set(cell[0].tier, Math.max(widths.get(cell[0].tier)!, widthOf(cell)));
+    const whole = COLUMNS.reduce((all, tier) => all + widths.get(tier)! + GUTTER, 0);
+    let edge = -whole / 2;
+    seed.columns = COLUMNS.map(tier => {
+        const left = edge;
+        edge += widths.get(tier)! + GUTTER;
+        return { tier, left, right: edge };
+    });
+    for (const cell of cells.values()) {
+        const { left, right } = seed.columns.find(column => column.tier === cell[0].tier)!;
+        let at = (left + right - widthOf(cell)) / 2;
+        for (const { chips, columns } of cell) {
+            chips.forEach((chip, i) => { chip.x = at + (i % columns + 0.5) * SLOT; });
+            at += columns * SLOT;
+        }
+    }
+
+    seed.bands = route(rows, entry);
+    for (const { module, chips } of frames) {
+        const ys = chips.map(chip => chip.y);
+        const [top, bottom] = [Math.min(...ys) - HALF - FRAME, Math.max(...ys) + HALF + FRAME];
+        Object.assign(module, { y: (top + bottom) / 2, width: whole - GUTTER / 2, height: bottom - top });
+    }
     return placed;
 }
 
-type Side = NonNullable<TreeNode['side']>;
-const SIDES: Side[] = ['up', 'down'];
-
 interface Edge { from: Placed, to: Placed, join: boolean }
-/** The stretches of the other nets, by channel, and where they pass each row. */
-interface Others { channels: Map<number, Stretch[]>, risers: Map<number, number[]> }
+/** The stretches of the nets beside the one being routed, by channel, and where they pass each row, from left to right. */
+interface Others { channels: Stretch[][], risers: number[][] }
 
-function indexed(stretches: Stretch[]): Others {
-    const risers = new Map<number, number[]>();
-    for (const s of stretches) if (s.riser !== undefined) risers.set(s.row, [...risers.get(s.row) ?? [], s.riser]);
-    return { channels: Map.groupBy(stretches, s => s.channel), risers };
+/** Where a place stands in a sorted list, or would stand. */
+function placeOf(sorted: number[], x: number): number {
+    let [first, last] = [0, sorted.length];
+    while (first < last) {
+        const middle = (first + last) >> 1;
+        if (sorted[middle] < x) first = middle + 1;
+        else last = middle;
+    }
+    return first;
 }
+
 /** One net in one channel: where it comes in on the side of its start (`near`), where it leaves on the other side, to chips and through their row (`riser`). */
 interface Stretch { row: number, channel: number, near: number, riser?: number, lo: number, hi: number, tops: number[], bottoms: number[], y: number }
 
 /**
  * Routes the traces of a pyramid like those of a circuit board and gives every row its height. All that a
- * declaration leads to on one side is one net: it leaves the middle of that edge of its chip, and in the channel
+ * declaration leads to on one level is one net: it leaves the button of that level (`port`), beside the chip when the
+ * button stands on the edge away from that level, and in the channel
  * before each row with one of its ends it runs along a track of its own, from which it ends in the chips of that row,
  * each end at a place of its own on the chip's edge, and passes the row through a gap between two chips. So no two
  * nets ever share a stretch; they cross at right angles only, and the tracks of a channel are ordered so that as few
  * cross as its ends allow. A channel is as high as its tracks need.
  */
-function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number): Band[] {
-    const lines: { level: number, chips: Placed[] }[] = [];
+function route(rows: Map<Placed, Row>, entry: number): Band[] {
+    const chips = [...rows.keys()];
+    const lines: { level: number, shelf: number, chips: Placed[] }[] = [];
     for (const level of [5, 4, 3, 2, 1]) {
-        const own = chips.filter(p => p.node.level === level);
-        const depth = 1 + Math.max(0, ...own.map(rowIn));
-        for (let i = 0; i < depth; i++) lines.push({ level, chips: own.filter(p => rowIn(p) === (level > entry ? depth - 1 - i : i)).sort((a, b) => a.x - b.x) });
+        const own = [...Map.groupBy(chips.filter(p => rows.get(p)!.level === level), p => rows.get(p)!.row)].sort(([a], [b]) => level > entry ? b - a : a - b);
+        if (!own.length) lines.push({ level, shelf: 0, chips: [] });
+        for (const [, line] of own) lines.push({ level, shelf: rows.get(line[0])!.shelf, chips: line.sort((a, b) => a.x - b.x) });
     }
     const at = new Map(lines.flatMap((line, row) => line.chips.map(chip => [chip, row] as const)));
     const spans = lines.map(line => gaps(line.chips));
@@ -160,18 +224,25 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
         const pitch = Math.min(PIN, (2 * WIDE - 40) / into.length);
         into.sort((a, b) => a.from.x - b.from.x).forEach((e, i) => pins.set(e, e.to.x + (i - (into.length - 1) / 2) * pitch));
     }
+    const start = (e: Edge) => port(e.from.node.level!, e.to.node.level!);
+    /** Whether the button of a net stands on the edge away from where it leads, so that it passes its own chip. */
+    const around = (e: Edge) => start(e).y !== towards(e) * HALF;
+    /** Where a net comes to its first channel. */
+    const leave = (e: Edge) => e.from.x + start(e).x + (around(e) ? Math.sign(start(e).x) * (INSET + ASIDE) : 0);
+    /** Where nets pass beside their own chips, by row: no other net passes the row there. */
+    const besides = lines.map((): number[] => []);
+    for (const [row, own] of Map.groupBy(edges.filter(around), e => at.get(e.from)!)) besides[row] = [...new Set(own.map(leave))].sort((a, b) => a - b);
     /** One net through its channels, past each row where it is nearest to `want`, or else on the shortest way. Channel `i` lies above row `i`. */
     const run = (net: Edge[], others: Others, want?: number): Stretch[] => {
         const d = towards(net[0]);
         const ends = net.map(e => at.get(e.to)!);
         const last = d < 0 ? Math.min(...ends) : Math.max(...ends);
-        let x = net[0].from.x;
+        let x = leave(net[0]);
         const stretches: Stretch[] = [];
         for (let row = at.get(net[0].from)! + d; row !== last + d; row += d) {
             const here = net.filter(e => at.get(e.to) === row).map(e => pins.get(e)!);
             const further = net.filter(e => (at.get(e.to)! - row) * d > 0).map(e => pins.get(e)!);
-            const taken = others.risers.get(row) ?? [];
-            const riser = further.length ? gap(spans[row], taken, want ?? x, want ?? Math.max(Math.min(...further), Math.min(x, Math.max(...further)))) : undefined;
+                        const riser = further.length ? gap(spans[row], others.risers[row], want ?? x, want ?? Math.max(Math.min(...further), Math.min(x, Math.max(...further)))) : undefined;
             const far = riser === undefined ? here : [...here, riser];
             stretches.push({ row, channel: Math.max(row, row - d), near: x, riser, lo: Math.min(x, ...far), hi: Math.max(x, ...far), tops: d < 0 ? far : [x], bottoms: d < 0 ? [x] : far, y: 0 });
             x = riser ?? x;
@@ -183,20 +254,25 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
         let all = 0;
         for (const s of stretches) {
             all += s.hi - s.lo;
-            for (const o of others.channels.get(s.channel) ?? []) {
+            for (const o of others.channels[s.channel]) {
                 if (all >= most) return all;
                 all += CROSSING * Math.min(cost(s, o), cost(o, s));
             }
         }
         return all;
     };
-    const nets = [...Map.groupBy(edges, e => `${e.from.node.id} ${towards(e)}`).values()].sort((a, b) => b.length - a.length).map(net => ({ net, d: towards(net[0]), stretches: [] as Stretch[] }));
-    // every net in turn on the way that costs the least beside the others, twice over so the first ones meet the last
-    for (let turn = 0; turn < 3; turn++) for (const one of nets) {
-        const others = indexed(nets.flatMap(n => n === one ? [] : n.stretches));
+    const nets = [...Map.groupBy(edges, e => `${e.from.node.id} ${e.to.node.level}`).values()].sort((a, b) => b.length - a.length).map(net => ({ net, d: towards(net[0]), stretches: [] as Stretch[] }));
+    // every net in turn on the way that costs the least beside the others, twice over so the first ones meet the last, unless there are too many rows for that
+    const turns = lines.length > MANY ? 1 : 3;
+    const others: Others = { channels: lines.map(() => []), risers: besides };
+    for (let turn = 0; turn < turns; turn++) for (const one of nets) {
+        for (const s of one.stretches) {
+            others.channels[s.channel].splice(others.channels[s.channel].indexOf(s), 1);
+            if (s.riser !== undefined) others.risers[s.row].splice(placeOf(others.risers[s.row], s.riser), 1);
+        }
         const passed = new Set(run(one.net, others).map(s => s.row));
         // the gaps beside the chips of the rows it passes near its ends, as far out as one crossing less is worth
-        const xs = [one.net[0].from.x, ...one.net.map(e => pins.get(e)!)];
+        const xs = [leave(one.net[0]), ...one.net.map(e => pins.get(e)!)];
         const near = (x: number) => xs.some(end => Math.abs(x - end) <= CROSSING + WIDE);
         const beside = lines.flatMap((line, row) => passed.has(row) ? line.chips.flatMap(c => [c.x - WIDE - TRACK, c.x + WIDE + TRACK]) : []).filter(near);
         let [best, least] = [one.stretches, Infinity];
@@ -206,6 +282,10 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
             if (weight < least) [best, least] = [way, weight];
         }
         one.stretches = best;
+        for (const s of best) {
+            others.channels[s.channel].push(s);
+            if (s.riser !== undefined) others.risers[s.row].splice(placeOf(others.risers[s.row], s.riser), 0, s.riser);
+        }
     }
     const channels: Stretch[][] = lines.map((_, i) => nets.flatMap(n => n.stretches.filter(s => s.channel === i)));
 
@@ -213,7 +293,8 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
     const ys = [0];
     for (let row = 1; row < lines.length; row++) {
         const tracks = ordered(channels[row].filter(s => s.hi > s.lo));
-        const height = Math.max(lines[row].level === lines[row - 1].level ? WITHIN : ROW - 2 * HALF, 2 * PAD + (tracks.length - 1) * TRACK);
+        const together = lines[row].level === lines[row - 1].level && lines[row].shelf === lines[row - 1].shelf;
+        const height = Math.max(together ? WITHIN : ROW - 2 * HALF, 2 * PAD + (tracks.length - 1) * TRACK);
         const top = ys[row - 1] + HALF;
         tracks.forEach((track, i) => track.forEach(s => s.y = top + (height - (tracks.length - 1) * TRACK) / 2 + i * TRACK));
         for (const s of channels[row]) if (s.hi === s.lo) s.y = top + height / 2;
@@ -226,7 +307,8 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
     for (const chip of chips) [chip.route, chip.joins] = [undefined, undefined];
     for (const { net, d, stretches } of nets) {
         for (const e of net) {
-            const points: Point[] = [[e.from.x, e.from.y + d * HALF]];
+            const points: Point[] = [[e.from.x + start(e).x, e.from.y + start(e).y]];
+            if (around(e)) points.push([leave(e), e.from.y + start(e).y]);
             for (const s of stretches) {
                 const ends = s.row === at.get(e.to);
                 points.push([s.near, s.y], [ends ? pins.get(e)! : s.riser!, s.y]);
@@ -245,6 +327,37 @@ function route(chips: Placed[], rowIn: (chip: Placed) => number, entry: number):
     });
 }
 
+/**
+ * The relations of one declaration to others of its band, drawn over a placed pyramid without moving anything: one net
+ * that leaves the lower edge of its chip, or the upper one towards rows above, runs right beside the rows, nearer to
+ * them than any trace, and passes a row through a gap between its chips. A chip of its own row is reached from below.
+ */
+export function relate(placed: Placed[], from: Placed, to: Placed[]): { to: string, points: Point[] }[] {
+    const chips = placed.filter(p => p.node.type === 'element' || (p.node.type === 'module' && !p.node.children));
+    const rows = [...Map.groupBy(chips, p => p.y)].sort(([a], [b]) => a - b).map(([y, own]) => ({ y, spans: gaps(own.sort((a, b) => a.x - b.x)) }));
+    const uprights = placed.flatMap(p => [p.route ?? [], ...(p.joins ?? []).map(join => join.points)])
+        .flatMap(points => points.slice(1).flatMap(([x, y], i) => x === points[i][0] ? [{ x, top: Math.min(y, points[i][1]), bottom: Math.max(y, points[i][1]) }] : []));
+    const taken = (a: number, b: number) => uprights.filter(u => u.top < Math.max(a, b) && u.bottom > Math.min(a, b)).map(u => u.x).sort((a, b) => a - b);
+    const rowOf = (p: Placed) => rows.findIndex(row => row.y === p.y);
+    const start = rowOf(from);
+    return to.map(end => {
+        const goal = rowOf(end);
+        const d = goal < start ? -1 : 1;
+        let [x, y] = [from.x, from.y + d * (HALF + BESIDE)];
+        const points: Point[] = [[x, from.y + d * HALF], [x, y]];
+        for (let row = start + d; (goal - row) * d > 0; row += d) {
+            const next = rows[row].y + d * (HALF + BESIDE);
+            const riser = gap(rows[row].spans, taken(y, next), x, end.x);
+            points.push([riser, y], [riser, next]);
+            [x, y] = [riser, next];
+        }
+        const edge = end.y + (goal === start ? HALF : -d * HALF);
+        const pin = gap([{ lo: end.x - WIDE + 20, hi: end.x + WIDE - 20 }], taken(y, edge), end.x, end.x);
+        points.push([pin, y], [pin, edge]);
+        return { to: end.node.id, points };
+    });
+}
+
 /** The free spans of a row, left to right: before, between and after its chips, a track away from them. */
 function gaps(chips: Placed[]): Span[] {
     const edges = [-Infinity, ...chips.flatMap(c => [c.x - WIDE - TRACK, c.x + WIDE + TRACK]), Infinity];
@@ -255,11 +368,14 @@ interface Span { lo: number, hi: number }
 
 /**
  * Where a net passes a row: in a gap between two of its chips or beside them, at the free place that takes it the
- * least out of its way from `x` towards `goal`, apart from the nets that pass there already. The gaps between `x`
+ * least out of its way from `x` towards `goal`, apart from the nets that pass there already (`taken`, sorted). The gaps between `x`
  * and `goal` are searched first, then outwards until a gap lies farther away than the best place found.
  */
 function gap(spans: Span[], taken: number[], x: number, goal: number): number {
-    const free = (at: number) => taken.every(t => Math.abs(t - at) >= TRACK);
+    const free = (at: number) => {
+        const next = placeOf(taken, at);
+        return !(taken[next] - at < TRACK) && !(at - taken[next - 1] < TRACK);
+    };
     const away = (at: number) => Math.abs(at - x) + Math.abs(at - goal);
     const outside = (want: number, { lo, hi }: Span) => Math.max(0, lo - want, want - hi);
     const far = (span: Span) => outside(x, span) + outside(goal, span) > away(best);
@@ -565,8 +681,8 @@ const GOAL_ROW = 100;
 const ACTOR_ROW = 64;
 const SUB_ROW = 72;
 const CHIP_HALF = 26;
-/** Room for the cell with the icon and the padding around the name, as on the level canvas. */
-const CHIP_PAD = 48 + 30;
+/** Room around the name. */
+const CHIP_PAD = 40;
 /** Between the trunks of two use cases that run down beside the same rows. */
 const LANE = 14;
 /** Between a label and the chip its arrow ends at, and between a label and the nearest trunk. */

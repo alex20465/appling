@@ -1,6 +1,6 @@
 import type { Access, Graph, GraphNode, TypeData } from '@appling/model';
 import { annotationOf } from '@appling/lang/layers';
-import { tierScores, tierOf, TIERS, type Tier } from '@appling/model/tier';
+import { tierScores } from '@appling/model/tier';
 import { Simulator } from '@appling/model/simulator';
 import { rollupState, type ImplementationState } from '@appling/model/implementation';
 import { layoutsOf, regionsOf, type BodyPart, type LayoutArea, type LayoutRegion, type ModelLayout, type ScreenSize } from '@appling/model/layout';
@@ -29,15 +29,8 @@ const LEVELS = new Map(Object.values(LENSES).flatMap((lens, i) => lens.kinds.map
 export interface ViewSettings {
     /** The entry level: the band whose declarations the pyramid starts from. */
     lens: Lens;
-    /**
-     * The Lucide icon of nodes, by what they are: the qualified name of a module or a declaration, a kind (every
-     * declaration of it without an icon of its own) or `~` for the seed. Set by the `set_icons` tool.
-     */
-    icons?: Record<string, string>;
     /** The view of the model the inspector shows; the level canvas when unset. */
     view?: ModelView;
-    /** The lowest tier the views draw: `core` alone, or down to this level; everything when unset. */
-    tier?: Tier;
     /** The kinds of declarations the level canvas leaves out, such as `Enum` or `Role`. */
     hidden?: string[];
 }
@@ -46,11 +39,6 @@ export interface ViewSettings {
 export type ModelView = 'levels' | 'usecases' | 'screens' | 'layout';
 
 export const DEFAULT_VIEW: ViewSettings = { lens: 'domain' };
-
-/** Whether a declaration is in the tiers the views draw: its score reaches the tier they draw down to. */
-export function inTier(index: GraphIndex, qn: string, level?: Tier): boolean {
-    return !level || index.scoreOf(qn) >= TIERS[level][0];
-}
 
 /**
  * One node of the pyramid. The seed holds the modules, a module its declarations of the entry level, a declaration
@@ -194,8 +182,8 @@ export function peers(index: GraphIndex, qn: string): string[] {
  * trail. Away from the entry level a branch keeps its direction, so every level stands in its own band.
  */
 export function growTree(index: GraphIndex, settings: ViewSettings, unfolded: Set<string>, name = 'model', trail = new Set<string>()): TreeNode {
-    // what an agent shows on a trail is drawn whatever its tier
-    const shown = (n: GraphNode) => trail.size > 0 || inTier(index, n.qn, settings.tier) && !settings.hidden?.includes(n.kind);
+    // what an agent shows on a trail is drawn whatever its kind
+    const shown = (n: GraphNode) => trail.size > 0 || !settings.hidden?.includes(n.kind);
     const { declarations, empty } = topsOf(index);
     const roots = declarations.filter(n => LENSES[settings.lens].kinds.includes(n.kind) && shown(n));
     const modules = [...new Set([...roots.map(n => n.module), ...empty])];
@@ -309,15 +297,13 @@ export function revealPath(index: GraphIndex, settings: ViewSettings, qn: string
 
 /**
  * The settings under which the pyramid draws the declaration of an element: the level of its kind as the entry level,
- * drawn down to its tier, with its kind not hidden. A module or a kind without a level keeps the settings.
+ * with its kind not hidden. A module or a kind without a level keeps the settings.
  */
 export function revealSettings(index: GraphIndex, settings: ViewSettings, qn: string): ViewSettings {
     const node = index.nodes.get(index.declaration(qn));
     const lens = lensOf(node?.kind ?? '');
     if (!node || !lens) return settings;
-    const tier = inTier(index, node.qn, settings.tier) ? settings.tier : tierOf(index.scoreOf(node.qn));
-    const hidden = settings.hidden?.includes(node.kind) ? { hidden: settings.hidden.filter(kind => kind !== node.kind) } : {};
-    return { ...settings, ...hidden, lens, tier };
+    return { ...settings, lens, ...settings.hidden?.includes(node.kind) ? { hidden: settings.hidden.filter(kind => kind !== node.kind) } : {} };
 }
 
 /** What the search finds: an element, or a declaring line that is none (a step, a message…) by its sub-anchor address. */
@@ -717,16 +703,15 @@ export interface UseCaseDiagram {
     offers: { from: string, to: string, flow: DiagramElement }[];
 }
 
-export function useCaseDiagram(index: GraphIndex, level?: Tier): UseCaseDiagram {
+export function useCaseDiagram(index: GraphIndex): UseCaseDiagram {
     const element = (node: GraphNode) => ({ qn: node.qn, label: shortName(node.qn, index) });
-    const drawn = (qn: string) => inTier(index, qn, level);
-    const useCases = byScore(index, 'UseCase').filter(u => drawn(u.qn));
+    const useCases = byScore(index, 'UseCase');
     const starts = useCases.flatMap(useCase => startedBy(index, useCase.qn).map(actor => ({ actor, useCase: useCase.qn })));
     // a call step always runs what it calls; a handler or the timeout of an await only in a special case
     const calls = (useCase: GraphNode) => ((useCase.data.steps as StepData[] | undefined) ?? []).flatMap(step => step.$type === 'CallStep' ? [step.call!.target] : [])
-        .filter(target => target !== useCase.qn && ['UseCase', 'Action'].includes(index.nodes.get(target)?.kind ?? '') && drawn(target));
+        .filter(target => target !== useCase.qn && ['UseCase', 'Action'].includes(index.nodes.get(target)?.kind ?? ''));
     const includes = useCases.flatMap(useCase => [...new Set(calls(useCase))].map(to => ({ from: useCase.qn, to })));
-    const runs = byScore(index, 'Actor').flatMap(actor => offered(index, actor.qn).filter(action => drawn(action.qn)).map(action => ({ actor: actor.qn, useCase: action.qn })));
+    const runs = byScore(index, 'Actor').flatMap(actor => offered(index, actor.qn).map(action => ({ actor: actor.qn, useCase: action.qn })));
     const offers = byScore(index, 'Flow').flatMap(flow => {
         const from = flow.data.usecase as string;
         const starters = starts.filter(s => s.useCase === from).map(s => s.actor);
@@ -735,7 +720,6 @@ export function useCaseDiagram(index: GraphIndex, level?: Tier): UseCaseDiagram 
             .map(to => ({ from, to, flow: element(flow) }));
     });
     const associations = [...starts, ...runs];
-    // an actor that starts a drawn use case is drawn whatever its own tier
     const actors = byScore(index, 'Actor').filter(a => associations.some(s => s.actor === a.qn));
     const actions = [...new Set([...includes, ...offers].map(i => i.to).concat(runs.map(r => r.useCase)))].map(qn => index.nodes.get(qn)!).filter(n => n.kind === 'Action');
     return { actors: actors.map(element), useCases: [...useCases.map(element), ...actions.map(n => ({ ...element(n), subfunction: true }))], associations, includes, offers };
@@ -952,7 +936,7 @@ interface ComponentData {
  * with only the actions it may run, the navigations cut to those pages, the page a list row opens, and the steps of
  * the flows of the use cases it starts.
  */
-export function screenFlow(index: GraphIndex, actor: string, level?: Tier, framed = true): ScreenFlow {
+export function screenFlow(index: GraphIndex, actor: string, framed = true): ScreenFlow {
     const access = new Map(index.simulator.access(actor).filter(a => !a.operation).map(a => [a.target, a.verdict]));
     const may = (qn: string) => (access.get(qn) ?? 'no') !== 'no';
     const layouts = framed ? layoutViews(index) : [];
@@ -968,7 +952,7 @@ export function screenFlow(index: GraphIndex, actor: string, level?: Tier, frame
             .map(m => localName(m.qn, index)),
         actions: (c.actions ?? []).filter(may).sort((a, b) => index.scoreOf(b) - index.scoreOf(a))
     })).filter(part => part.kind !== 'form' || may(part.submits!));
-    const pages = index.graph.nodes.filter(n => n.kind === 'Page' && inTier(index, n.qn, level)).map(page => ({ page, parts: parts(page) }))
+    const pages = index.graph.nodes.filter(n => n.kind === 'Page').map(page => ({ page, parts: parts(page) }))
         .filter(({ page, parts }) => may(page.qn) || parts.some(p => p.actions.length || p.kind === 'form'));
     const shown = new Set(pages.map(p => p.page.qn));
     const flows = index.graph.nodes.filter(n => n.kind === 'Flow' && startedBy(index, String(n.data.usecase)).includes(actor));

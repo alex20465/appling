@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { LayoutCanvas, qualifiedOptions, ScreenCanvas, Select, UseCaseCanvas } from '@appling/viz/canvas';
-import { byScore, layoutViews, reachedBy, screenFlow, useCaseDiagram, type GraphIndex, type ModelView, type ViewSettings } from '@appling/viz/views';
+import { byScore, layoutViews, reachedBy, screenFlow, useCaseDiagram, type GraphIndex, type ModelView } from '@appling/viz/views';
 
 /** The views of the model in the order of the rail, each with the question it answers; a new view is one more entry. */
 export const MODEL_VIEWS: { id: ModelView, label: string, question: string, icon: string }[] = [
@@ -13,9 +13,6 @@ export const MODEL_VIEWS: { id: ModelView, label: string, question: string, icon
 interface DiagramProps {
     index: GraphIndex;
     name: string;
-    /** The lowest tier the view draws. */
-    level?: ViewSettings['tier'];
-    icons?: Record<string, string>;
     selected?: string;
     onSelect(qn: string): void;
     /** The actor whose screens the Screens view shows and whose part the Use cases view draws, held by the workspace. */
@@ -36,31 +33,24 @@ function Empty({ children }: { children: ReactNode }) {
     return <p className="diagram-empty">{children}</p>;
 }
 
-/** Why a view is empty: nothing of that kind is declared, or nothing of it is in the tier shown. */
-function hidden(index: GraphIndex, kind: string, level: DiagramProps['level']): boolean {
-    return !!level && level !== 'internal' && index.graph.nodes.some(n => n.kind === kind);
-}
-
-const WIDEN = <>Nothing here is in the tier shown. Pick a wider tier under <b>Show</b> at the top.</>;
-
-function UseCases({ index, name, level, icons, selected, onSelect, actor: picked, onActor }: DiagramProps) {
-    const whole = useMemo(() => useCaseDiagram(index, level), [index, level]);
+function UseCases({ index, name, selected, onSelect, actor: picked, onActor }: DiagramProps) {
+    const whole = useMemo(() => useCaseDiagram(index), [index]);
     const actor = whole.actors.find(a => a.qn === picked)?.qn;
     // only what the chosen actor reaches is drawn; without one the actors stand alone
     const diagram = useMemo(() => reachedBy(whole, actor ?? ''), [whole, actor]);
-    if (!whole.useCases.length) return <Empty>{hidden(index, 'UseCase', level) ? WIDEN : <>No use cases yet. Declare a <code>usecase</code> that names the <code>actor</code> who starts it with <code>by</code>.</>}</Empty>;
-    return <UseCaseCanvas diagram={diagram} name={name} icons={icons} selected={selected} actor={actor} onActor={onActor} onSelect={onSelect} />;
+    if (!whole.useCases.length) return <Empty>No use cases yet. Declare a <code>usecase</code> that names the <code>actor</code> who starts it with <code>by</code>.</Empty>;
+    return <UseCaseCanvas diagram={diagram} name={name} selected={selected} actor={actor} onActor={onActor} onSelect={onSelect} />;
 }
 
-function Screens({ index, name, level, selected, onSelect, actor: picked, onActor: setPicked = () => undefined, layouts }: DiagramProps) {
+function Screens({ index, name, selected, onSelect, actor: picked, onActor: setPicked = () => undefined, layouts }: DiagramProps) {
     const actors = useMemo(() => byScore(index, 'Actor'), [index]);
     const actor = actors.find(a => a.qn === picked) ?? actors[0];
-    const flow = useMemo(() => actor && screenFlow(index, actor.qn, level, layouts), [index, actor, level, layouts]);
+    const flow = useMemo(() => actor && screenFlow(index, actor.qn, layouts), [index, actor, layouts]);
     if (!actor || !flow) return <Empty>No actors yet. Declare an <code>actor</code> to see the screens it reaches.</Empty>;
     if (!flow.screens.length) return (
         <>
             <Picker label="Actor" value={actor.qn} options={actors.map(a => a.qn)} onChange={setPicked} />
-            <Empty>{hidden(index, 'Page', level) ? WIDEN : <>{actor.qn} reaches no screen. Declare a <code>page</code> whose queries or actions its policies allow, and a <code>navigation</code> that leads to it.</>}</Empty>
+            <Empty>{actor.qn} reaches no screen. Declare a <code>page</code> whose queries or actions its policies allow, and a <code>navigation</code> that leads to it.</Empty>
         </>
     );
     return <ScreenCanvas key={actor.qn} flow={flow} name={name} actor={actor.qn} actors={actors.map(a => a.qn)} selected={selected} onActor={setPicked} onSelect={onSelect} />;

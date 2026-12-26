@@ -14,7 +14,7 @@ my-app/
     sales.appling            one or more modules per file
     crm.appling
   .appling/
-    view.json                canvas entry level, option and icons
+    view.json                canvas entry level and view
     generation.json          fingerprints of each target's last generation
     releases/
       1.0.0.json             graph snapshot written by appling release
@@ -31,7 +31,7 @@ my-app/
 |---|---|---|
 | `*.appling` | you, your editor, the AI | yes, it is the source of truth |
 | `appling.config.json` | `appling init`, you | yes |
-| `.appling/view.json` | the inspector, the `set_icons` tool | no by default: `appling init` ignores it as your own view. Commit it if your team should share the view and the icons |
+| `.appling/view.json` | the inspector | no by default: `appling init` ignores it as your own view. Commit it if your team should share the view |
 | `.appling/generation.json` | `appling generate` | yes, it decides which elements are outstanding |
 | `.appling/releases/*.json` | `appling release` | yes, edits compare against the latest release |
 | `<out>/.appling/tasks.json` | `appling generate`, the registry tools | yes, with the generated project |

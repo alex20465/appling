@@ -9,7 +9,7 @@ export const Route = createFileRoute('/_workbench/levels')({
         const w = useWorkspace();
         return (
             <>
-                <ModelCanvas index={w.canvasIndex} changes={w.canvasChanges} name={w.name} selected={w.onPage} settings={w.view} sessions={w.sessionMarks} implementation={w.snapshot.implementation} buttons={[{ label: w.openTasks ? `Tasks ${w.openTasks}` : 'Tasks', icon: 'list-checks', pressed: w.board, run: () => w.setBoard(!w.board) }]} onSelect={w.select} onSettings={w.changeView} />
+                <ModelCanvas key={w.resets} index={w.canvasIndex} changes={w.canvasChanges} name={w.name} selected={w.onPage} settings={w.view} sessions={w.sessionMarks} implementation={w.snapshot.implementation} buttons={[{ label: w.openTasks ? `Tasks ${w.openTasks}` : 'Tasks', icon: 'list-checks', pressed: w.board, run: () => w.setBoard(!w.board) }]} onSelect={w.select} onSettings={w.changeView} onReset={w.resetCanvas} />
                 <TaskBoard tasks={w.snapshot.tasks} sessions={w.sessions} selected={w.element} open={w.board} onSelect={w.select} onClose={() => w.setBoard(false)} />
             </>
         );

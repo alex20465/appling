@@ -124,28 +124,15 @@ export function projectTree(prefix: string, index: GraphIndex | undefined, layou
     return [...views, ...modules];
 }
 
-const TIER_CHOICES = [['core', 'Core', 'what the business runs on'], ['supporting', 'Supporting', 'and what it needs'], ['peripheral', 'Peripheral', 'and housekeeping'], ['internal', 'Everything', 'and internals']] as const;
-
-/**
- * The filters of the views, each property with its values under it: the tier the views draw down to (one of
- * four) and per level the kinds the level canvas draws. A tick sets the filter in the inspector.
- */
+/** The filter of the level canvas: per level the kinds it draws, ticked. A tick sets the filter in the inspector. */
 export function filterTree(state: PanelState, index: GraphIndex): PanelNode[] {
-    const tier = state.view.tier ?? 'internal';
     const hidden = state.view.hidden ?? [];
-    const filter = (action: { tier?: typeof tier, hidden?: string[] }): Run => ({ type: 'action', action: { type: 'filter', ...action } });
     const count = (kind: string) => index.graph.nodes.filter(n => n.kind === kind && index.declaration(n.qn) === n.qn).length;
-    return [
-        {
-            id: 'filter/tier', label: 'Tier', description: TIER_CHOICES.find(([level]) => level === tier)![1], icon: 'star', expanded: true,
-            children: TIER_CHOICES.map(([level, label, hint]): PanelNode => ({ id: `filter/tier/${level}`, label, description: hint, checked: level === tier, run: filter({ tier: level }) }))
-        },
-        ...LEVELS.map((l): PanelNode => ({
-            id: `filter/L${l.level}`, label: `L${l.level} ${l.label}`, description: l.kinds.filter(kind => !hidden.includes(kind)).map(kindLabel).join(', ') || 'nothing', icon: 'layers', expanded: true,
-            children: l.kinds.map((kind): PanelNode => ({
-                id: `filter/kind/${kind}`, label: kindLabel(kind), description: String(count(kind)), icon: ICONS[kind], checked: !hidden.includes(kind),
-                run: filter({ hidden: hidden.includes(kind) ? hidden.filter(k => k !== kind) : [...hidden, kind] })
-            }))
+    return LEVELS.map((l): PanelNode => ({
+        id: `filter/L${l.level}`, label: `L${l.level} ${l.label}`, description: l.kinds.filter(kind => !hidden.includes(kind)).map(kindLabel).join(', ') || 'nothing', icon: 'layers', expanded: true,
+        children: l.kinds.map((kind): PanelNode => ({
+            id: `filter/kind/${kind}`, label: kindLabel(kind), description: String(count(kind)), icon: ICONS[kind], checked: !hidden.includes(kind),
+            run: { type: 'action', action: { type: 'filter', hidden: hidden.includes(kind) ? hidden.filter(k => k !== kind) : [...hidden, kind] } }
         }))
-    ];
+    }));
 }
