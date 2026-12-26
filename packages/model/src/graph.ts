@@ -177,7 +177,9 @@ export function buildGraph(models: Model[], services: ApplingServices): Graph {
         }
     }
     const anchors = subAnchors(qns).map(({ address, owner, kind }): GraphAnchor => ({ address, owner, kind }));
-    return anchors.length ? { nodes, edges, anchors } : { nodes, edges };
+    // the qualified name is the identity: of elements declared twice, such as in two versions of a module, the last one stands
+    const unique = [...new Map(nodes.map(n => [n.qn, n])).values()];
+    return anchors.length ? { nodes: unique, edges, anchors } : { nodes: unique, edges };
 }
 
 /** The qualified name of every element, in document order. */

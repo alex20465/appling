@@ -62,3 +62,12 @@ test('actor.f declared by several actors uses every candidate field', async () =
     const uses = graph.edges.filter(e => e.kind === 'uses' && e.to.endsWith('.account')).map(e => e.to).sort();
     expect(uses).toEqual(['shop.Merchant.account', 'shop.Shopper.account']);
 });
+
+test('an element declared in two versions of its module is one node, the last one', async () => {
+    const graph = await graphOf({
+        'shop/0.1.0/shop.appling': 'module shop { entity Cart { note: String } }',
+        'shop/0.2.0/shop.appling': 'module shop { entity Cart core { note: Text } }'
+    });
+    expect(graph.nodes.map(n => n.qn)).toEqual(['shop', 'shop.Cart', 'shop.Cart.note']);
+    expect(graph.nodes[1].props.tier).toBe('core');
+});
